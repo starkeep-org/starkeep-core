@@ -368,7 +368,7 @@ Scenario: [SYNC-013] A member sees a phone's new video, with its thumbnail, on t
 @local @cloud
 Scenario: [SYNC-014] A member's large library reaches a new computer completely without the member doing anything
   # Intent: confirmed
-  # Note: One sync round carries at most 1000 items and 25 MB of files, and the computer runs rounds back to back until nothing is left.
+  # Note: One sync round carries at most 1000 items and 25 MB of files, an answer of the cloud holds at most 4 MB of rows, and the computer runs rounds back to back until nothing is left.
   Given a member's cloud library holds 50,000 records
   When the member signs a new computer in and leaves the data server running
   Then Drive on the new computer eventually lists all 50,000 records
@@ -418,6 +418,10 @@ The cloud's answer to one request holds only a few megabytes, so many long entri
 @local @cloud
 Scenario Outline: [SYNC-1050] A member's new computer shows every entry of an app, although the entries hold <texts>
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/answer-size.test.ts › "an app's long entries > [SYNC-1050] all reach a new computer with 8,000 letters each"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/answer-size.test.ts › "an app's long entries > [SYNC-1050] all reach a new computer with 60,000 letters each"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/answer-size.test.ts › "an app's long entries > [SYNC-1050] all reach a new computer as short texts and very long ones"
+  # Coverage: partial. The tests run the sync engine against the cloud's store on Postgres in one process, without an app's window or a real cloud. The steps of e2e-aws/src/answer-size-steps.ts cover a real cloud by hand.
   Given an app of a member holds 1,000 entries with <texts> in the cloud
   When the member signs a new computer in and installs the app there
   Then the app on the new computer shows all 1,000 entries with their whole texts
@@ -434,6 +438,8 @@ Scenario Outline: [SYNC-1050] A member's new computer shows every entry of an ap
 @local @cloud
 Scenario: [SYNC-1051] A member's new entry leaves the computer while many long entries wait in the cloud
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/answer-size.test.ts › "an app's long entries > [SYNC-1051] do not hold back a new entry of the computer"
+  # Coverage: partial. The test runs in one process, without an app's window or a real cloud.
   Given 1,000 entries of an app with texts of 60,000 letters each wait in the cloud for a member's computer
   When the member adds an entry on the computer
   Then the app on the member's other computer shows the entry after both computers sync
@@ -443,6 +449,8 @@ Scenario: [SYNC-1051] A member's new entry leaves the computer while many long e
 @local @cloud
 Scenario: [SYNC-1052] An entry with the longest texts that the cloud stores holds back no other entry
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/answer-size.test.ts › "an app's long entries > [SYNC-1052] hold back no other entry, also with the longest texts that the cloud stores"
+  # Coverage: partial. The test runs against Postgres in one process, without an app's window or a real cloud.
   # Note: Aurora DSQL stores at most 1 MiB in one text and 2 MiB in one entry.
   Given an app holds an entry with two texts of about a million letters each, and 20 newer entries
   When the member signs a new computer in and installs the app there
@@ -454,6 +462,8 @@ Scenario: [SYNC-1052] An entry with the longest texts that the cloud stores hold
 @local
 Scenario: [SYNC-1053] A local operator who checks while long entries still arrive reads work to download, not a loss
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/answer-size.test.ts › "an app's long entries > [SYNC-1053] count as rows to download in a check, not as missing, while they arrive"
+  # Coverage: partial. The test reads the numbers of the check, not the line in the window.
   Given a local operator's computer has received a part of an app's 1,000 long entries
   When the local operator clicks "Check now" in "Check sync integrity"
   Then the app's line names the rest of the entries as "still to download"
@@ -464,6 +474,8 @@ Scenario: [SYNC-1053] A local operator who checks while long entries still arriv
 @local @cloud
 Scenario: [SYNC-1054] A member's computer with an earlier Starkeep version receives long entries after the cloud's update alone
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/answer-size.test.ts › "an app's long entries > [SYNC-1054] reach a computer that sends what the first release sent"
+  # Coverage: partial. The test sends the fields of the first release from the engine of today. The steps of e2e-aws/src/answer-size-steps.ts run the packages of a release against a real cloud by hand.
   # Note: The computer keeps the release from before this change. Every released version asks again when the cloud says that more waits.
   Given an app's 1,000 entries with texts of 60,000 letters each never reached a member's computer
   When the cloud operator updates the cloud, and nobody updates the computer
