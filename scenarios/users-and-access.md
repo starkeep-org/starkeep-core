@@ -4449,6 +4449,8 @@ Scenario: [ACCESS-867] A member connects an MCP client on a cloud with its own d
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names connect.<domain> alone on the domain, and no address of AWS (ACCESS-867)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers a program with the issuer whose description the program read (ACCESS-866, ACCESS-867)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names no server while the parameter cannot be read (ACCESS-867)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > counts only the gateway's own mark, and names itself for any other (ACCESS-867)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > lets a program in a web page read the answer of the token address (ACCESS-867)"
   # Note: The live suite uses the MCP SDK's own sign-in code. Nobody has run the live steps yet.
   # Note: The sign-in page keeps the address that the cloud uses for every sign-in.
   # Note: A client that the member adds with the cloudfront.net address opens a link that names the gateway's own address, and the cloud forwards the browser, as in ACCESS-868.
@@ -4473,7 +4475,7 @@ Scenario: [ACCESS-889] A member approves a program once more that the member con
   And the consent pages answer on "connect.cloud.example.com" now
   When the client's current access ends
   Then the client asks the member for a new approval on "connect.cloud.example.com"
-  And the client reaches the member's data after the approval, and asks for no further one
+  And the client reaches the member's data after the approval, and its next renewal asks for none
 ```
 
 ```gherkin

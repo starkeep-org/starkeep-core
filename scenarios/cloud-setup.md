@@ -3351,7 +3351,7 @@ Scenario: [CLOUD-SETUP-870] A cloud operator whose "connect.<domain>" stopped an
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > says that a dead address does not answer, beside the record to restore (CLOUD-SETUP-870)"
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "checkCustomDomain > the consent pages' own address (CLOUD-SETUP-870) > does not answer when the name is gone or leads to another cloud"
   # Coverage: partial. The unit tests check each part alone. No test deletes a real record.
-  # Note: Links to the pages lead to the dead address until the update. Outside programs that members connected on the cloudfront.net address keep working. A program that a member connected on the domain cannot renew its access while the address is dead. The program goes on after the record is back, and asks for one new approval after an update without the record.
+  # Note: Links to the pages lead to the dead address until the update. Outside programs that members connected on the cloudfront.net address keep working. A program that a member connected on the domain cannot renew its access while the address is dead. The program goes on after the record is back. After an update without the record, it asks for one new approval, and for another one after the update that brings the address back. A program that stores the cloud's sign-in description works again after an update without the record only once the member removes and adds the connection.
   Given the consent pages answered on "connect.photos.example.org", whose DNS lives at another provider
   And somebody deleted the record of "connect.photos.example.org"
   When the cloud operator runs "starkeep cloud domain"
