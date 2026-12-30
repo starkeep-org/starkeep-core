@@ -64,8 +64,8 @@ export interface ConnectDeps extends Decider {
   cognitoDomain: string | undefined;
   /** The hostname the request arrived on: the execute-api hostname, or `connect.<domain>`. */
   host: string;
-  /** The execute-api hostname on both, because a connected program stored it as the issuer. */
-  issuerHost: string;
+  /** The execute-api hostname, also when the request arrived on `connect.<domain>`. */
+  gatewayHost: string;
   signingKey(): Promise<DelegationSigningKey | null>;
   /** A database client as the platform's standing identity, untagged. */
   db(): Promise<DatabaseClient>;

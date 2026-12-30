@@ -99,7 +99,9 @@ wrong from memory:
   broker fetch any public `https` URL a caller names as a `client_id`; the
   address checks, a 5 KB cap, a 3-second timeout and a route throttle bound
   that fetch. `POST /connect/token` admits anyone who holds a code with its
-  PKCE verifier, or a refresh token. The protected resource metadata tells
+  PKCE verifier, or a refresh token. On a custom domain, both routes and the
+  authorization server metadata also answer on `connect.<domain>`, where the
+  stage's general throttle applies. The protected resource metadata tells
   anyone which apps serve outside clients and at which paths. A row about a
   credential these routes issue starts from "anonymous internet" and names
   what the caller must already hold.

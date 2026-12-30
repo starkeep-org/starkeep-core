@@ -27,6 +27,19 @@ const CONNECTORS = "test-connectors-client";
 const PARAMETER = "/teststack/app-creds/_connect-address";
 const LIVE = { gatewayHost: GATEWAY, connectHost: CONNECT, forwards: true };
 const REDIRECT = "http://127.0.0.1:53124/callback";
+const DOMAIN = "cloud.example.com";
+const CLOUDFRONT = "d111.cloudfront.net";
+const SIGNING_PARAMETER = "/teststack/cloudfront-signing";
+const AS_METADATA = "/.well-known/oauth-authorization-server";
+
+// The document of a program lies on the program's own website.
+vi.mock("../src/oauth-clients.js", async (original) => ({
+  ...(await original<typeof import("../src/oauth-clients.js")>()),
+  loadClient: async (clientId: string) => ({
+    ok: true,
+    client: { clientId, clientName: "Example", redirectUris: ["http://127.0.0.1/callback"] },
+  }),
+}));
 
 const ssm = mockClient(SSMClient);
 const sts = mockClient(STSClient);
@@ -79,6 +92,15 @@ function parameter(value: unknown): void {
 const reads = () =>
   ssm.commandCalls(GetParameterCommand).filter((c) => c.args[0].input.Name === PARAMETER).length;
 
+/** What an app on `viewer` says about its sign-in, read through CloudFront as a program does. */
+const describedOn = (viewer: string) =>
+  send(GATEWAY, "/.well-known/oauth-protected-resource/apps/probe/mcp", {
+    headers: { "x-starkeep-origin": "anything", "x-starkeep-viewer-host": viewer },
+  });
+const serversOn = async (viewer: string) =>
+  (JSON.parse((await describedOn(viewer)).body) as { authorization_servers: string[] })
+    .authorization_servers;
+
 const cookiesOf = (res: APIGatewayResponse) =>
   (res.cookies ?? []).filter((c) => !/Max-Age=0/.test(c)).map((c) => c.split(";", 1)[0]!);
 /** The host that opens a page, where its sign-in ends, or the host that a forward names. */
@@ -94,6 +116,7 @@ beforeAll(async () => {
     S3_BUCKET: "fake-bucket",
     STARKEEP_COGNITO_DOMAIN: COGNITO,
     CONNECT_ADDRESS_PARAM: PARAMETER,
+    CLOUDFRONT_SIGNING_PARAM: SIGNING_PARAMETER,
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -128,6 +151,16 @@ beforeEach(() => {
   });
   ssm.reset();
   ssm.on(GetParameterCommand).rejects(new ParameterNotFound({ message: "no", $metadata: {} }));
+  ssm.on(GetParameterCommand, { Name: SIGNING_PARAMETER }).resolves({
+    Parameter: {
+      Value: JSON.stringify({
+        keyPairId: "K1",
+        domain: DOMAIN,
+        hosts: [DOMAIN, CLOUDFRONT],
+        privateKey: "x",
+      }),
+    },
+  });
   parameter(LIVE);
   cognito = [];
   mod.__setDelegationSigningKeyForTests(key);
@@ -183,8 +216,10 @@ describe("a link on the gateway's own address", () => {
         cookies: ["__Host-sk_connect_csrf=" + "c".repeat(32)],
       });
       expect(res.statusCode, path).toBe(302);
+      // The approval of a program says where it began, because `iss` rests on it.
+      const mark = path === "/connect/authorize" ? "&starkeep_issuer=gateway" : "";
       expect(res.headers, path).toEqual({
-        Location: `https://${CONNECT}${path}?${query}`,
+        Location: `https://${CONNECT}${path}?${query}${mark}`,
         "Cache-Control": "no-store",
       });
       expect(res.cookies ?? [], path).toEqual([]);
@@ -212,7 +247,7 @@ describe("a link on the gateway's own address", () => {
       expect(res.statusCode, route.name).not.toBe(302);
       expect(res.statusCode, route.name).not.toBe(404);
     }
-    const metadata = await send(GATEWAY, "/.well-known/oauth-authorization-server");
+    const metadata = await send(GATEWAY, AS_METADATA);
     expect(metadata.statusCode).toBe(200);
     expect(JSON.parse(metadata.body)).toMatchObject({
       issuer: `https://${GATEWAY}`,
@@ -257,12 +292,12 @@ describe("a link on the gateway's own address", () => {
 });
 
 describe("connect.<domain>", () => {
-  it("answers the pages and the public keys, and nothing else (ACCESS-134)", async () => {
+  it("answers the pages and what a program reads there, and nothing else (ACCESS-134)", async () => {
     for (const route of CONSENT_ROUTES) {
       const res = await send(CONNECT, pathOf(route), { method: route.method });
-      const answers = route.name !== "connect-token";
-      expect(res.statusCode === 404, route.name).toBe(!answers);
+      expect(res.statusCode, route.name).not.toBe(404);
     }
+    expect((await send(CONNECT, AS_METADATA)).statusCode).toBe(200);
     expect(opensOn(await send(CONNECT, "/connect"))).toBe(CONNECT);
     for (const [method, path] of [
       ["GET", "/"],
@@ -271,7 +306,7 @@ describe("connect.<domain>", () => {
       ["OPTIONS", "/apps/probe/"],
       ["GET", "/auth/config"],
       ["GET", "/auth/start"],
-      ["GET", "/.well-known/oauth-authorization-server"],
+      ["POST", AS_METADATA],
       ["GET", "/.well-known/oauth-protected-resource/apps/probe/mcp"],
       ["GET", "/apps/probe/"],
       ["GET", "/apps/probe/health"],
@@ -383,39 +418,67 @@ describe("connect.<domain>", () => {
     expect(cognito).toEqual([]);
   });
 
-  it("names the gateway as the issuer in its answer to a program, as the metadata does (ACCESS-866)", async () => {
-    const { issuer } = JSON.parse(
-      (await send(GATEWAY, "/.well-known/oauth-authorization-server")).body,
-    ) as { issuer: string };
-    const csrf = "c".repeat(32);
-    db.on(ACCOUNT_APPS, onlyApps("probe"));
-    const row = {
-      id: "request-1",
-      user_id: "test-user",
+  it("answers a program with the issuer whose description the program read (ACCESS-866, ACCESS-867)", async () => {
+    const query = new URLSearchParams({
       client_id: "https://client.example/metadata.json",
       redirect_uri: REDIRECT,
+      response_type: "code",
+      code_challenge: "c".repeat(43),
+      code_challenge_method: "S256",
+      resource: `https://${DOMAIN}/apps/probe/mcp`,
+      scope: "read",
       state: "s1",
-      app_id: "probe",
-      cognito_refresh_ciphertext: "x",
-      expires_at_ms: Date.now() + 60_000,
-      code_hash: null,
-    };
-    db.on(/(select|update|delete) .*"delegation"\."authorizations"/, [row]);
-    for (const host of [GATEWAY, CONNECT]) {
+    });
+    for (const described of [GATEWAY, CONNECT]) {
+      const { issuer, authorization_endpoint } = JSON.parse(
+        (await send(described, AS_METADATA)).body,
+      ) as Record<string, string>;
+      expect(issuer).toBe(`https://${described}`);
       for (const decision of ["approve", "deny"]) {
-        const res = await send(host, "/connect/authorize/approve", {
+        // The request row that the callback stores, as the approval reads it back.
+        db.on(ACCOUNT_APPS, onlyApps("probe"));
+        db.on(/(select|insert|update|delete) .*"delegation"\."authorizations"/, [
+          {
+            id: "request-1",
+            user_id: "test-user",
+            client_id: query.get("client_id"),
+            redirect_uri: REDIRECT,
+            state: "s1",
+            app_id: "probe",
+            cognito_refresh_ciphertext: "x",
+            expires_at_ms: Date.now() + 60_000,
+            code_hash: null,
+          },
+        ]);
+        // The program's link, and the forward that the gateway may answer with.
+        let at = new URL(`${authorization_endpoint}?${query}`);
+        let start = await send(at.host, at.pathname, { rawQueryString: at.search.slice(1) });
+        if (described === GATEWAY) {
+          at = new URL(start.headers!.Location!);
+          start = await send(at.host, at.pathname, { rawQueryString: at.search.slice(1) });
+        }
+        expect(at.host).toBe(CONNECT);
+        const state = new URL(start.headers!.Location!).searchParams.get("state");
+        const page = await send(CONNECT, "/connect/callback", {
+          rawQueryString: `code=c1&state=${state}`,
+          cookies: cookiesOf(start),
+        });
+        const label = `${decision}, described by ${described}`;
+        expect(page.statusCode, label).toBe(200);
+        const hidden = [...page.body.matchAll(/type="hidden" name="([^"]+)" value="([^"]*)"/g)];
+        const form = Object.fromEntries(hidden.map((m) => [m[1]!, m[2]!]));
+        const res = await send(CONNECT, "/connect/authorize/approve", {
           method: "POST",
           headers: { "sec-fetch-site": "same-origin" },
-          cookies: [`__Host-sk_connect_csrf=${csrf}`, "__Host-sk_oauth_authz=request-1"],
+          cookies: [`__Host-sk_connect_csrf=${form.csrf}`, "__Host-sk_oauth_authz=request-1"],
           body: new URLSearchParams({
-            csrf,
+            ...form,
             authorization: "request-1",
             decision,
             mode: "read",
             days: "90",
           }).toString(),
         });
-        const label = `${decision} on ${host}`;
         expect(res.statusCode, label).toBe(303);
         const answer = new URL(res.headers!.Location!);
         expect(answer.origin, label).toBe(new URL(REDIRECT).origin);
@@ -425,6 +488,47 @@ describe("connect.<domain>", () => {
         expect(answer.searchParams.get("iss"), label).toBe(issuer);
       }
     }
+  });
+});
+
+describe("the sign-in that an app describes to a program", () => {
+  it("names connect.<domain> alone on the domain, and no address of AWS (ACCESS-867)", async () => {
+    const res = await describedOn(DOMAIN);
+    expect(JSON.parse(res.body).authorization_servers).toEqual([`https://${CONNECT}`]);
+    const server = await send(CONNECT, AS_METADATA);
+    expect(JSON.parse(server.body)).toMatchObject({
+      issuer: `https://${CONNECT}`,
+      authorization_endpoint: `https://${CONNECT}/connect/authorize`,
+      token_endpoint: `https://${CONNECT}/connect/token`,
+    });
+    expect(res.body + server.body).not.toContain("amazonaws.com");
+  });
+
+  it("names the gateway on the cloudfront.net address through every switch (ACCESS-866)", async () => {
+    for (const value of [null, { ...LIVE, forwards: false }, LIVE]) {
+      parameter(value);
+      expect(await serversOn(CLOUDFRONT)).toEqual([`https://${GATEWAY}`]);
+    }
+  });
+
+  it("names the gateway on the domain until connect.<domain> serves this domain (CLOUD-SETUP-862)", async () => {
+    for (const value of [
+      null,
+      { ...LIVE, forwards: false },
+      { ...LIVE, connectHost: "connect.other.example" },
+      { ...LIVE, gatewayHost: "other.execute-api.us-east-1.amazonaws.com" },
+    ]) {
+      parameter(value);
+      expect(await serversOn(DOMAIN), JSON.stringify(value)).toEqual([`https://${GATEWAY}`]);
+    }
+  });
+
+  // Another server's name would make a program drop a connection that works.
+  it("names no server while the parameter cannot be read (ACCESS-867)", async () => {
+    ssm.on(GetParameterCommand, { Name: PARAMETER }).rejects(new Error("throttled"));
+    __resetConnectAddressForTests();
+    expect((await describedOn(DOMAIN)).statusCode).toBeGreaterThanOrEqual(500);
+    expect(await serversOn(CLOUDFRONT)).toEqual([`https://${GATEWAY}`]);
   });
 });
 

@@ -12,13 +12,18 @@
  * - A request is accepted only on one of the two hosts, compared exactly.
  * - A forward goes to the parameter's host with the request's own query. It
  *   carries no cookie, and no form ever forwards.
+ * - Each host describes itself as an OAuth issuer, and both answer programs. An
+ *   app on the cloud's domain names `connect.<domain>`. An app on the
+ *   cloudfront.net address, which outlives every domain, names the gateway.
  */
 import { GetParameterCommand, ParameterNotFound, type SSMClient } from "@aws-sdk/client-ssm";
 import {
   CONNECT_ADDRESS_TTL_MS,
-  CONNECT_JWKS_ROUTE,
+  CONNECT_AUTHORIZE_ROUTE,
+  connectHostOf,
   findConsentRoute,
   isGatewayHost,
+  OAUTH_AS_METADATA_ROUTE,
   parseConnectAddress,
   type ConnectAddress,
 } from "@starkeep/protocol-primitives";
@@ -33,18 +38,42 @@ export function arrivedOnConnectAddress(host: string): boolean {
   return host !== "" && !isGatewayHost(host);
 }
 
-/**
- * Whether `connect.<domain>` has an answer for a path: the pages, and the
- * public keys, which the installer reads to see that the name leads here.
- */
+/** Whether `connect.<domain>` has an answer for a path: a consent route, or its own description. */
 export function answersOnConnectAddress(method: string, rawPath: string): boolean {
-  const route = findConsentRoute(method, rawPath)?.route;
-  return route !== undefined && (route.browserPage || route.path === CONNECT_JWKS_ROUTE);
+  return (
+    findConsentRoute(method, rawPath) !== null ||
+    (method === "GET" && rawPath === OAUTH_AS_METADATA_ROUTE)
+  );
+}
+
+/**
+ * The query that the gateway adds when it forwards a program's request for an
+ * approval. The program read the gateway's description, and it refuses an
+ * answer whose `iss` names another issuer.
+ */
+export const FORWARDED_ISSUER = { name: "starkeep_issuer", value: "gateway" } as const;
+
+/**
+ * The host of the authorization server that an app on `viewerHost` names. A
+ * program drops its connection when this host changes, so a failed read of the
+ * address throws instead of naming the other host.
+ */
+export async function issuerHostFor(
+  viewerHost: string,
+  gatewayHost: string,
+  readAddress: () => Promise<ConnectAddress | null>,
+): Promise<string> {
+  if (viewerHost.endsWith(".cloudfront.net")) return gatewayHost;
+  const address = await readAddress();
+  return address?.forwards &&
+    address.gatewayHost === gatewayHost &&
+    address.connectHost === connectHostOf(viewerHost)
+    ? address.connectHost
+    : gatewayHost;
 }
 
 export type ConsentPlace =
-  /** This host answers. An OAuth client reads `issuerHost` as the issuer on both hosts. */
-  | { kind: "here"; issuerHost: string }
+  | { kind: "here"; gatewayHost: string }
   | { kind: "forward"; answer: ConnectResponse }
   | { kind: "not-found" }
   | { kind: "unavailable" };
@@ -59,9 +88,9 @@ export async function consentPlace(
   if (!route) return { kind: "not-found" };
 
   if (arrivedOnConnectAddress(host)) {
-    if (!answersOnConnectAddress(request.method, request.rawPath)) return { kind: "not-found" };
-    // The installer reads the keys before it writes the parameter.
-    if (!route.browserPage) return { kind: "here", issuerHost: host };
+    // The installer reads the keys before it writes the parameter, and a
+    // program renews its access until the name is gone.
+    if (!route.browserPage) return { kind: "here", gatewayHost: host };
     let address: ConnectAddress | null;
     try {
       address = await readAddress();
@@ -69,19 +98,23 @@ export async function consentPlace(
       return { kind: "unavailable" };
     }
     if (address?.connectHost !== host) return { kind: "not-found" };
-    return { kind: "here", issuerHost: address.gatewayHost };
+    return { kind: "here", gatewayHost: address.gatewayHost };
   }
 
-  const here: ConsentPlace = { kind: "here", issuerHost: host };
+  const here: ConsentPlace = { kind: "here", gatewayHost: host };
   if (!route.forwards) return here;
   // The gateway can always serve the page, so an unreadable parameter costs
   // the person only the familiar address.
   const address = await readAddress().catch(() => null);
   if (!address?.forwards || address.gatewayHost !== host) return here;
-  const query = request.rawQuery === "" ? "" : `?${request.rawQuery}`;
+  const mark =
+    route.path === CONNECT_AUTHORIZE_ROUTE
+      ? `${FORWARDED_ISSUER.name}=${FORWARDED_ISSUER.value}`
+      : "";
+  const query = [request.rawQuery, mark].filter(Boolean).join("&");
   return {
     kind: "forward",
-    answer: redirect(`https://${address.connectHost}${route.path}${query}`),
+    answer: redirect(`https://${address.connectHost}${route.path}${query && `?${query}`}`),
   };
 }
 

@@ -3895,7 +3895,7 @@ Scenario: [ACCESS-133] A member gets no token for an app uninstalled while the c
 @cloud
 Scenario: [ACCESS-134] A member opens the consent and connections pages only on the gateway's own hostname or on "connect.<domain>"
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers the pages and the public keys, and nothing else (ACCESS-134)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers the pages and what a program reads there, and nothing else (ACCESS-134)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > refuses every consent path on a request that came through CloudFront, on any host (ACCESS-864)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > fills in the link's app and program, read and 90 days, and stays out of frames"
   Given a member has an account on a deployed cloud
@@ -4363,7 +4363,7 @@ Scenario: [ACCESS-271] A member who approves an MCP client for an app the accoun
 Scenario Outline: [ACCESS-864] An app developer's page cannot reach the consent pages through CloudFront, whatever name the request carries
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > refuses every consent path on a request that came through CloudFront, on any host (ACCESS-864)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers the pages and the public keys, and nothing else (ACCESS-134)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers the pages and what a program reads there, and nothing else (ACCESS-134)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > answers no consent path through CloudFront under any name, and no app's path on connect.<domain> (ACCESS-864)"
   # Note: The consent pages stay on an origin that serves no app's script. The update repeats the check on the live cloud before it names "connect.<domain>" anywhere, and refuses the name when the check fails.
   Given the consent pages answer on "connect.cloud.example.com"
@@ -4425,32 +4425,74 @@ Scenario Outline: [ACCESS-885] A member reads on <page> which account it acts fo
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-866] A member's outside programs that were connected before the consent pages moved keep their access
+Scenario: [ACCESS-866] A member's outside programs that were connected on the cloudfront.net address keep their access when the consent pages move
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "a link on the gateway's own address > forwards no form, no return from a sign-in and nothing that a program reads (ACCESS-866)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > names the gateway as the issuer in its answer to a program, as the metadata does (ACCESS-866)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers a program with the issuer whose description the program read (ACCESS-866, ACCESS-867)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names the gateway on the cloudfront.net address through every switch (ACCESS-866)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > connects a program while the consent pages answer on the gateway's address (ACCESS-866)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"
   # Note: The live suite connects a program before the move, and after the move the program renews its access and the member ends it. Nobody has run the live steps yet.
   # Note: The program renews its access at the address that it stored when the member connected it. The gateway's own address keeps answering such renewals.
-  Given a member connected an outside program to Photos while the consent pages answered on the gateway's own address
-  When the consent pages move to "connect.<domain>"
+  Given a member connected an outside program to Photos on the cloud's cloudfront.net address
+  When the consent pages move to "connect.<domain>", to another domain, or back to the gateway's own address
   Then the program keeps reaching the member's data past the end of its current access, without a new approval
-  And the connections page on "connect.<domain>" lists the program, and the member can end its access there
+  And the connections page lists the program, and the member can end its access there
 ```
 
 ```gherkin
 @cloud
 Scenario: [ACCESS-867] A member connects an MCP client on a cloud with its own domain and approves the client on "connect.<domain>"
-  # Intent: unclear
+  # Intent: confirmed
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an MCP client on the domain, approved on connect.<domain> (ACCESS-867)"
   # Test: e2e-aws/src/oauth-steps.ts › "signs in and approves, then exchanges the code for a read access token"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names connect.<domain> alone on the domain, and no address of AWS (ACCESS-867)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers a program with the issuer whose description the program read (ACCESS-866, ACCESS-867)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names no server while the parameter cannot be read (ACCESS-867)"
   # Note: The live suite uses the MCP SDK's own sign-in code. Nobody has run the live steps yet.
-  # Note: The client opens a link that names the gateway's own address, and the cloud forwards the browser, as in ACCESS-868. The sign-in page keeps the address that the cloud uses for every sign-in.
+  # Note: The sign-in page keeps the address that the cloud uses for every sign-in.
+  # Note: A client that the member adds with the cloudfront.net address opens a link that names the gateway's own address, and the cloud forwards the browser, as in ACCESS-868.
   Given the cloud answers on "cloud.example.com", and the consent pages answer on "connect.cloud.example.com"
   When the member adds "https://cloud.example.com/apps/probe/mcp" in an MCP client and connects
-  Then the browser shows the consent page on "connect.cloud.example.com"
+  Then the client opens a link on "connect.cloud.example.com" that names no AWS address
+  And the browser shows the consent page on "connect.cloud.example.com"
+  And the address to which the browser returns after the approval names no AWS address
   And the client reaches the member's data after the member approves
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-889] A member approves a program once more that the member connected on the domain before "connect.<domain>" answered
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names the gateway on the domain until connect.<domain> serves this domain (CLOUD-SETUP-862)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"
+  # Coverage: partial. The unit tests check the address that the app names before and after the move. The live suite points a program with a connection to the gateway at the domain. Nobody has run the live steps yet.
+  # Note: A domain from before this feature gets "connect.<domain>" at the next platform update, so its programs meet this once.
+  # Note: The official MCP SDK drops a connection when the app names another sign-in address. A program that keeps the first address instead renews its access at the gateway's own address and needs no new approval.
+  Given a member connected an MCP client on "https://cloud.example.com/apps/probe/mcp" while the consent pages answered on the gateway's own address
+  And the consent pages answer on "connect.cloud.example.com" now
+  When the client's current access ends
+  Then the client asks the member for a new approval on "connect.cloud.example.com"
+  And the client reaches the member's data after the approval, and asks for no further one
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-890] A member connects a program again after <event>
+  # Intent: confirmed
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > asks a program from the first name for one new approval on the second (ACCESS-890)"
+  # Coverage: partial. The live suite covers the change. Nobody has run the live step yet. No test covers the removal.
+  # Note: The program reaches the app on the domain, which stops answering. The operator reads before a removal that members must connect such programs again (CLOUD-SETUP-863).
+  Given a member connected an MCP client on "https://cloud.example.com/apps/probe/mcp" and approved the client on "connect.cloud.example.com"
+  And the cloud no longer answers on "cloud.example.com" after <event>
+  When the member gives the client the app's new address on <address> and connects
+  Then the client asks for one new approval, and the browser shows the consent page on <page>
+  And the client reaches the member's data after the approval
+
+  Examples:
+    | event                   | address                    | page                       |
+    | a change of the domain  | "pics.example.com"         | "connect.pics.example.com" |
+    | a removal of the domain | the cloudfront.net address | the gateway's own address  |
 ```
 
 ```gherkin

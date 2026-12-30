@@ -414,9 +414,40 @@ const EDGE_STEADY = 10;
       serverUrl: `https://${host}/apps/${probeApp.appId}${probeApp.outsideClient!.mcpPath}`,
       appUrl: `https://${host}/apps/${probeApp.appId}`,
       gatewayUrl: gatewayUrl(),
+      // An app on the cloudfront.net address names the gateway on every cloud.
+      issuerUrl: host === config.cloudfrontDomain ? gatewayUrl() : `https://${pagesHost}`,
       pagesHost,
       admin,
     });
+
+    /** Connect a program that holds a connection to another issuer, reach the app, and end it. */
+    const reconnect = (domain: string, earlier: MemoryProvider): Promise<void> =>
+      withBrowser(async (browser) => {
+        const options = mcpClient(browser, domain, `connect.${domain}`);
+        // A copy of the broker keeps the earlier list of hosts for five
+        // minutes, so several looks in a row must find the new one.
+        const { host, pathname } = new URL(options.serverUrl);
+        const document = `https://${host}/.well-known/oauth-protected-resource${pathname}`;
+        const described = async () => {
+          const looks = new Set<string>();
+          for (let i = 0; i < 5; i++) looks.add(await (await fetch(document)).text());
+          return [...looks].map((text) => JSON.parse(text) as Record<string, unknown>);
+        };
+        await expect.poll(described, { timeout: 420_000, interval: 5_000 }).toEqual([
+          expect.objectContaining({
+            resource: options.serverUrl,
+            authorization_servers: [options.issuerUrl],
+          }),
+        ]);
+        const provider = await connectMcpClient({ ...options, earlier });
+        const { access_token } = provider.saved!;
+        const listed = await callMcpTool(options.serverUrl, access_token, "list_records");
+        expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+        await revokeMcpClient(options, provider);
+      });
+
+    /** The program that the admin connected on the first name. */
+    let onFirst: MemoryProvider | undefined;
 
     /** Run `use` with a headless browser of its own. */
     async function withBrowser<T>(use: (browser: Browser) => Promise<T>): Promise<T> {
@@ -603,7 +634,9 @@ const EDGE_STEADY = 10;
       for (const path of ["/connect", "/connections", "/connect/authorize"]) {
         const res = await fetch(`${gatewayUrl()}${path}${query}`, { redirect: "manual" });
         expect(res.status, path).toBe(302);
-        expect(res.headers.get("location")).toBe(`https://connect.${FIRST}${path}${query}`);
+        // The approval of a program says where it began, because `iss` rests on it.
+        const mark = path === "/connect/authorize" ? "&starkeep_issuer=gateway" : "";
+        expect(res.headers.get("location")).toBe(`https://connect.${FIRST}${path}${query}${mark}`);
         expect(res.headers.get("cache-control")).toContain("no-store");
       }
       for (const path of ["/connect/jwks.json", "/.well-known/oauth-authorization-server"]) {
@@ -848,7 +881,9 @@ const EDGE_STEADY = 10;
         expect(res.status).toBe(200);
         const doc = (await res.json()) as { resource: string; authorization_servers: string[] };
         expect(doc.resource).toBe(mcp);
-        expect(doc.authorization_servers).toEqual([config.apiGatewayUrl!.replace(/\/+$/, "")]);
+        expect(doc.authorization_servers).toEqual([
+          which === "custom domain" ? `https://connect.${FIRST}` : gatewayUrl(),
+        ]);
       });
     }
 
@@ -1369,6 +1404,7 @@ const EDGE_STEADY = 10;
           const listed = await callMcpTool(options.serverUrl, access_token, "list_records");
           expect(listed.status, JSON.stringify(listed.body)).toBe(200);
           await revokeMcpClient(options, provider);
+          onFirst = provider;
         });
       });
 
@@ -1569,6 +1605,10 @@ const EDGE_STEADY = 10;
       );
     });
 
+    it("asks a program from the first name for one new approval on the second (ACCESS-890)", async () => {
+      await reconnect(SECOND, onFirst!);
+    });
+
     // ---- 7. Removal ---------------------------------------------------------
 
     it("removes the domain and returns to the cloudfront.net name", async () => {
@@ -1645,6 +1685,9 @@ const EDGE_STEADY = 10;
           expect(listed.status, JSON.stringify(listed.body)).toBe(200);
           await revokeMcpClient(program, earlier!);
         });
+        // On the domain, the same connection names another issuer, as one that a
+        // member made there before connect.<domain> existed (ACCESS-889).
+        await reconnect(FIRST, earlier!);
 
         // The teardown deletes the distribution, which releases its
         // certificate at once, then every certificate of the stack.
