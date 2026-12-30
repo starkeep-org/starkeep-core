@@ -113,6 +113,11 @@ export {
   createHttpSyncTransport,
   type HttpSyncTransportOptions,
 } from "./transports/http-transport.js";
+export {
+  createSharedEntriesTransport,
+  type SharedEntriesPart,
+  type SharedEntriesTransport,
+} from "./transports/shared-entries-transport.js";
 /**
  * The remote side of blob transfer, over the same signed HTTP the transport
  * uses. Exported because a node that syncs metadata but cannot move bytes is

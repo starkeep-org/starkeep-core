@@ -1139,6 +1139,7 @@ Scenario: [APP-DATA-980] A member reads and changes shared todos on a computer w
 @local @cloud
 Scenario Outline: [APP-DATA-981] A member and another member who change one shared todo without a connection see one result after both computers connect
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > ends alike when one member %s a todo and another one %s it a minute later (APP-DATA-981)"
   # Note: APP-DATA-631 states the outcomes for two changes in the cloud at the same moment.
   Given the member and another member each have a copy of one todo on their own computers, and neither has a connection
   When the member <first> and the other member <second> a minute later
@@ -1174,6 +1175,7 @@ Scenario Outline: [APP-DATA-982] A member without a connection cannot change or 
 @local @cloud
 Scenario: [APP-DATA-983] A member sees another member's true result again after the member's changed copy of Starkeep altered it offline
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > shows the true result again after a changed program altered it (APP-DATA-983)"
   # Note: The cloud checks each change again, so a changed program on one computer reaches nobody else.
   Given another member added the result "42 points" to a table with the rule "author"
   And the member's computer runs a changed Starkeep that stores "7 points" for this result without a connection
@@ -1187,6 +1189,7 @@ Scenario: [APP-DATA-983] A member sees another member's true result again after 
 @local @cloud
 Scenario Outline: [APP-DATA-984] An app developer's app learns which offline change the cloud refused, and why
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > tells the app which change the cloud refused, and why (APP-DATA-984)"
   # Note: The entry in the list stays until the app removes it. A repeated sync after a lost answer adds no second one.
   Given an app developer's app stored a change on a member's computer without a connection
   And <reason>
@@ -1223,6 +1226,7 @@ Scenario Outline: [APP-DATA-985] An app developer's app learns why a computer ha
 @local @cloud
 Scenario: [APP-DATA-986] A member who starts to use an app finds all older shared entries on the computer
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > holds every older entry after the first sync (APP-DATA-986)"
   Given the users of an app keep 2,500 todos together
   And a member who just got the app installs it on a signed-in computer
   When the computer has synced
@@ -1234,6 +1238,7 @@ Scenario: [APP-DATA-986] A member who starts to use an app finds all older share
 @local @cloud
 Scenario: [APP-DATA-987] A member's change counts once although the connection drops before the cloud's answer arrives
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > counts a change once although the answer got lost (APP-DATA-987)"
   Given a member ticked a shared todo on a computer, and the connection dropped after the cloud stored the tick
   And another member took the tick away again
   When the member's computer connects and sends the waiting change a second time
@@ -1245,6 +1250,7 @@ Scenario: [APP-DATA-987] A member's change counts once although the connection d
 @local @cloud
 Scenario: [APP-DATA-988] A member whose computer's clock runs a day ahead keeps each change and wins no later conflict
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > keeps a change from a clock a day ahead, which wins no later conflict (APP-DATA-988)"
   # Note: A change that claims a time more than five minutes ahead of the cloud counts as made when it arrives. A change up to five minutes ahead keeps its time.
   Given a member's computer runs a day ahead, and the member renamed a shared todo on it without a connection
   When the computer connects
@@ -1308,6 +1314,7 @@ Scenario: [APP-DATA-992] An app developer's app cannot store a shared entry of m
 @local @cloud
 Scenario: [APP-DATA-993] A cloud operator who uses an app deletes another person's result without a connection
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > lets an admin delete another person's result without a connection (APP-DATA-993)"
   # Note: APP-DATA-628 states the same with a connection.
   Given a member added two results to a table with the rule "author"
   And a cloud operator uses the app on a signed-in computer that has no connection
@@ -1321,6 +1328,7 @@ Scenario: [APP-DATA-993] A cloud operator who uses an app deletes another person
 @local @cloud
 Scenario: [APP-DATA-1009] An app developer's condition on an offline change holds against the computer's copy alone
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > checks a condition against itself alone (APP-DATA-1009)"
   # Note: The condition is "ifUpdatedAt" or "ifAbsent". The app's personal rows behave the same way on a computer.
   Given an app developer's app read a shared todo on a computer that then lost its connection
   And another member renamed the todo in the cloud afterwards

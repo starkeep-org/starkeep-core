@@ -20,7 +20,11 @@ export class SyncError extends StarkeepError {
  * of it, because neither says anything about the push.
  */
 export class SyncRefusedError extends SyncError {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** The code that the cloud's answer names, or null. */
+    readonly cloudCode: string | null = null,
+  ) {
     super(message);
     this.name = "SyncRefusedError";
   }

@@ -191,8 +191,14 @@ async function judge(
   }
   const now = (input.now ?? Date.now)();
   const tooFar = [...checked.values.values()].some(({ at }) => isTooFarAhead(at, now));
-  if (tooFar) return { ...named, result: "clock", now };
   try {
+    if (tooFar) {
+      // It counts as made on arrival, so its time comes after the entry as it stands.
+      // Another member's clock may run a few minutes ahead of this one.
+      const entry = await readEntry(checked, input);
+      const last = entry ? deserializeHLC(String(entry.row["updated_at"])).wallTime : 0;
+      return { ...named, result: "clock", now: Math.max(now, last + 1) };
+    }
     return { ...named, ...(await landChange(checked, input)) };
   } catch (error) {
     if (!isValueError(error)) {

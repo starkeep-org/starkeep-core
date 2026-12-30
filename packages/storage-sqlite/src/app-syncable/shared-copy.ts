@@ -37,7 +37,7 @@ export interface SharedCopy {
   readonly copyId: string;
   /** What the cloud's last answer said that the copy has, or null. */
   readonly mark: string | null;
-  /** The tables of which every entry has arrived once. */
+  /** The marked tables that the cloud named in its last answer. */
   readonly loaded: readonly string[];
   /** Whether the cloud's last answer refused the app to the person. */
   readonly notAllowed: boolean;
@@ -218,7 +218,7 @@ export function keepOnlyTables(db: RawDatabase, appId: string, tables: readonly 
  * - `cloud-required`: the app wants no copy of the table on computers.
  * - `sign-in`: nobody is signed in, or somebody else than the owner of the copy.
  * - `not-allowed`: the cloud refused the app to the person.
- * - `not-loaded`: the entries of the table have not arrived yet.
+ * - `not-loaded`: the cloud has not answered about the table yet.
  */
 export type SharedCopyAccess = "open" | "cloud-required" | "sign-in" | "not-allowed" | "not-loaded";
 
