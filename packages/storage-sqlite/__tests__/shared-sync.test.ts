@@ -133,11 +133,14 @@ describe("a request", () => {
     }
     expect(waits()).toHaveLength(SHARED_EXCHANGE_MAX_CHANGES);
     expect(waits()[0]!.key).toEqual({ id: "n0" });
-    for (let i = 0; i < SHARED_EXCHANGE_MAX_CHANGES; i += 1) {
-      await anna.updateRow("todos", { id: `n${i}` }, { title: "x".repeat(16_000) });
+    // Both titles take about 15,000 bytes, and the second one has a third of the characters.
+    for (const title of ["x".repeat(15_000), "\u65e5".repeat(5_000)]) {
+      for (let i = 0; i < SHARED_EXCHANGE_MAX_CHANGES; i += 1) {
+        await anna.updateRow("todos", { id: `n${i}` }, { title });
+      }
+      expect(waits().length).toBeLessThan(75);
+      expect(waits().length).toBeGreaterThan(55);
     }
-    expect(waits().length).toBeLessThan(70);
-    expect(waits().length).toBeGreaterThan(50);
   });
 
   it("goes for the owner of the copy alone, and for an app with a mark", () => {
