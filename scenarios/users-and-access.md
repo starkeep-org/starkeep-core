@@ -3566,6 +3566,7 @@ Scenario Outline: [ACCESS-998] A member keeps the shared entries and every waiti
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the sync of a signed-in computer > keeps the personal rows when the shared part fails (ACCESS-998)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > stays with every waiting change while the cloud cannot answer (ACCESS-998)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > stays with every waiting change while the cloud reinstalls the app (ACCESS-998)"
   Given a member's computer holds the shared entries of an app, and a renamed todo waits for the cloud
   And <failure>
   When the computer tries to sync
@@ -3578,6 +3579,7 @@ Scenario Outline: [ACCESS-998] A member keeps the shared entries and every waiti
     | the cloud cannot read which apps the member may use                  |
     | the cloud cannot read the shared entries, while personal rows sync   |
     | the connection drops in the middle of the answer                     |
+    | a cloud operator is installing the app in the cloud again            |
 ```
 
 ```gherkin
@@ -3595,7 +3597,7 @@ Scenario: [ACCESS-999] An app developer's device learns from a notice about shar
 ```gherkin
 @local @cloud
 Scenario: [ACCESS-1000] An app developer's shared table without an offline copy never leaves the cloud through a computer's sign-in
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > gets nothing of a table without a mark, also with a changed program (ACCESS-1000)"
   # Note: A member can change the program on the own computer. An app may hide some entries from some of its users, and only the app's server in the cloud does so.
   Given an app developer's app keeps shared entries in a table that the manifest does not mark for computers
