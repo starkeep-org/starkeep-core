@@ -30,7 +30,6 @@ export type { AppSyncableNamespace, AppSyncableTableInfo } from "./app-syncable/
 export { SqliteAppSyncableApplier } from "./app-syncable/apply.js";
 export {
   createSharedCopyTables,
-  deleteSharedRefusals,
   listSharedRefusals,
   removeSharedCopies,
   sharedCopyTableName,

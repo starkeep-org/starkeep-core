@@ -8,7 +8,7 @@ import { validateManifest } from "@starkeep/admin-manifest";
 import { sharedFileLinks } from "@starkeep/app-client";
 import type { FakeSharedData } from "@starkeep/testkit";
 import manifest from "../starkeep.manifest.json" with { type: "json" };
-import { createApp } from "../src/app.js";
+import { createApp, personHere } from "../src/app.js";
 import { ALEX, KIM, SAM, startStandIn } from "../src/stand-in.js";
 
 let cloud: FakeSharedData;
@@ -228,6 +228,33 @@ describe("League", () => {
     expect((await load(KIM)).todos[0]!.file_id ?? null).toBeNull();
     await request(KIM, "PATCH", "/api/todos/t1", { title: "b", ...file });
     expect((await load(KIM)).todos).toMatchObject([{ title: "b", file_id: null }]);
+  });
+
+  it("shows the entries of a computer, with the last change that Starkeep took back", async () => {
+    const creds = { appId: "league", hmacSecret: "s", dataServerUrl: "http://127.0.0.1:1" };
+    const refusal = { table: "results", code: "not-author", refusedAt: "2026-12-29T19:36:00.000Z" };
+    const answers: Record<string, unknown> = {
+      "/app-data/sets": { sets: [], personId: SAM },
+      "/app-data/sets/set-everyone/refused": {
+        refused: [{ ...refusal, code: "missing" }, refusal],
+      },
+    };
+    const rows = { rows: [{ id: "x", created_by: SAM }], truncated: false, page_token: null };
+    const asked = vi.fn(async (url: string | URL | Request) =>
+      Response.json(answers[new URL(String(url)).pathname] ?? rows),
+    );
+    vi.stubGlobal("fetch", asked);
+    const league = createApp(() => personHere(creds));
+    const seen = (await (await league.request("/api/entries")).json()) as { value: unknown };
+    expect(seen).toMatchObject({ onComputer: true, value: { me: SAM, refused: refusal } });
+    // Files and names need the cloud, so a computer asks for neither.
+    expect(asked.mock.calls.map(([url]) => String(url)).join()).not.toMatch(/people|files/);
+
+    const signIn = { error: "Sign this computer in", code: "sign-in" };
+    vi.stubGlobal("fetch", async () => Response.json(signIn, { status: 401 }));
+    const closed = await league.request("/api/entries");
+    expect(closed.status).toBe(401);
+    expect(await closed.json()).toMatchObject({ reason: "sign-in", onComputer: true });
   });
 
   it("answers 401 without a person, and asks the cloud nothing", async () => {

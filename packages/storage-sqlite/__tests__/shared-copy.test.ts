@@ -18,7 +18,6 @@ import {
   LOCAL_MIGRATIONS,
   SqliteAppSyncableApplier,
   SqliteAppSyncableNamespaceStore,
-  deleteSharedRefusals,
   listSharedRefusals,
   migrateLocalStore,
   removeSharedCopies,
@@ -311,15 +310,6 @@ describe("what leaves", () => {
     keepOnlyTables(db, APP, []);
     expect(storedRow(db, "todos", "1")).toBeUndefined();
     expect(listSharedRefusals(db, ownerOf("anna"))).toEqual([]);
-  });
-
-  it("is a refused change that its person has seen, and nobody else's", () => {
-    const [first, second] = listSharedRefusals(db, ownerOf("anna"));
-    expect(first).toMatchObject({ key: { id: "1" }, changes: { title: "x" }, code: "not-author" });
-    expect(listSharedRefusals(db, ownerOf("ben"))).toEqual([]);
-    deleteSharedRefusals(db, ownerOf("ben"), [first!.id]);
-    deleteSharedRefusals(db, ownerOf("anna"), [first!.id, "unknown"]);
-    expect(listSharedRefusals(db, ownerOf("anna"))).toEqual([second]);
   });
 
   it("goes whole or not at all", () => {
