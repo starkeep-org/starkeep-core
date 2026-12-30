@@ -37,6 +37,7 @@ import {
   travellingVersion,
   type SharedEntryWriter,
 } from "@starkeep/storage-adapter";
+import { bytesInReply } from "@starkeep/sync-engine";
 import type { CompiledQuery } from "kysely";
 import type { DatabaseClient } from "../types.js";
 import { withOccRetry } from "../occ-retry.js";
@@ -55,7 +56,7 @@ export interface SharedExchangeInput {
   readonly client: DatabaseClient;
   /** The clock of the set. */
   readonly clock: HLCClock;
-  /** How many bytes the answers and the news may take. Changes without room go on waiting. */
+  /** How many bytes of the function's reply the answers and the news may take. Changes without room go on waiting. */
   readonly roomBytes: number;
   readonly now?: () => number;
 }
@@ -97,7 +98,7 @@ export async function answerSharedExchange(
     for (const change of sent.slice(0, SHARED_EXCHANGE_MAX_CHANGES)) {
       if (roomBytes <= 0) break;
       const answer = await judge(change, tables, input);
-      roomBytes -= Buffer.byteLength(JSON.stringify(answer));
+      roomBytes -= bytesInReply(answer);
       answers.push(answer);
     }
   }
@@ -453,7 +454,7 @@ async function readNews(
         const sent: string[] = [];
         for (const row of rows.slice(0, limit)) {
           const entry = entryOf(appId, table, row);
-          const bytes = Buffer.byteLength(JSON.stringify(entry));
+          const bytes = bytesInReply(entry);
           if (bytes > room && news.length > 0) break;
           room -= bytes;
           news.push(entry);
