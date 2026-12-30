@@ -1183,11 +1183,22 @@ async function updateApps(
         t.appId in held ? null : manifestAt(t, revOf(t)),
       )
     : { approved: [], declined: [] };
+  // An app that updated may still wait for its move to the address.
+  const due = address ? toMove.approved : [];
+  const restArgs = plan ? movedArgs(args, plan.commit) : args;
+  const restOf = (left: string[]) => {
+    const apps = [...new Set([...due, ...left])];
+    // The folders hold the new code by now, and an update that finds nothing
+    // to pull skips an app whose manifest did not change.
+    return `${commandWithout(restArgs, NOT_FOR_APPS, apps)} --redeploy-apps`;
+  };
   let pulled: RepoUpdate[] = [];
   let moved: RepoUpdate | null = null;
   if (plan) {
     if (kept.roots.length > 0) moved = moveRepo(io, plan);
   } else {
+    // A pull that fails can follow one that moved another app's folder.
+    if (kept.roots.length > 1) progress.rest = restOf(kept.targets.map((t) => t.appId));
     pulled = pullRepos(io, kept.roots, appsCommand(targets));
   }
   const movedFrom = new Map(
@@ -1210,15 +1221,6 @@ async function updateApps(
         : `${t.appId}: the cloud already runs this folder.`,
     });
   }
-  // An app that updated may still wait for its move to the address.
-  const due = address ? toMove.approved : [];
-  const restArgs = plan ? movedArgs(args, plan.commit) : args;
-  const restOf = (left: string[]) => {
-    const apps = [...new Set([...due, ...left])];
-    // The folders hold the new code by now, and an update that finds nothing
-    // to pull skips an app whose manifest did not change.
-    return `${commandWithout(restArgs, NOT_FOR_APPS, apps)} --redeploy-apps`;
-  };
   const outcome = {
     ...held,
     ...(await applyAll(
