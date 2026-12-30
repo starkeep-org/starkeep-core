@@ -73,6 +73,7 @@ export { probeApp } from "./probe-app.js";
 export { createDelegationToken, openConsentPage } from "./delegation-steps.js";
 /** An MCP client that signs in with OAuth, for a suite that moves the consent pages. */
 export {
+  CLIENT_DOCUMENT_PATH,
   callMcpTool,
   connectMcpClient,
   defineOAuthSteps,

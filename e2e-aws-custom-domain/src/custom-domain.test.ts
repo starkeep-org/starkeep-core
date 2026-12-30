@@ -36,6 +36,7 @@ import {
 import { CloudFrontClient, DescribeFunctionCommand } from "@aws-sdk/client-cloudfront";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import {
+  CLIENT_DOCUMENT_PATH,
   CliFailure,
   CliTimeout,
   REGION,
@@ -482,9 +483,23 @@ const EDGE_STEADY = 10;
       admin,
     });
 
+    /**
+     * Install the probe app again, so that its client document names `host`, the
+     * cloud's main address. The build writes the document for the address of its
+     * install, and the consent page refuses a document that names another one.
+     */
+    async function renewClientDocument(host: string): Promise<void> {
+      await runInstaller("cli-install-app", [probeApp.appId]);
+      const document = `https://${host}/apps/${probeApp.appId}${CLIENT_DOCUMENT_PATH}`;
+      const named = async () =>
+        ((await (await fetch(document)).json()) as { client_id: string }).client_id;
+      await expect.poll(named, { timeout: 180_000, interval: 5_000 }).toBe(document);
+    }
+
     /** Connect a program that holds a connection to another issuer, reach the app, and end it. */
-    const reconnect = (domain: string, earlier: MemoryProvider): Promise<void> =>
-      withBrowser(async (browser) => {
+    const reconnect = async (domain: string, earlier: MemoryProvider): Promise<void> => {
+      await renewClientDocument(domain);
+      await withBrowser(async (browser) => {
         const options = mcpClient(browser, domain, `connect.${domain}`);
         // A copy of the broker keeps the earlier list of hosts for five
         // minutes, so several looks in a row must find the new one.
@@ -507,6 +522,7 @@ const EDGE_STEADY = 10;
         expect(listed.status, JSON.stringify(listed.body)).toBe(200);
         await revokeMcpClient(options, provider);
       });
+    };
 
     /** The program that the admin connected on the first name. */
     let onFirst: MemoryProvider | undefined;
@@ -1912,6 +1928,7 @@ const EDGE_STEADY = 10;
         console.log("[custom-domain] STARKEEP_AWS_TEARDOWN=none; no later move to test");
         return;
       }
+      await renewClientDocument(config.cloudfrontDomain!);
       earlier = await withBrowser((browser) =>
         connectMcpClient(mcpClient(browser, config.cloudfrontDomain!, gatewayHost())),
       );

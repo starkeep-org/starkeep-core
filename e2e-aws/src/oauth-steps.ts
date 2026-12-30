@@ -35,7 +35,7 @@ import { REGION } from "./env.js";
 import type { AdminCredentials, TestStackConfig } from "./run-state.js";
 
 /** Where Probe serves its client metadata document, relative to the app. */
-const CLIENT_DOCUMENT_PATH = "/_static/oauth-client.json";
+export const CLIENT_DOCUMENT_PATH = "/_static/oauth-client.json";
 /** Any port matches a loopback redirect URI the document lists. */
 const REDIRECT_URI = "http://127.0.0.1:53682/callback";
 
