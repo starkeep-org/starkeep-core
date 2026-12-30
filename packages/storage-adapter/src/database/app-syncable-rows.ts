@@ -412,8 +412,19 @@ export function storedRowKey(
   return JSON.stringify([appId, table, ...pkColumns.map((column) => String(row[column]))]);
 }
 
-/** The name of a row's size in {@link buildStoredRowsRead}. */
+/** The name of a row's size in {@link rowBytes}. */
 export const ROW_BYTES = "_starkeep_row_bytes";
+
+/**
+ * The bytes of a row's JSON, under {@link ROW_BYTES}. The values stay in the
+ * store. The size takes the row whole, because a table and its registry entry
+ * can name different columns while an update of the app adds a field. Only the
+ * cloud measures, because only its function has so little memory.
+ */
+export function rowBytes(table: string) {
+  const json = sql`row_to_json(${sql.table(table)}.*)::text`;
+  return sql<number>`octet_length(${json})`.as(ROW_BYTES);
+}
 
 /**
  * The most keys whose read has a condition on every key column. With 1,000 keys
@@ -435,10 +446,7 @@ export const KEYS_WITH_EVERY_CONDITION = 100;
  * the statement as a table and never in raw text, because the owner scope only
  * sees tables there. Two spellings of one key bring its row twice.
  *
- * With `measured`, each row also has the bytes of its JSON under
- * {@link ROW_BYTES}, and the values stay in the store. The size takes the row
- * whole, because a table and its registry entry can name different columns
- * while an update of the app adds a field.
+ * With `measured`, each row also has its size ({@link rowBytes}).
  */
 export function buildStoredRowsRead(
   k: Kysely<Record<string, Record<string, unknown>>>,
@@ -463,10 +471,7 @@ export function buildStoredRowsRead(
       added.map((name) => sql<boolean>`${sql.ref(named(name))} is null`.as(name)),
     );
   }
-  if (measured) {
-    const json = sql`row_to_json(${sql.table(table)}.*)::text`;
-    query = query.select(sql<number>`octet_length(${json})`.as(ROW_BYTES));
-  }
+  if (measured) query = query.select(rowBytes(table));
   const first = pkColumns[0]!;
   if (!several) {
     return query.where(first, "in", [...new Set(keys.map((key) => key[first]))]).compile();

@@ -12,6 +12,7 @@ import type {
   AppColumnInfo,
   DatabaseAdapter,
   DigestBucket,
+  MeasuredPage,
   ObjectStorageAdapter,
   RepairFloors,
   StoredAppRows,
@@ -284,6 +285,35 @@ export interface ScanCapableApplier extends AppSyncableApplier {
     peerWatermarks: Watermarks,
     limit: number,
   ): Promise<ScanSincePage>;
+
+  /**
+   * The times and sizes of the rows that {@link scanSince} would bring, in the
+   * same order and with the same ceilings, without the rows. Stops for an
+   * author once its sizes reach `room` bytes. A caller with little memory
+   * decides from the sizes what it loads, with {@link readThrough}.
+   *
+   * A store has both methods or neither. Its sizes are close to what a row
+   * takes in an answer, and never exact, so the caller counts the loaded rows.
+   */
+  measureSince?(
+    appId: string,
+    table: string,
+    peerWatermarks: Watermarks,
+    limit: number,
+    room: number,
+  ): Promise<MeasuredPage>;
+
+  /**
+   * The rows above `peerWatermarks` and up to the times of `through`, as
+   * {@link scanSince} would ship them. Reads only the authors in `through`, and
+   * every row of an author's last time. Throws when a read fails.
+   */
+  readThrough?(
+    appId: string,
+    table: string,
+    peerWatermarks: Watermarks,
+    through: Watermarks,
+  ): Promise<AppSyncableRowEntry[]>;
 
   /**
    * The stored rows with the keys of `entries`, as {@link scanSince} would ship

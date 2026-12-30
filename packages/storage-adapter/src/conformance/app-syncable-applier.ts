@@ -48,6 +48,7 @@ import {
 import { mergeAppRows, type AppRowTable, type AppRowVersion } from "../database/app-row-merge.js";
 import type { KeyedRowEntry, StoredAppRows } from "../database/app-syncable-rows.js";
 import type { DigestBucket } from "../database/digest-queries.js";
+import type { MeasuredPage } from "../database/since-queries.js";
 
 /** The applier surface these cases exercise. */
 export interface ConformanceApplier {
@@ -62,6 +63,20 @@ export interface ConformanceApplier {
     hasMore: boolean;
     truncated: Record<string, HLCTimestamp | null>;
   }>;
+  /** See `ScanCapableApplier.measureSince`. A store has this and `readThrough`, or neither. */
+  measureSince?(
+    appId: string,
+    table: string,
+    peerWatermarks: Record<string, HLCTimestamp>,
+    limit: number,
+    room: number,
+  ): Promise<MeasuredPage>;
+  readThrough?(
+    appId: string,
+    table: string,
+    peerWatermarks: Record<string, HLCTimestamp>,
+    through: Record<string, HLCTimestamp>,
+  ): Promise<KeyedRowEntry[]>;
   getNodeWatermarks(appId: string, table: string): Promise<Record<string, HLCTimestamp>>;
   bucketDigest(appId: string, table: string, prefixLength?: number): Promise<DigestBucket[]>;
 }
@@ -482,6 +497,89 @@ export const appSyncableApplierConformance: readonly ConformanceCase[] = [
         );
       }
       if (!page.hasMore) fail("a zero budget with rows owed must report hasMore");
+    },
+  },
+
+  {
+    // The caller decides from the sizes what it loads, so a row that the
+    // measuring leaves out never travels, and nobody learns of it.
+    name: "measures the rows that a scan brings, and reads them through a time",
+    async run(h) {
+      const { applier, appId, table } = h;
+      if (!applier.measureSince || !applier.readThrough) return;
+      // More rows than the first read measures, of two authors, one deleted.
+      for (let i = 1; i <= 60; i += 1) {
+        await applier.apply(insertEntry(h, `r${i}`, hlc(i, i % 3 === 0 ? "other" : AUTHOR)));
+      }
+      await applier.apply({
+        timestamp: hlc(70),
+        appId,
+        table,
+        op: "delete",
+        row: { updated_at: serialized(hlc(70)) },
+        where: { id: "r1" },
+      });
+      const from = { [AUTHOR]: hlc(5) };
+      const scanned = await applier.scanSince(appId, table, from, 1_000);
+      const measured = await applier.measureSince(appId, table, from, 1_000, 1_000_000);
+      const same = (a: unknown, b: unknown, what: string) => {
+        if (JSON.stringify(a) !== JSON.stringify(b)) fail(what);
+      };
+      same(
+        measured.rows.map((r) => r.at),
+        scanned.rows.map((r) => r.timestamp),
+        "the measuring and the scan disagree about what waits",
+      );
+      same(measured.truncated, {}, "a whole measuring must impose no ceiling");
+      if (!measured.rows.every((r) => r.bytes > 0)) fail("a measured row has no size");
+      const through: Record<string, HLCTimestamp> = {
+        [AUTHOR]: hlc(40),
+        other: hlc(30, "other"),
+      };
+      same(
+        await applier.readThrough(appId, table, from, through),
+        scanned.rows.filter((r) => r.timestamp.wallTime <= through[r.timestamp.nodeId]!.wallTime),
+        "the read brought other rows than the scan up to that time",
+      );
+    },
+  },
+
+  {
+    name: "stops measuring at the limit or when the room is full, and names the last row",
+    async run(h) {
+      const { applier, appId, table } = h;
+      if (!applier.measureSince) return;
+      for (let i = 1; i <= 60; i += 1) await applier.apply(insertEntry(h, `r${i}`, hlc(i)));
+      for (const [limit, room, last] of [
+        [10, 1_000_000, 10],
+        [40, 1_000_000, 40],
+        [1_000, 1, 25],
+      ] as const) {
+        const { rows, truncated } = await applier.measureSince(appId, table, {}, limit, room);
+        if (rows.length !== last) fail(`expected ${last} measured rows, got ${rows.length}`);
+        if (truncated[AUTHOR]?.wallTime !== last) fail(`the ceiling is not the row ${last}`);
+      }
+      const none = await applier.measureSince(appId, table, {}, 0, 1_000_000);
+      if (none.rows.length !== 0 || none.truncated[AUTHOR] !== null) {
+        fail("a zero budget must measure nothing and pin the author's ceiling to null");
+      }
+    },
+  },
+
+  {
+    // The first read ends between two rows of one time. The ceiling names that
+    // time, so the rows behind the split have to come with it.
+    name: "reads every row of a time that the measuring divided",
+    async run(h) {
+      const { applier, appId, table } = h;
+      if (!applier.measureSince || !applier.readThrough) return;
+      for (let i = 1; i <= 40; i += 1) await applier.apply(insertEntry(h, `r${i}`, hlc(5)));
+      await applier.apply(insertEntry(h, "later", hlc(9)));
+      const { truncated } = await applier.measureSince(appId, table, {}, 1_000, 1);
+      const ceiling = truncated[AUTHOR];
+      if (ceiling?.wallTime !== 5) fail("the first read did not stop at the shared time");
+      const rows = await applier.readThrough(appId, table, {}, { [AUTHOR]: ceiling });
+      if (rows.length !== 40) fail(`${rows.length} of the 40 rows of one time came`);
     },
   },
 
