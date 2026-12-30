@@ -2168,6 +2168,8 @@ Scenario: [APP-LIFE-243] A local operator who names a commit off the branch's li
 Scenario: [APP-LIFE-280] A local operator whose move back would drop commits no remote holds is refused, unless they pass --drop-unpushed
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-fetch.test.ts › "--to > refuses a move that drops commits no remote holds, and --drop-unpushed moves anyway (APP-LIFE-280)"
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with an app that cannot update > and a move with --to beside --bootstrap > moves an app whose branch has diverged, which refuses only a pull"
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with an app that cannot update > and a move with --to beside --bootstrap > stops before the bootstrap stack changes when the move would drop commits"
   # Note: The same rule applies to "starkeep update --platform --to <commit>". A commit that a remote holds stays recoverable from that remote, so only commits no remote holds count.
   Given the "dice" repository's branch holds commits after <commit> that no remote holds
   When the local operator runs "starkeep update dice --to <commit>"

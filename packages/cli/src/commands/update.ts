@@ -372,6 +372,19 @@ export function planMove(
   return { root, before, commit, upstream, dropped };
 }
 
+/** Check a `--to` move of the repository that holds every app of `targets`. */
+function planAppsMove(io: Io, targets: Target[], to: string, dropUnpushed: boolean): MovePlan {
+  const outside = targets.find((t) => t.repo === null);
+  if (outside) {
+    throw new CliError(
+      `${outside.appId}: ${outside.dir} is not in a git repository, so --to has no commit to move to.`,
+    );
+  }
+  const roots = new Set(targets.map((t) => t.repo!));
+  if (roots.size !== 1) throw usageError(TO_ONE_REPOSITORY);
+  return planMove(io, [...roots][0]!, to, { platform: false, dropUnpushed });
+}
+
 /** Make a planned move. Returns it, or null when the repository already holds the commit. */
 export function moveRepo(io: Io, plan: MovePlan): RepoUpdate | null {
   if (plan.before === plan.commit) {
@@ -1042,6 +1055,13 @@ async function checkApps(
   const quiet: Io = { ...io, print: () => {}, event: () => {}, warn: () => {} };
   try {
     const found = await installedTargets(quiet, what.names, scope, { early: true });
+    const to = stringFlag(args, "to");
+    if (to !== undefined) {
+      // Only `--bootstrap` goes with a move of apps. Without a terminal, it
+      // changes the stack only with --yes, which answers the apps' questions too.
+      if (found.length > 0) planAppsMove(quiet, found, to, flag(args, "drop-unpushed"));
+      return;
+    }
     const behind = new Set<string>();
     const unfetched = new Set<string>();
     for (const root of new Set(found.map((t) => t.repo))) {
@@ -1145,18 +1165,7 @@ async function updateApps(
   let plan: MovePlan | null = null;
   let behind = new Set<string>();
   if (to !== null) {
-    const outside = targets.find((t) => t.repo === null);
-    if (outside) {
-      throw new CliError(
-        `${outside.appId}: ${outside.dir} is not in a git repository, so --to has no commit to move to.`,
-      );
-    }
-    const roots = new Set(targets.map((t) => t.repo!));
-    if (roots.size !== 1) throw usageError(TO_ONE_REPOSITORY);
-    plan = planMove(io, [...roots][0]!, to, {
-      platform: false,
-      dropUnpushed: flag(args, "drop-unpushed"),
-    });
+    plan = planAppsMove(io, targets, to, flag(args, "drop-unpushed"));
   } else {
     behind = new Set(checkRepos(io, targets));
   }

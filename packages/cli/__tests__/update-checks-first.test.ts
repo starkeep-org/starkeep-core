@@ -382,6 +382,32 @@ describe("an update of the platform and the apps", () => {
       expect(state.timeline).toEqual([]);
     });
 
+    describe("and a move with --to beside --bootstrap", () => {
+      let argv: string[];
+      beforeEach(() => {
+        argv = ["update", "dice", "--bootstrap", "--yes", "--to", dice.head().slice(0, 8)];
+        git(dice.clone, "commit", "-q", "--allow-empty", "-m", "mine");
+        dice.publish("more.txt", "more");
+      });
+
+      it("moves an app whose branch has diverged, which refuses only a pull", async () => {
+        const { code, err } = await run([...argv, "--drop-unpushed"]);
+        expect(code, err).toBe(0);
+        expect(dice.head().slice(0, 8)).toBe(argv.at(-1));
+        expect(state.timeline).toEqual(["bootstrap"]);
+      });
+
+      it("stops before the bootstrap stack changes when the move would drop commits", async () => {
+        const { code, err } = await run(argv);
+        expect(code).toBe(1);
+        expect(err).toContain("Push them first, or pass --drop-unpushed to move anyway.");
+        expect(err).toContain(
+          "To update only the bootstrap stack, run `starkeep update --bootstrap`.",
+        );
+        expect(state.timeline).toEqual([]);
+      });
+    });
+
     it("warns about a repository that it cannot fetch, and goes on (APP-LIFE-1049)", async () => {
       git(notes.clone, "remote", "set-url", "origin", join(scratch, "gone.git"));
       const { code, err } = await run(["update", "--all", "--yes"]);
