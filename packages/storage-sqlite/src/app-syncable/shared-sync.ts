@@ -65,8 +65,8 @@ const MAX_CHANGE_BYTES = 1024 * 1024;
 export interface SentSharedRequest {
   /** The copy that sent it. An answer to an earlier copy changes nothing. */
   readonly copyId: string;
-  /** Whether the copy asked for every entry. */
-  readonly all: boolean;
+  /** What the request said that the copy has. */
+  readonly mark: string | null;
   readonly changes: readonly SharedChange[];
 }
 
@@ -98,7 +98,7 @@ export function buildSharedRequest(
   const changes = waitingChanges(db, owner, tables);
   return {
     request: { sets: [{ id: setId, mark, changes }] },
-    sent: { copyId, all: mark === null, changes },
+    sent: { copyId, mark, changes },
   };
 }
 
@@ -195,7 +195,8 @@ export function takeSharedAnswer(
     }
     const names = [...tables.keys()];
     updateSharedCopy(db, appId, setId, {
-      mark: part.mark,
+      // An update of the app since the request asks for every entry again.
+      mark: copy.mark === sent.mark ? part.mark : copy.mark,
       notAllowed: false,
       lastGivenTime: take.lastGivenTime,
       // An app shows what has arrived, and hears of the rest.
@@ -335,13 +336,22 @@ class AnswerTaker {
     const hlcs = hlcOfEachField({ row, updatedAt: cloudTime, fieldHlcs }, table, table.name);
     for (const [name, at] of waiting.fields) hlcs.set(name, at);
     // The same times mean the same values, so `updated_at` stays, and a condition
-    // of the app on the entry that it read still holds. A copy that asked for
-    // every entry may lack a field that its table has just gained. After a refusal
+    // of the app on the entry that it read still holds. The copy may only lack the
+    // value of a field that its table gained after the entry came. After a refusal
     // the cloud's values count alone, because a changed program may alter no time.
-    if (held.row && !this.sent.all && !refused && held.row[AUTHOR_COLUMN] === row[AUTHOR_COLUMN]) {
-      const now = hlcOfEachField(storedVersionOf(held.row), table, table.name);
+    if (held.row && !refused && held.row[AUTHOR_COLUMN] === row[AUTHOR_COLUMN]) {
+      const { row: here } = held;
+      const now = hlcOfEachField(storedVersionOf(here), table, table.name);
       if ([...hlcs].every(([name, at]) => now.get(name) === at)) {
-        return this.store(table, key, held, waiting, {});
+        const lacking = appRowFields(table).filter(
+          (name) =>
+            !waiting.fields.has(name) &&
+            (here[name] ?? null) === null &&
+            (row[name] ?? null) !== null,
+        );
+        this.changed ||= lacking.length > 0;
+        const values = Object.fromEntries(lacking.map((name) => [name, row[name]]));
+        return this.store(table, key, held, waiting, values);
       }
     }
     const time =
