@@ -3377,7 +3377,7 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
   # Suboptimal: Phones, offline copies, jobs and outside clients gain access in later versions.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
-  # Note: ACCESS-994 to ACCESS-1001 state what a member's computer may keep.
+  # Note: ACCESS-994 to ACCESS-1001 and ACCESS-1014 state what a member's computer may keep.
   Given an app developer's app keeps shared entries that a member may read
   When <caller> asks for the shared entries or tries to change one
   Then the answer refuses the caller or says that no such address exists
@@ -3558,6 +3558,19 @@ Scenario: [ACCESS-997] A member who gets an app back finds its shared entries on
   When a cloud operator gives the member the app again
   Then within fifteen minutes the app on the computer shows the entries as they are now
   And the member can change the results that the member added before the loss
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1014] A member who has an app again before the computer's next contact keeps the entries and the waiting change
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > stays when the person has the app again, also while the cloud remembers the loss (ACCESS-1014)"
+  # Note: The computer never learns of the loss. ACCESS-994 states what happens when the computer reaches the cloud during the loss.
+  Given a member's computer without a connection holds the shared entries of an app, and a renamed todo waits for the cloud
+  And a cloud operator removed the app from the member's apps and gave the app back a minute later
+  When the computer reaches the cloud right after that
+  Then the app on the computer still shows every entry and the new name
+  And every user of the app sees the new name
 ```
 
 ```gherkin

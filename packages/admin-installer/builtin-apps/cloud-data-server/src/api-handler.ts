@@ -4661,7 +4661,10 @@ async function handleEvent(
       const { caller, openClient, onAdmitted } = proven;
       const admission = openClient
         ? await admit(caller, openClient)
-        : await askAsPlatform(accountId, toClose, (open) => admit(caller, open));
+        : await askAsPlatform(accountId, toClose, (open) =>
+            // A refusal ends a computer's copy of shared entries with its waiting changes.
+            admit(caller, open, { confirmRefusal: signedInDevice }),
+          );
       if (!admission.ok) return clientErr(admission.message, admission.status, admission.code);
       scope = admission.scope;
       await onAdmitted?.();
