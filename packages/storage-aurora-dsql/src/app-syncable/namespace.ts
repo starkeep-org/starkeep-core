@@ -1,5 +1,9 @@
 import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
-import type { AppSyncableNamespace, AppSyncableNamespaceStore } from "@starkeep/sync-engine";
+import type {
+  AppSyncableNamespace,
+  AppSyncableNamespaceStore,
+  AppSyncableTableInfo,
+} from "@starkeep/sync-engine";
 import { parseAppSyncableTables } from "@starkeep/sync-engine";
 import type { DatabaseClient } from "../types.js";
 import { withOccRetry } from "../occ-retry.js";
@@ -57,14 +61,16 @@ export class DsqlAppSyncableNamespaceStore implements AppSyncableNamespaceStore 
 }
 
 /**
- * The tables that all users of one app keep together, or null for an app that
- * declares none. They come from a column of their own, so a request for a
- * person's own rows never learns them, and the reverse.
+ * The tables that all users of one app keep together. They come from a column
+ * of their own, so a request for a person's own rows never learns them, and the
+ * reverse. Null means that the registry has no entry for the app. An uninstall
+ * removes the entry before the app's credential, and a reinstall writes the
+ * credential first, so such an app can still get requests.
  */
-export async function loadSharedNamespace(
+export async function loadSharedTables(
   client: DatabaseClient,
   appId: string,
-): Promise<AppSyncableNamespace | null> {
+): Promise<AppSyncableTableInfo[] | null> {
   const query = qb
     .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
     .select("shared_tables_json")
@@ -73,10 +79,18 @@ export async function loadSharedNamespace(
   const { rows } = await withOccRetry("namespaces.shared", () =>
     client.query(query.sql, [...query.parameters]),
   );
-  const json = rows[0]?.["shared_tables_json"];
-  if (typeof json !== "string") return null;
-  const tables = parseAppSyncableTables(appId, json);
-  if (tables.length === 0) return null;
+  if (rows.length === 0) return null;
+  const json = rows[0]!["shared_tables_json"];
+  return typeof json === "string" ? parseAppSyncableTables(appId, json) : [];
+}
+
+/** The same tables as a namespace, or null for an app that declares none. */
+export async function loadSharedNamespace(
+  client: DatabaseClient,
+  appId: string,
+): Promise<AppSyncableNamespace | null> {
+  const tables = await loadSharedTables(client, appId);
+  if (tables === null || tables.length === 0) return null;
   return { appId, tables, filesEnabled: false, tableNames: tables.map((t) => t.name) };
 }
 
