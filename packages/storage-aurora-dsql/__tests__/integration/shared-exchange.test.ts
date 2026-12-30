@@ -170,6 +170,26 @@ describe("what leaves the cloud", () => {
     });
   });
 
+  it("ends no copy and judges nothing while the registry lacks the app, as during a reinstall (ACCESS-998)", async () => {
+    await add("todos", "1", "Milk");
+    const drop = () => pg.query("DELETE FROM platform.app_syncable_namespaces");
+    const member = [{ id: SET, kind: "everyone" }];
+    const rename = {
+      sets: [{ id: SET, mark: null, changes: [change("todos", "1", { title: "Bread" })] }],
+    };
+    // The row goes after the change has landed. The computer sends the change again.
+    let begins = 0;
+    before = async (sql) => {
+      if (sql === "BEGIN" && ++begins === 2) await drop();
+    };
+    expect(await exchange(rename)).toEqual({ member, sets: [] });
+    expect(await rowOf("todos", "1")).toMatchObject({ title: "Bread" });
+    before = () => {};
+    for (const request of [rename, { sets: [] }]) {
+      expect(await exchange(request)).toEqual({ member, sets: [] });
+    }
+  });
+
   it("is nothing of a table that loses its mark while the cloud answers", async () => {
     await add("todos", "1", "Milk");
     let begins = 0;

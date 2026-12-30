@@ -36,6 +36,7 @@ import {
   migrateLocalStore,
   sharedCopyAccess,
   sharedCopyTableName,
+  deleteAppSyncableNamespace,
   upsertAppSyncableNamespace,
 } from "@starkeep/storage-sqlite";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
@@ -828,6 +829,11 @@ describe("the sync of a signed-in computer", () => {
       expect(answer).not.toHaveProperty("shared");
     }
     expect((await sync("sam", sent, { headers: {} })).status).toBe(401);
+    // A personal row that names the table of the shared entries lands nowhere.
+    for (const table of ["todos", "_starkeep_set_todos"]) {
+      const row = { ...draft("sam"), table };
+      expect(await sync("sam", undefined, { rows: [row] })).not.toHaveProperty("shared");
+    }
     // The app's server signs a request of its own, and gets the personal part alone.
     const asServer = await signedFetch(credsOf(APP), "/sync/exchange", {
       method: "POST",
@@ -1232,6 +1238,68 @@ describe("the copy on a signed-in computer", () => {
     }
     await sam.sync();
     expect(await seen("kim", "todos")).toEqual(["1 Bread (kim)"]);
+  });
+
+  it("stays with every waiting change while the cloud reinstalls the app (ACCESS-998)", async () => {
+    await add("kim", "todos", { id: "1", title: "Milk" });
+    const sam = computerOf("sam");
+    await sam.sync();
+    await rename("Bread")(sam);
+    // An uninstall takes the row before the credential, and a reinstall writes it last.
+    await state.pg.query("DELETE FROM platform.app_syncable_namespaces WHERE app_id = $1", [APP]);
+    await sam.sync();
+    expect(await sam.shows()).toEqual(["1 Bread (kim)"]);
+    expect([sam.waits(), sam.refused()]).toEqual([1, []]);
+    await installMarked();
+    await sam.sync();
+    expect(await seen("kim", "todos")).toEqual(["1 Bread (kim)"]);
+    expect(sam.waits()).toBe(0);
+  });
+
+  it("meets the person's rights of today after an uninstall and a reinstall (APP-LIFE-1013)", async () => {
+    const waitingAfterReinstall = async () => {
+      await add("kim", "todos", { id: "1", title: "Milk" });
+      const sam = computerOf("sam");
+      await sam.sync();
+      await rename("Bread")(sam);
+      deleteAppSyncableNamespace(sam.db, APP);
+      return sam;
+    };
+    // The rule changed to "author" while the app was gone here.
+    const ruled = await waitingAfterReinstall();
+    const byAuthor = [MARKED[0]!, shared("todos", "author", true)];
+    await installMarked(byAuthor);
+    ruled.installHere(byAuthor);
+    await ruled.sync();
+    expect(await ruled.shows()).toEqual(["1 Milk (kim)"]);
+    expect(ruled.refused()).toMatchObject([{ changes: { title: "Bread" }, code: "not-author" }]);
+
+    await state.pg.exec("DELETE FROM app_data.league___starkeep_set_todos");
+    await installMarked();
+    const lost = await waitingAfterReinstall();
+    await allow("sam", ["planner"]);
+    lost.installHere(MARKED);
+    await expect(lost.sync()).rejects.toThrow("403");
+    expect(lost.access("todos")).toBe("not-allowed");
+    const copy = lost.db.prepare(`SELECT * FROM "${sharedCopyTableName(APP, "todos")}"`).all();
+    expect(copy).toEqual([]);
+    expect(await seen("kim", "todos")).toEqual(["1 Milk (kim)"]);
+  });
+
+  it("shows the cloud's entry after a refused change with a field that the cloud's version lacks", async () => {
+    await add("kim", "todos", { id: "1", title: "Milk" });
+    const sam = computerOf("sam");
+    await sam.sync();
+    const newer = { ...MARKED[1]!, columns: [...MARKED[1]!.columns, text("due")] };
+    sam.installHere([MARKED[0]!, newer]);
+    await sam.sync();
+    await sam.entries.updateRow("todos", { id: "1" }, { title: "Bread", due: "Friday" });
+    await sam.sync();
+    expect(await sam.shows()).toEqual(["1 Milk (kim)"]);
+    expect(sam.refused()).toMatchObject([
+      { table: "todos", key: { id: "1" }, changes: { title: "Bread", due: "Friday" } },
+    ]);
+    expect(await seen("kim", "todos")).toEqual(["1 Milk (kim)"]);
   });
 
   it("gets nothing of a table without a mark, also with a changed program (ACCESS-1000)", async () => {
