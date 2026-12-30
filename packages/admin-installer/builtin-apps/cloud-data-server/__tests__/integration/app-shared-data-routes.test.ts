@@ -39,6 +39,7 @@ import {
   deleteAppSyncableNamespace,
   upsertAppSyncableNamespace,
 } from "@starkeep/storage-sqlite";
+import type { RawDatabase } from "@starkeep/storage-adapter";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
 import { createHttpSyncTransport, createSharedEntriesTransport } from "@starkeep/sync-engine";
 import {
@@ -946,11 +947,21 @@ const installMarked = (tables: AppSharedTable[] = MARKED) =>
 
 /**
  * A person's computer: the real copy and the real transports, as the local data
- * server puts them together. `minutesAhead` sets its clock.
+ * server puts them together. `minutesAhead` sets its clock. With `before`, it is
+ * the same computer after a quick uninstall and reinstall of the app.
  */
-function computerOf(id: PersonName, minutesAhead = 0) {
-  const db = nodeSqliteDriver.open(":memory:");
-  migrateLocalStore(db, { migrations: LOCAL_MIGRATIONS });
+function computerOf(
+  id: PersonName,
+  minutesAhead = 0,
+  before?: { readonly db: RawDatabase; readonly signal: { aborted: boolean } },
+) {
+  const db = before?.db ?? nodeSqliteDriver.open(":memory:");
+  if (before) {
+    before.signal.aborted = true;
+    deleteAppSyncableNamespace(db, APP);
+  } else {
+    migrateLocalStore(db, { migrations: LOCAL_MIGRATIONS });
+  }
   const clock = createHLCClock({
     nodeId: `computer-of-${id}`,
     wallClockFunction: () => Date.now() + minutesAhead * 60_000,
@@ -979,6 +990,7 @@ function computerOf(id: PersonName, minutesAhead = 0) {
     }),
     createSharedEntriesOf({ db, personId: () => id, clock, onChange: () => {} })(APP),
   );
+  const signal = { aborted: false };
   const owner = { appId: APP, setId: EVERYONE_SET_ID, personId: id };
   const entries = createAppSpecificFactory({
     namespace: { get: (appId) => getSharedNamespace(db, appId), list: () => [] },
@@ -991,8 +1003,8 @@ function computerOf(id: PersonName, minutesAhead = 0) {
     entries,
     installHere,
     network,
-    sync: () =>
-      transport.sync(() => transport.exchange({ watermarks: {}, limit: 10 }), { aborted: false }),
+    signal,
+    sync: () => transport.sync(() => transport.exchange({ watermarks: {}, limit: 10 }), signal),
     refused: () => listSharedRefusals(db, owner),
     waits: () => buildSharedRequest(db, owner)?.sent.changes.length ?? 0,
     access: (table: string) => sharedCopyAccess(db, owner, table),
@@ -1025,6 +1037,13 @@ describe("the copy on a signed-in computer", () => {
     one.entries.updateRow("todos", { id: "1" }, { title });
   const move = (one: Computer) => one.entries.updateRow("todos", { id: "1" }, { place: "shop" });
   const remove = (one: Computer) => one.entries.deleteRow("todos", { id: "1" });
+  const olderEntries = (table: string, count: number) =>
+    state.pg.query(
+      `INSERT INTO app_data.league___starkeep_set_${table} (user_id, id, title, created_by, updated_at, node_id)
+       SELECT $1, lpad(n::text, 4, '0'), 'entry ' || n, 'kim', lpad(to_hex(n), 12, '0') || ':0000:c', 'c'
+       FROM generate_series(1, $2::int) n`,
+      [EVERYONE_SET_ID, count],
+    );
 
   it.each([
     ["renames", rename("Bread"), "moves", move, ["1 Bread (ada)"], "shop"],
@@ -1094,12 +1113,7 @@ describe("the copy on a signed-in computer", () => {
   });
 
   it("holds every older entry after the first sync (APP-DATA-986)", async () => {
-    await state.pg.query(
-      `INSERT INTO app_data.league___starkeep_set_todos (user_id, id, title, created_by, updated_at, node_id)
-       SELECT $1, lpad(n::text, 4, '0'), 'todo ' || n, 'kim', lpad(to_hex(n), 12, '0') || ':0000:c', 'c'
-       FROM generate_series(1, 2500) n`,
-      [EVERYONE_SET_ID],
-    );
+    await olderEntries("todos", 2500);
     const sam = computerOf("sam");
     const during: number[] = [];
     sam.network.request = async () => {
@@ -1110,6 +1124,38 @@ describe("the copy on a signed-in computer", () => {
     expect(await sam.shows()).toHaveLength(2500);
     // The app shows what has arrived while the rest loads.
     expect(during).toEqual([1000, 2000]);
+  });
+
+  it("holds every older entry after a reinstall between two parts of the first sync (APP-LIFE-1017)", async () => {
+    // The first table alone, so that the mark of the first part names no time of today.
+    await olderEntries("results", 2500);
+    /** The answer of the second request waits for `until`. */
+    const holdSecond = (one: Computer, until: Promise<unknown>) => {
+      let answers = 0;
+      return new Promise<void>((arrived) => {
+        one.network.answer = async (response) => {
+          answers += 1;
+          if (answers === 2) {
+            arrived();
+            await until;
+          }
+          return response;
+        };
+      });
+    };
+    let release = () => {};
+    const old = computerOf("sam");
+    const waits = holdSecond(old, new Promise<void>((resolve) => (release = resolve)));
+    const late = old.sync();
+    await waits;
+    const sam = computerOf("sam", 0, old);
+    // The first part is the same again, so the late answer fits, and overtakes the new one.
+    const overtaken = holdSecond(sam, late);
+    const synced = sam.sync();
+    await overtaken;
+    release();
+    await synced;
+    expect(await sam.shows("results")).toHaveLength(2500);
   });
 
   it("counts a change once although the answer got lost (APP-DATA-987)", async () => {

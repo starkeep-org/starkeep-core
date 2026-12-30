@@ -3822,6 +3822,17 @@ Scenario: [APP-LIFE-1015] A local operator who reinstalls an app during a sync g
 
 ```gherkin
 @local @cloud
+Scenario: [APP-LIFE-1017] A local operator who reinstalls an app during its first sync gets every shared entry
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > holds every older entry after a reinstall between two parts of the first sync (APP-LIFE-1017)"
+  # Note: One answer of the cloud holds at most 1,000 entries, so the first sync of 2,500 entries takes three answers.
+  Given an app has 2,500 shared entries in the cloud, and the first sync of the computer has brought 1,000 of them
+  When the local operator uninstalls the app and installs it again, and an answer to the earlier install arrives during the new sync
+  Then the app shows all 2,500 entries after the new sync, without another step by the local operator
+```
+
+```gherkin
+@local @cloud
 Scenario: [APP-LIFE-1012] A local operator who chooses Delete data removes the computer's copy of an app's shared entries
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > loses its copy and what waits by Delete data, and the cloud loses nothing (APP-LIFE-1012)"
