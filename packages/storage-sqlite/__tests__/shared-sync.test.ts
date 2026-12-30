@@ -16,6 +16,9 @@ import type { RawDatabase } from "@starkeep/storage-adapter";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   buildSharedRequest,
+  countSharedCopies,
+  deleteAppSyncableNamespace,
+  dropSharedCopies,
   listSharedRefusals,
   sharedCopyAccess,
   sharedCopyTableName,
@@ -394,6 +397,39 @@ describe("an answer", () => {
     take({ member: [], sets: [] });
     expect(readSharedCopy(db, APP, SET)).toBeNull();
     expect(storedRow(db, "todos", "1")).toBeUndefined();
+  });
+
+  it("takes nothing from a copy whose app was uninstalled meanwhile, nor does the next request", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk")] }));
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    const { sent } = request();
+    await anna.insertRow("todos", { id: "2", title: "Salt" });
+    const before = everything();
+    deleteAppSyncableNamespace(db, APP);
+    const kept = answerTo({ result: "kept", entry: cloudEntry("1", "Bread") });
+    expect(take(kept, sent)).toEqual({ changed: false, moved: false, more: false });
+    expect(buildSharedRequest(db, ANNA)).toBeNull();
+    expect(everything()).toEqual(before);
+    // The app comes back, and both changes go to the cloud.
+    installShared(db, TABLES);
+    expect(waits().map(({ key }) => key)).toEqual([{ id: "1" }, { id: "2" }]);
+  });
+
+  it("brings nothing back after the copy was deleted, also into a new install", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk")] }));
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    const { sent } = request();
+    const late = answerWith({ news: [cloudEntry("2", "Salt")] });
+    const nothing = { changed: false, moved: false, more: false };
+    deleteAppSyncableNamespace(db, APP);
+    dropSharedCopies(db, APP);
+    expect(take(late, sent)).toEqual(nothing);
+    expect(countSharedCopies(db, APP)).toEqual({ kept: false, tables: [], waiting: 0 });
+    installShared(db, TABLES);
+    const next = request();
+    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [] }]);
+    expect(take(late, sent)).toEqual(nothing);
+    expect(storedRow(db, "todos", "2")).toBeUndefined();
   });
 
   it("fills a field that an update of the app has just added", async () => {

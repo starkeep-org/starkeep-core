@@ -8,7 +8,11 @@
 
 import { describe, it, expect } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { initializeLocalSchema, getAppSyncableNamespace } from "@starkeep/storage-sqlite";
+import {
+  buildSharedRequest,
+  getAppSyncableNamespace,
+  initializeLocalSchema,
+} from "@starkeep/storage-sqlite";
 import {
   AppInstalledError,
   NoRetainedDataError,
@@ -91,6 +95,52 @@ describe("uninstallLocal", () => {
     installLocal(db, { ...MANIFEST, id: "plain", infraRequirements: {} });
     uninstallLocal(db, "plain");
     expect(getRetainedAppData(db, "plain")).toBeNull();
+  });
+});
+
+describe("an app that keeps shared entries alone", () => {
+  const LEAGUE = {
+    ...MANIFEST,
+    id: "league",
+    name: "League",
+    protocolMinVersion: "1.7.0",
+    targets: ["local", "cloud"],
+    infraRequirements: {
+      appSharedData: {
+        tables: [
+          {
+            name: "todos",
+            changeBy: "everyone",
+            offline: true,
+            columns: [{ name: "id", type: "text", primaryKey: true, notNull: true }],
+          },
+        ],
+      },
+    },
+  };
+  const copies = (db: Db) =>
+    [...tables(db).filter((name) => name.startsWith("league_syncable_")), "|"].concat(
+      db.prepare("SELECT copy_id FROM platform_app_shared_copies").all().map(String),
+    );
+
+  it("lists its copy as kept data, and Delete data removes the copy (APP-LIFE-1012)", async () => {
+    const db = freshDb();
+    installLocal(db, LEAGUE);
+    const owner = { appId: "league", setId: "everyone", personId: "anna" };
+    expect(buildSharedRequest(db as never, owner)).not.toBeNull();
+    uninstallLocal(db, "league");
+    expect(getRetainedAppData(db, "league")).toMatchObject({ name: "League", tables: [] });
+
+    await deleteAppDataLocal(db, "league", noopDeps());
+    expect(copies(db)).toEqual(["|"]);
+    expect(getRetainedAppData(db, "league")).toBeNull();
+  });
+
+  it("keeps nothing to list before anybody's copy started", () => {
+    const db = freshDb();
+    installLocal(db, LEAGUE);
+    uninstallLocal(db, "league");
+    expect(getRetainedAppData(db, "league")).toBeNull();
   });
 });
 

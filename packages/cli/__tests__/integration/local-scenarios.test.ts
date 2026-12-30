@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   CHECKOUT,
@@ -1031,6 +1032,53 @@ describe("uninstall", () => {
       local: string;
     }>;
     expect(list.find((a) => a.appId === "todo")?.local).toBe("not installed");
+  });
+
+  it("counts the changes to shared entries that the deletion loses (APP-LIFE-1012)", () => {
+    const sharer = join(root, "sharer");
+    writeStandIn(sharer, "sharer");
+    const path = join(sharer, "starkeep.manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    const columns = [{ name: "id", type: "text", primaryKey: true, notNull: true }];
+    manifest.protocolMinVersion = "1.7.0";
+    manifest.targets = ["local", "cloud"];
+    manifest.infraRequirements = {
+      appSharedData: {
+        tables: [{ name: "todos", changeBy: "everyone", offline: true, columns }],
+      },
+    };
+    writeFileSync(path, JSON.stringify(manifest, null, 2));
+    const installed = starkeep(["install", sharer, "--local", "--yes"]);
+    expect(installed.code, installed.err).toBe(0);
+    // Nobody is signed in here, so the test writes what a sync leaves behind.
+    const db = new DatabaseSync(join(dataDir, "data.db"));
+    try {
+      db.exec("PRAGMA busy_timeout = 5000");
+      db.exec(
+        `INSERT INTO platform_app_shared_copies
+           (app_id, set_id, person_id, copy_id, loaded_json, not_allowed, may_delete_any)
+         VALUES ('sharer', 'everyone', 'anna', 'c1', '["todos"]', 0, 0)`,
+      );
+      for (const [id, waiting] of [
+        ["a", null],
+        ["b", '{"added":true,"fields":{"id":"1"}}'],
+      ])
+        db.prepare(
+          `INSERT INTO sharer_syncable__starkeep_set_todos
+             (_starkeep_set_id, id, created_by, updated_at, node_id, _starkeep_waiting)
+           VALUES ('everyone', ?, 'anna', '1', 'n', ?)`,
+        ).run(id!, waiting!);
+    } finally {
+      db.close();
+    }
+    const run = starkeep(["uninstall", "sharer", "--local", "--delete-data", "--yes"]);
+    expect(run.code, run.err).toBe(0);
+    const lost =
+      "1 change to sharer's shared entries has not reached the cloud. The deletion loses it.";
+    expect(run.out).toContain(lost);
+    expect(run.out.indexOf(lost)).toBeLessThan(run.out.indexOf("Uninstalling sharer"));
+    expect(run.out).toContain("Deleted sharer's data on this computer.");
+    expect(starkeep(["list"]).out).not.toContain("kept data");
   });
 
   it("changes nothing when the typed id does not match (APP-LIFE-234)", async () => {

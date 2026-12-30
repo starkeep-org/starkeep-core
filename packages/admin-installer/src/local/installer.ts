@@ -34,6 +34,8 @@ import {
   createReservedFileRecordsTable,
   deleteAppSyncableNamespace,
   getAppSyncableNamespace,
+  countSharedCopies,
+  dropSharedCopies,
   sharedCopyTableName,
   sharedTablesJson,
   upsertAppSyncableNamespace,
@@ -300,8 +302,9 @@ export function uninstallLocal(db: RawDatabase, appId: string): void {
     inTransaction(db, () => {
       const ns = getAppSyncableNamespace(db, appId);
       // Every install writes a namespace row, empty for an app that declares
-      // no syncable data. An empty one keeps nothing worth listing.
-      if (ns && ns.tables.length > 0) {
+      // no syncable data. An empty one keeps nothing worth listing, unless a
+      // person has a copy of the app's shared entries here.
+      if (ns && (ns.tables.length > 0 || countSharedCopies(db, appId).kept)) {
         upsertRetainedAppData(db, {
           appId,
           name: existing.name,
@@ -351,9 +354,9 @@ export interface DeleteAppDataLocalOptions {
 }
 
 /**
- * Delete the data an uninstall kept: the app's syncable tables, its
- * `apps/<appId>/` files and its sync state on this node. The cloud copy and
- * every other node's copy stay. It writes no tombstones, so nothing it does
+ * Delete the data an uninstall kept: the app's syncable tables, its copy of
+ * shared entries with the changes that wait, its `apps/<appId>/` files and its
+ * sync state on this node. The cloud copy and every other node's copy stay. It writes no tombstones, so nothing it does
  * reaches a peer.
  *
  * The caller stops and drains the app's sync engine first. A drain that
@@ -376,6 +379,7 @@ export async function deleteAppDataLocal(
     appId,
     retained.tables.map((t) => t.name),
   );
+  dropSharedCopies(db, appId);
   if (retained.filesEnabled) {
     await options.deleteFilesPrefix(`apps/${appId}/`);
   }
