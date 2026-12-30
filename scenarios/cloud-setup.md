@@ -3504,6 +3504,7 @@ Scenario: [CLOUD-SETUP-852] A cloud operator who tears down a cloud whose sign-i
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > deletes the sign-in page's own address before the pool, and never another cloud's (CLOUD-SETUP-852)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > finishes on a rerun after AWS refused to delete the sign-in page's address (CLOUD-SETUP-852)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"
+  # Note: The live suite runs this script only with `STARKEEP_AWS_TEARDOWN=all`.
   # Note: AWS refuses to delete a user pool that still has an own sign-in address, so the address goes first. The rule holds also when a run repeats after a failure.
   Given the sign-in page answers on "auth.photos.example.com"
   When the cloud operator runs "scripts/teardown-bootstrap.sh"
@@ -3520,6 +3521,7 @@ Scenario: [CLOUD-SETUP-904] A cloud operator who uninstalls only the cloud data 
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a removal and a change > find the cloud's own address in an uninstall that knows no domain, and no other (CLOUD-SETUP-852)"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the sign-in page's own address (STA-300, CLOUD-SETUP-852) > removes the parameter, the address and then the certificate, and touches no other cloud's"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"
+  # Coverage: partial. The live suite runs the script alone. Unit tests cover the uninstall, and no live step runs it (STA-635).
   # Note: The bootstrap stack and its user pools stay. CLOUD-SETUP-852 holds the teardown of the whole cloud.
   Given the sign-in page answers on "auth.photos.example.com"
   When the cloud operator uninstalls the cloud data server, or runs "scripts/teardown-cloud-data-server.sh"
@@ -3567,7 +3569,7 @@ Scenario: [CLOUD-SETUP-861] A cloud operator with a custom domain finds the cons
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "two copies of the function during a switch > opens a page for every link, also with a late Parameter Store (CLOUD-SETUP-869)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > kept the consent pages open during the first setup, the change and the removal (CLOUD-SETUP-869)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179, CLOUD-SETUP-853)"
-  # Note: The unit tests run the installer's phase against an AWS account in memory, and check the section and the terminal. The live suite sets up a real address. Nobody has run the live steps yet.
+  # Note: The unit tests run the installer's phase against an AWS account in memory, and check the section and the terminal. The live suite sets up a real address.
   # Note: A domain from before this feature gets the address at the next platform update, as CLOUD-SETUP-175 states for the wildcard name.
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
   When the update that adds "connect.photos.example.com" has finished, and the new address answers
@@ -3619,7 +3621,7 @@ Scenario Outline: [CLOUD-SETUP-863] A cloud operator who removes the domain find
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > returns the consent pages to the gateway's address, and leaves nothing of connect.<domain> (CLOUD-SETUP-863)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "two copies of the function during a switch > opens a page for every link, also with a late Parameter Store (CLOUD-SETUP-869)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > kept the consent pages open during the first setup, the change and the removal (CLOUD-SETUP-869)"
-  # Coverage: partial. The unit tests check what the phase removes, in which order, and the words of the dialog. The live suite removes a Route53 domain. Nobody has run the live steps yet. No test removes a domain at another provider.
+  # Coverage: partial. The unit tests check what the phase removes, in which order, and the words of the dialog. The live suite removes a Route53 domain. No test removes a domain at another provider.
   # Note: A program that a member connected on the domain reaches the app on the domain, which stops answering.
   Given the consent pages answer on "connect.photos.example.com", and the domain's DNS lives <place>
   When the cloud operator clicks "Remove"
@@ -3647,7 +3649,7 @@ Scenario: [CLOUD-SETUP-869] A cloud operator who changes to a second domain find
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the consent pages from the first name over the gateway to the second (CLOUD-SETUP-869)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > kept the consent pages open during the first setup, the change and the removal (CLOUD-SETUP-869)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > reads a changed parameter within the margin of the installer's wait (CLOUD-SETUP-869)"
-  # Note: The installer's unit test follows a link after each step, for each earlier state that a copy of the cloud data server may still hold. The live suite opens the page throughout a real setup, change and removal. Nobody has run the live steps yet.
+  # Note: The installer's unit test follows a link after each step, for each earlier state that a copy of the cloud data server may still hold. The live suite opens the page throughout a real setup, change and removal.
   # Note: The gateway's own address serves the pages between the two domains.
   Given the consent pages answer on "connect.photos.example.com" through the account's Route53 zone
   When the cloud operator changes the domain to "pics.example.com" and the update finishes
@@ -3688,7 +3690,7 @@ Scenario: [CLOUD-SETUP-871] A cloud operator who tears down a cloud whose consen
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the consent pages' own address (STA-300, CLOUD-SETUP-871) > keeps the name when its record cannot be deleted, so that a rerun finds both"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > leaves nothing of the consent pages' own address, also after a stopped setup (CLOUD-SETUP-871)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"
-  # Note: The unit tests cover the uninstall and both teardown scripts, also after a stopped setup. The live suite runs the teardown script that its setting names. Nobody has run the live steps yet.
+  # Note: The unit tests cover the uninstall and both teardown scripts, also after a stopped setup. The live suite runs the teardown script that its setting names.
   # Note: The rule holds for the uninstall and for both teardown scripts, also when a run repeats after a failure.
   Given the consent pages answer on "connect.photos.example.com" through the account's Route53 zone
   When the cloud operator tears the cloud down
