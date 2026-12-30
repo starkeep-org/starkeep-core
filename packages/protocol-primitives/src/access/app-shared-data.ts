@@ -1,3 +1,5 @@
+import { deserializeHLC } from "../hlc/serialize.js";
+
 /**
  * The ID of the one set of users that app shared data knows: every user of the
  * app. It stands where a personal row or key holds the person's ID. A person's
@@ -54,6 +56,18 @@ export const SHARED_EXCHANGE_MAX_NEWS_BYTES = 1024 * 1024;
  * further ahead counts as made at its arrival.
  */
 export const SHARED_CHANGE_MAX_AHEAD_MS = 5 * 60 * 1000;
+
+/**
+ * The highest counter of a time that the cloud follows. One more digit would
+ * sort below, and the cloud's own next times still have to fit above it.
+ */
+const SHARED_CHANGE_MAX_COUNTER = 0xefff;
+
+/** Whether a change claims a time that the cloud does not follow, by the cloud's clock `now`. */
+export function isTooFarAhead(at: string, now: number): boolean {
+  const { wallTime, counter } = deserializeHLC(at);
+  return wallTime > now + SHARED_CHANGE_MAX_AHEAD_MS || counter > SHARED_CHANGE_MAX_COUNTER;
+}
 
 /** The code of a refused change to an entry that the cloud does not hold. */
 export const SHARED_ENTRY_MISSING = "missing";

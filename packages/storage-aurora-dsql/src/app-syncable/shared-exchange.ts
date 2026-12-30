@@ -11,12 +11,12 @@ import {
   FIELD_HLCS_COLUMN,
   INVALID_SHARED_CHANGE,
   NO_SHARED_COPY,
-  SHARED_CHANGE_MAX_AHEAD_MS,
   SHARED_ENTRY_MISSING,
   SHARED_EXCHANGE_MAX_CHANGES,
   SHARED_EXCHANGE_MAX_NEWS,
   SHARED_EXCHANGE_MAX_NEWS_BYTES,
   deserializeHLC,
+  isTooFarAhead,
   serializeHLC,
   type HLCClock,
   type SharedAnswer,
@@ -130,12 +130,6 @@ class InvalidChange extends Error {
 /** The longest HLC that a change may name. The stored entry keeps the text. */
 const MAX_HLC_LENGTH = 200;
 
-/**
- * The highest counter of an HLC that the cloud follows. One more digit would
- * sort below, and the cloud's own next times still have to fit above it.
- */
-const MAX_COUNTER = 0xefff;
-
 function checkHlc(at: unknown): string {
   if (typeof at !== "string" || at.length > MAX_HLC_LENGTH) throw new InvalidChange();
   if (!/^[0-9a-f]{12}:[0-9a-f]{4,}:[^:]+$/.test(at)) throw new InvalidChange();
@@ -196,10 +190,7 @@ async function judge(
     return { ...named, result: "refused", code: error.code, entry: null };
   }
   const now = (input.now ?? Date.now)();
-  const tooFar = [...checked.values.values()].some(({ at }) => {
-    const { wallTime, counter } = deserializeHLC(at);
-    return wallTime > now + SHARED_CHANGE_MAX_AHEAD_MS || counter > MAX_COUNTER;
-  });
+  const tooFar = [...checked.values.values()].some(({ at }) => isTooFarAhead(at, now));
   if (tooFar) return { ...named, result: "clock", now };
   try {
     return { ...named, ...(await landChange(checked, input)) };

@@ -35,7 +35,14 @@ import {
 } from "@starkeep/storage-adapter";
 import { compiler as qb } from "../query-builder.js";
 import { runSqliteAppQuery } from "./apply.js";
-import { copiedTables, run, runAll, sharedCopyTableName } from "./shared-copy.js";
+import {
+  copiedTables,
+  run,
+  runAll,
+  sharedCopyAccess,
+  sharedCopyTableName,
+  type SharedCopyAccess,
+} from "./shared-copy.js";
 
 /** The changes of one entry for which no answer of the cloud has arrived. */
 export interface WaitingChanges {
@@ -105,6 +112,22 @@ export function storeHeldEntry(
   );
 }
 
+/** The copy of a table is closed to the person. `access` says why. */
+export class SharedCopyClosedError extends Error {
+  constructor(
+    readonly access: Exclude<SharedCopyAccess, "open">,
+    table: string,
+  ) {
+    super(`The copy of the shared table "${table}" is closed: ${access}`);
+    this.name = "SharedCopyClosedError";
+  }
+}
+
+/**
+ * The four functions of an app on the copy. Each one first asks whether the copy
+ * is open for the person, in the same turn as its statements, so that none lands
+ * on a copy that a sync has just removed.
+ */
 export class SqliteSharedEntryApplier implements AppSyncableApplier {
   constructor(
     private readonly db: RawDatabase,
@@ -129,6 +152,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     const unknown = Object.keys(values).find((n) => !table.columns.some((c) => c.name === n));
     if (unknown !== undefined) throw new Error(`"${unknown}" is not a column of "${table.name}"`);
 
+    this.mustBeOpen(entry.appId, table.name);
     const name = sharedCopyTableName(entry.appId, table.name);
     const stored = readHeldEntry(this.db, name, this.setId, key);
     const held = stored.row;
@@ -163,6 +187,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
   }
 
   async runQuery(appId: string, table: string, query: ParsedQuery): Promise<ParsedQueryResult> {
+    this.mustBeOpen(appId, table);
     const tables = copiedTables(this.db, appId);
     const result = await runSqliteAppQuery(
       this.db,
@@ -178,6 +203,12 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
       ({ [COPY_SET_COLUMN]: _set, [COPY_WAITING_COLUMN]: _waiting, ...row }) => row,
     );
     return { ...result, rows };
+  }
+
+  private mustBeOpen(appId: string, table: string): void {
+    const owner = { appId, setId: this.setId, personId: this.writer.personId };
+    const access = sharedCopyAccess(this.db, owner, table);
+    if (access !== "open") throw new SharedCopyClosedError(access, table);
   }
 
   private tableOf({ appId, table: name }: AppSyncableRowEntry): AppSyncableTableInfo {
