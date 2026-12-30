@@ -986,8 +986,10 @@ const EDGE_STEADY = 10;
         await page.evaluate((cookies) => {
           for (const c of cookies) document.cookie = c;
         }, planted);
-        const before = plantedLeft(await member.cookies());
-        expect(before).toHaveLength(planted.length);
+        // The browser stores what a page writes to `document.cookie` a moment later.
+        const held = async () => plantedLeft(await member.cookies());
+        await expect.poll(held, { timeout: 10_000 }).toHaveLength(planted.length);
+        const before = await held();
         expect(before.filter((c) => c.endsWith("partitioned"))).toHaveLength(planted.length / 2);
         await page.close();
 
@@ -997,7 +999,9 @@ const EDGE_STEADY = 10;
         const cookies = await member.cookies();
         expect(plantedLeft(cookies)).toEqual([]);
         // The first sign-in left it there, so this one could go on without the password.
-        const own = cookies.filter((c) => c.domain === signInHostOf(FIRST)).map((c) => c.name);
+        // AWS names its host in the cookie's `Domain`, so the browser lists it with a dot.
+        const ownHosts = [signInHostOf(FIRST), `.${signInHostOf(FIRST)}`];
+        const own = cookies.filter((c) => ownHosts.includes(c.domain)).map((c) => c.name);
         expect(own).toContain("cognito");
       });
     });
