@@ -61,23 +61,28 @@ const loads = (table: Table) => (text: string) =>
   text.startsWith("select * from") && text.includes(`app__${table}"`);
 
 describe("an app's long entries", () => {
-  it.each([
-    ["8,000 letters each", () => 8_000],
-    ["60,000 letters each", () => 60_000],
-    ["short texts and very long ones", (i: number) => (i % 100 === 0 ? 900_000 : 40)],
-  ])(
-    "[SYNC-1050] all reach a new computer: %s",
-    async (_name, letters) => {
-      await w.fill(w.clockOf("phone"), 1_000, (i) => "x".repeat(letters(i)));
-      const laptop = await w.createDevice("laptop");
+  /** 1,000 entries, each with a text of `letters(i)` letters, reach a new computer. */
+  const reachesNewComputer = async (letters: (i: number) => number): Promise<void> => {
+    await w.fill(w.clockOf("phone"), 1_000, (i) => "x".repeat(letters(i)));
+    const laptop = await w.createDevice("laptop");
 
-      expect(await laptop.engine.sync()).toMatchObject({ complete: true, stalled: false });
+    expect(await laptop.engine.sync()).toMatchObject({ complete: true, stalled: false });
 
-      await equalToCloud(laptop);
-      expectWithinLimit();
-    },
-    120_000,
-  );
+    await equalToCloud(laptop);
+    expectWithinLimit();
+  };
+
+  it("[SYNC-1050] all reach a new computer with 8,000 letters each", async () => {
+    await reachesNewComputer(() => 8_000);
+  }, 120_000);
+
+  it("[SYNC-1050] all reach a new computer with 60,000 letters each", async () => {
+    await reachesNewComputer(() => 60_000);
+  }, 120_000);
+
+  it("[SYNC-1050] all reach a new computer as short texts and very long ones", async () => {
+    await reachesNewComputer((i) => (i % 100 === 0 ? 900_000 : 40));
+  }, 120_000);
 
   it("[SYNC-1051] do not hold back a new entry of the computer", async () => {
     await w.fill(w.clockOf("phone"), 1_000, () => "x".repeat(60_000));
