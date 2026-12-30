@@ -247,6 +247,38 @@ describe("an app on a computer without a connection", () => {
     expect(copyOf(sam).filter((row) => row["_starkeep_waiting"] !== null)).toEqual([]);
   }, 60_000);
 
+  it("shows the newest entry after a reinstall during a sync, whose late answer changes nothing (APP-LIFE-1015)", async () => {
+    await sam.cloud.setReachable(true);
+    await online("kim").add("todos", { id: "r", title: "Radish" });
+    await syncNow(sam);
+    await online("kim").change("todos", { id: "r" }, { title: "Rice" });
+    // The cloud has read "Rice", and its answer stays on the way until after the reinstall.
+    const { exchange } = shared;
+    let answered = () => {};
+    let release = () => {};
+    const read = new Promise<void>((resolve) => (answered = resolve));
+    const held = new Promise<void>((resolve) => (release = resolve));
+    shared.exchange = async (...args) => {
+      shared.exchange = exchange;
+      const answer = await exchange(...args);
+      answered();
+      await held;
+      return answer;
+    };
+    const late = syncNow(sam);
+    await read;
+    await online("kim").change("todos", { id: "r" }, { title: "Rye" });
+    await fetch(`${sam.server.url}/admin/apps/${APP}`, { method: "DELETE" });
+    sam.app = await installApp(sam.server, MANIFEST);
+    await syncNow(sam);
+    expect(titles(sam)).toContain("Rye");
+    release();
+    await late;
+    expect(titles(sam)).toContain("Rye");
+    await syncNow(sam);
+    expect(titles(sam)).toContain("Rye");
+  }, 60_000);
+
   it("loses its copy and what waits by Delete data, and the cloud loses nothing (APP-LIFE-1012)", async () => {
     await online("kim").add("todos", { id: "w", title: "Walnuts" });
     await sam.cloud.setReachable(true);

@@ -3810,6 +3810,18 @@ Scenario: [APP-LIFE-1004] A local operator who reinstalls an app gets its shared
 
 ```gherkin
 @local @cloud
+Scenario: [APP-LIFE-1015] A local operator who reinstalls an app during a sync goes on seeing the newest shared entries
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > shows the newest entry after a reinstall during a sync, whose late answer changes nothing (APP-LIFE-1015)"
+  # Test: packages/storage-sqlite/__tests__/shared-sync.test.ts › "an answer > changes nothing when a later answer has arrived before it"
+  Given the computer asked the cloud for the shared entries of an app, and the cloud's answer with a todo named "Rice" is still on its way
+  And another member renamed the todo to "Rye" after that
+  When the local operator uninstalls the app and installs it again, and the new install syncs before the late answer arrives
+  Then the app shows "Rye", also after the late answer
+```
+
+```gherkin
+@local @cloud
 Scenario: [APP-LIFE-1012] A local operator who chooses Delete data removes the computer's copy of an app's shared entries
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > loses its copy and what waits by Delete data, and the cloud loses nothing (APP-LIFE-1012)"

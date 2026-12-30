@@ -311,6 +311,24 @@ describe("an answer", () => {
     expect(storedRow(db, "todos", "1")).toMatchObject({ title: "Bread", size: 1, done: 1 });
   });
 
+  it("changes nothing when a later answer has arrived before it", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk")] }));
+    await anna.updateRow("todos", { id: "1" }, { done: true });
+    // A reinstall starts a new sync while the request of the old one is under way.
+    const { sent } = request();
+    const newer = cloudEntry("1", "Bread", { at: cloudTime(9000) });
+    take(answerWith({ news: [newer], mark: "m3" }));
+    const before = everything();
+    const older = cloudEntry("1", "Salt", { at: cloudTime(5000) });
+    expect(take(answerWith({ news: [older], mark: "m2" }), sent)).toEqual({
+      changed: false,
+      moved: false,
+      more: false,
+    });
+    expect(everything()).toEqual(before);
+    expect(waits()).toHaveLength(1);
+  });
+
   it("changes nothing when it says that the cloud failed, or names another copy", async () => {
     take(answerWith({ news: [cloudEntry("1", "Milk")] }));
     await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
