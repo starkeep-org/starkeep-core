@@ -178,8 +178,9 @@ Each run picks a random six-character id. The two test names are
    record. The program from step 8 renews its access without a new approval, and
    the member ends it on `connect.<first name>`. Pointed at the first name, the
    same program asks for one new approval there. The run then runs the teardown `STARKEEP_AWS_TEARDOWN` asks for:
-   `all` runs both teardown scripts, and `apps` runs the installer's uninstall
-   before `scripts/teardown-cloud-data-server.sh`.
+   `all` runs both teardown scripts, and `apps` uninstalls the probe app and
+   runs `scripts/teardown-cloud-data-server.sh` alone, while both addresses are
+   attached. No step runs the installer's own uninstall of the cloud data server.
    Afterwards no record and no certificate of this stack remains at either test
    name: deleting the distribution releases its certificate at once. No API,
    name, certificate or parameter of the consent pages' address remains, and no
