@@ -109,7 +109,7 @@ async function checkedAccount(
   clients: UpdateClients,
 ): Promise<string> {
   const identity = await callerIdentity(target.region, clients).catch((err: Error) => {
-    throw new CliError(err.message);
+    throw Object.assign(new CliError(err.message), { cause: err.cause });
   });
   const config = readConfig() ?? {};
   if (
@@ -123,6 +123,30 @@ async function checkedAccount(
     );
   }
   return identity.account;
+}
+
+/** Whether AWS itself, or the credential lookup, turned the credentials down. */
+function credentialsRefused(cause: unknown): boolean {
+  const err = cause as { name?: string; $metadata?: { httpStatusCode?: number } };
+  if (err.name === "CredentialsProviderError" || err.name === "TokenProviderError") return true;
+  const status = err.$metadata?.httpStatusCode;
+  return status !== undefined && status >= 400 && status < 500 && status !== 429;
+}
+
+/**
+ * Check the terminal's AWS credentials for an update of the configured
+ * bootstrap stack, before anything changes. A call that AWS never answered
+ * proves nothing about the credentials, so it passes, and the update of the
+ * stack itself decides later.
+ */
+export async function checkBootstrapAccount(clients: UpdateClients = {}): Promise<void> {
+  try {
+    await checkedAccount(updateTarget({}), clients);
+  } catch (err) {
+    const cause = err instanceof Error ? err.cause : undefined;
+    if (cause !== undefined && !credentialsRefused(cause)) return;
+    throw err;
+  }
 }
 
 function changeTable(rows: ResourceChangeRow[]): string[] {

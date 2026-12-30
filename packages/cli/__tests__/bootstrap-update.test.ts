@@ -19,7 +19,8 @@ import type { UpdateClients } from "@starkeep/operator/bootstrap";
 
 const dir = mkdtempSync(join(tmpdir(), "cli-bootstrap-update-"));
 process.env.STARKEEP_DIR = dir;
-const { runBootstrapUpdate, updateTarget } = await import("../src/commands/cloud");
+const { checkBootstrapAccount, runBootstrapUpdate, updateTarget } =
+  await import("../src/commands/cloud");
 const { createIo } = await import("../src/io");
 const { CliError } = await import("../src/errors");
 const { currentLedger, fakeCloudDatabase, fakeCloudDatabaseAccess } =
@@ -198,6 +199,36 @@ describe("the old prefix in the permission boundaries (STA-295)", () => {
     const target = { ...updateTarget({}), stackPrefix: "other" };
     await runBootstrapUpdate(io().handle, { ...apply(), target }, clients);
     expect(template()).toContain("/shared/");
+  });
+});
+
+describe("the check of the AWS credentials before an update (STA-629)", () => {
+  const failing = (error: object) =>
+    checkBootstrapAccount({
+      sts: { send: async () => Promise.reject(Object.assign(new Error("no"), error)) } as never,
+    });
+
+  beforeEach(() => writeConfig(CONFIG));
+
+  it("passes with the deployment's account, and refuses another one", async () => {
+    await checkBootstrapAccount(aws({}).clients);
+    await expect(checkBootstrapAccount(aws({ account: "222222222222" }).clients)).rejects.toThrow(
+      "these credentials belong to account 222222222222",
+    );
+  });
+
+  it("refuses missing and expired credentials", async () => {
+    const refusal = "This terminal has no working AWS credentials (no).";
+    await expect(failing({ name: "CredentialsProviderError" })).rejects.toThrow(refusal);
+    await expect(
+      failing({ name: "ExpiredToken", $metadata: { httpStatusCode: 403 } }),
+    ).rejects.toThrow(refusal);
+  });
+
+  it("passes when AWS gives no answer about them", async () => {
+    await failing({ code: "ENOTFOUND", $metadata: { attempts: 3 } });
+    await failing({ name: "Throttling", $metadata: { httpStatusCode: 429 } });
+    await failing({ name: "InternalFailure", $metadata: { httpStatusCode: 500 } });
   });
 });
 

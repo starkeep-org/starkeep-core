@@ -68,6 +68,7 @@ export async function callerIdentity(
     throw new Error(
       `This terminal has no working AWS credentials (${reason}). ` +
         "Sign in to the AWS account with `aws configure sso` or `aws sso login`, or set AWS_PROFILE, then run the command again.",
+      { cause: err },
     );
   }
   if (!res.Account || !res.Arn)
