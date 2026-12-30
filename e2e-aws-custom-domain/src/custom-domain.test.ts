@@ -380,7 +380,9 @@ const EDGE_STEADY = 10;
       expect(records.map((r) => [r.Type, normalizeName(r.AliasTarget?.DNSName ?? "")])).toEqual([
         ["A", normalizeName(target)],
       ]);
-      // The broker reads the switch again within a minute.
+      // Until each copy of the broker reads the switch again, some links still
+      // open the gateway's own page, and one good look proves nothing.
+      await new Promise((r) => setTimeout(r, CONNECT_ADDRESS_SWITCH_WAIT_MS));
       await expect
         .poll(() => connectionsPageHost(gatewayUrl()), { timeout: 180_000, interval: 5_000 })
         .toBe(host);
