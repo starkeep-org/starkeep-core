@@ -17,6 +17,7 @@ export type {
   ChangeNotifier,
 } from "./types.js";
 
+export { answerRowRequest } from "./app-syncable/row-requests.js";
 export { createApiRouter } from "./api-router.js";
 export { createCommonDataApi } from "./common-data-api.js";
 export { parseQueryParams, type ParsedQueryParams } from "./helpers/query-params.js";

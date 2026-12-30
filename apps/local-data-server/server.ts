@@ -49,14 +49,10 @@ import {
   createAppSpecificFactory,
   CorruptFileIndexRowError,
 } from "../../packages/common-data-api/src/app-syncable/factory.js";
-import { queryParamsFrom } from "../../packages/common-data-api/src/query/params.js";
+import { answerRowRequest } from "../../packages/common-data-api/src/app-syncable/row-requests.js";
 import { flatOrderDeprecation } from "../../packages/common-data-api/src/query/order-deprecation.js";
 import { appFileListingJson } from "../../packages/common-data-api/src/app-syncable/file-listing.js";
-import {
-  refuseMisplacedConditions,
-  rowWriteResponse,
-  type RowWriteResponse,
-} from "../../packages/common-data-api/src/app-syncable/row-write-response.js";
+import type { RowWriteResponse } from "../../packages/common-data-api/src/app-syncable/row-write-response.js";
 import {
   planMetadataQuery,
   type CommonDataQueryPlan,
@@ -77,6 +73,7 @@ import {
   deleteSqliteUploadQueueChannel,
 } from "../../packages/sync-engine/src/index.js";
 import { setHashFactory } from "@starkeep/storage-adapter";
+import { answerSharedDataRequest } from "./shared-data-routes.js";
 import { createSharedEntriesOf } from "./shared-entries.js";
 import { createSyncSupervisor, DRIVE_APP_ID, type SyncSupervisor } from "./sync-supervisor.js";
 import {
@@ -1129,6 +1126,12 @@ async function main() {
 
   // Apart from the node's clock, because these times come from other people's devices.
   const sharedEntriesClock = createHLCClock({ nodeId: NODE_ID });
+  const sharedDataOptions = {
+    db: localDb,
+    personId: signedInPerson,
+    clock: sharedEntriesClock,
+    changeNotifier,
+  };
 
   if (CLOUD_URL && syncStateStore) {
     supervisor = createSyncSupervisor({
@@ -1151,9 +1154,7 @@ async function main() {
         : {},
       nodeId: NODE_ID,
       sharedEntriesOf: createSharedEntriesOf({
-        db: localDb,
-        personId: signedInPerson,
-        clock: sharedEntriesClock,
+        ...sharedDataOptions,
         onChange: (originAppId) =>
           sdk.changeNotifier.emit({
             eventType: "local-data-synced",
@@ -2762,6 +2763,20 @@ async function main() {
       // URL never carries it. The handlers use the `appSpecific` view built
       // by createAppSpecificFactory which refuses ops on tables/files the
       // app didn't declare.
+      if (path === "/app-data/sets" || path.startsWith("/app-data/sets/")) {
+        const answer = await answerSharedDataRequest(
+          appId!,
+          { method: req.method ?? "GET", path, query: url.searchParams, body: () => readBody(req) },
+          sharedDataOptions,
+        );
+        if (answer) sendRowAnswer(res, answer);
+        else {
+          res.writeHead(404);
+          json(res, { error: "Not found" });
+        }
+        return;
+      }
+
       if (path.startsWith("/app-data/")) {
         const view = appSpecificFactory({ subjectType: "app", subjectId: appId! });
         if (!view) {
@@ -2775,72 +2790,15 @@ async function main() {
         const dbMatch = path.match(/^\/app-data\/db\/([^/]+)$/);
         if (dbMatch) {
           const table = decodeURIComponent(dbMatch[1]!);
+          const method = req.method ?? "GET";
           try {
-            if (req.method === "POST") {
-              const body = JSON.parse(await readBody(req)) as {
-                row?: Record<string, unknown>;
-                ifAbsent?: boolean;
-              };
-              refuseMisplacedConditions("POST", body);
-              if (!body.row) {
-                res.writeHead(400);
-                json(res, { error: "row is required" });
-                return;
-              }
-              const result = await view.insertRow(table, body.row, { ifAbsent: body.ifAbsent });
-              sendRowWrite(res, rowWriteResponse("POST", result));
-              return;
-            }
-            if (req.method === "PATCH") {
-              const body = JSON.parse(await readBody(req)) as {
-                where?: Record<string, unknown>;
-                patch?: Record<string, unknown>;
-                ifUpdatedAt?: string;
-              };
-              refuseMisplacedConditions("PATCH", body);
-              if (!body.where || !body.patch) {
-                res.writeHead(400);
-                json(res, { error: "where and patch are required" });
-                return;
-              }
-              const result = await view.updateRow(table, body.where, body.patch, {
-                ifUpdatedAt: body.ifUpdatedAt,
-              });
-              sendRowWrite(res, rowWriteResponse("PATCH", result));
-              return;
-            }
-            if (req.method === "DELETE") {
-              const body = JSON.parse(await readBody(req)) as {
-                where?: Record<string, unknown>;
-                ifUpdatedAt?: string;
-              };
-              refuseMisplacedConditions("DELETE", body);
-              if (!body.where) {
-                res.writeHead(400);
-                json(res, { error: "where is required" });
-                return;
-              }
-              const result = await view.deleteRow(table, body.where, {
-                ifUpdatedAt: body.ifUpdatedAt,
-              });
-              sendRowWrite(res, rowWriteResponse("DELETE", result));
-              return;
-            }
-            // GET /app-data/db/<table> — the query grammar.
-            //
-            // Every top-level parameter name is reserved, which is what lets
-            // the filters live under `where` with no sigil. The parser is
-            // shared with the cloud handler, so the two cannot drift the way
-            // the hand-written grammars did: this one defaulted to limit=100
-            // with no cap while the cloud one defaulted to 50 capped at 500.
-            if (req.method === "GET") {
-              const result = await view.query(table, queryParamsFrom(url.searchParams));
-              json(
-                res,
-                result.mode === "rows"
-                  ? { rows: result.rows, truncated: result.truncated, page_token: result.pageToken }
-                  : { groups: result.groups, truncated: result.truncated },
-              );
+            const answer = await answerRowRequest(view, table, {
+              method,
+              query: url.searchParams,
+              body: method === "GET" ? "" : await readBody(req),
+            });
+            if (answer) {
+              sendRowAnswer(res, answer);
               return;
             }
           } catch (err) {
@@ -4312,8 +4270,8 @@ function json(res: import("node:http").ServerResponse, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-/** Send a row write's answer, with the status `rowWriteResponse` chose. */
-function sendRowWrite(res: import("node:http").ServerResponse, answer: RowWriteResponse) {
+/** Send the answer to a request for an app's rows, with the status that it chose. */
+function sendRowAnswer(res: import("node:http").ServerResponse, answer: RowWriteResponse) {
   res.statusCode = answer.status;
   json(res, answer.body);
 }

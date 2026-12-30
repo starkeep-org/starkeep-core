@@ -13,8 +13,10 @@ import {
   changeSharedEntry,
   deleteSharedEntry,
   listPeople,
+  listRefusedChanges,
   listSharedEntries,
   putSharedEntry,
+  signedInPerson,
 } from "../src/shared-data";
 
 const APP = "league";
@@ -219,7 +221,7 @@ describe("what an app must tell apart", () => {
     people[0]!.mayUseApp = false;
     expect(await listSharedEntries(APP, "results", as(SAM))).toMatchObject({
       ok: false,
-      reason: "other",
+      reason: "not-allowed",
       status: 403,
     });
   });
@@ -279,6 +281,33 @@ describe("an app on a computer", () => {
       expect(await changeSharedEntry(APP, "results", where, {}, local)).toEqual(required);
       expect(await deleteSharedEntry(APP, "results", where, local)).toEqual(required);
       expect(await listPeople(APP, local)).toEqual(required);
+      expect(await signedInPerson(APP, local)).toEqual(required);
+      expect(await listRefusedChanges(APP, local)).toEqual(required);
     }
+  });
+
+  it("learns why the copy is closed (APP-DATA-985)", async () => {
+    vi.stubEnv("STARKEEP_APP_CLIENT_MODE", "");
+    for (const [status, code, reason] of [
+      [401, "sign-in", "sign-in"],
+      [403, "APP_NOT_ALLOWED", "not-allowed"],
+      [503, "not-loaded", "not-loaded"],
+      [503, "sign-in", "other"],
+      [503, undefined, "other"],
+    ] as const) {
+      vi.stubGlobal("fetch", async () => Response.json({ error: "x", code }, { status }));
+      const refusal = { ok: false, cloudRequired: false, reason, status };
+      expect(await listSharedEntries(APP, "results", local)).toMatchObject(refusal);
+      expect(await addSharedEntry(APP, "results", { id: "r1" }, local)).toMatchObject(refusal);
+    }
+  });
+
+  it("learns who signed in, and nobody in the cloud", async () => {
+    vi.stubEnv("STARKEEP_APP_CLIENT_MODE", "");
+    const sets = [{ id: "set-everyone", kind: "everyone" }];
+    vi.stubGlobal("fetch", async () => Response.json({ sets, personId: "sam" }));
+    expect(await signedInPerson(APP, local)).toEqual({ ok: true, value: "sam" });
+    vi.stubGlobal("fetch", async () => Response.json({ sets }));
+    expect(await signedInPerson(APP, local)).toEqual({ ok: true, value: null });
   });
 });

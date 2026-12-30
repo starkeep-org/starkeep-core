@@ -59,11 +59,16 @@ export function installShared(
 }
 
 /** The person's copy, with every entry of its tables, as after the first sync. */
-export function openCopy(db: RawDatabase, personId: string, appId = APP): void {
+export function openCopy(
+  db: RawDatabase,
+  personId: string,
+  appId = APP,
+  mayDeleteAny = false,
+): void {
   db.prepare("DELETE FROM platform_app_shared_copies WHERE app_id = ?").run(appId);
   startSharedCopy(db, ownerOf(personId, appId));
   const loaded = copiedTables(db, appId).map(({ name }) => name);
-  updateSharedCopy(db, appId, SET, { mark: "m0", loaded });
+  updateSharedCopy(db, appId, SET, { mark: "m0", loaded, mayDeleteAny });
 }
 
 export const ownerOf = (personId: string, appId = APP): SharedCopyOwner => ({

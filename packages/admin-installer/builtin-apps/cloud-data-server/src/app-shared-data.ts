@@ -17,6 +17,7 @@
  * shared tables gets the same 404 as an unknown address.
  */
 import {
+  answerRowRequest,
   createAppSpecificFactory,
   type AppSpecificOperations,
   type AppSyncableNamespace,
@@ -47,7 +48,6 @@ import {
   type DatabaseClient,
 } from "@starkeep/storage-aurora-dsql";
 import { loadAccountNames } from "./account-names.js";
-import { answerRowRequest } from "./app-row-requests.js";
 import {
   answerFileRequest,
   fileRequestOf,

@@ -77,7 +77,8 @@ export async function answerSharedExchange(
   const { client, appId, setId } = input;
   const sets = isObject(request) && Array.isArray(request["sets"]) ? request["sets"] : [];
   const named = sets.filter((set) => isObject(set) && set["id"] === setId) as JsonObject[];
-  const member = [{ id: setId, kind: "everyone" }];
+  const { mayDeleteAny } = input.writer;
+  const member = [{ id: setId, kind: "everyone", ...(mayDeleteAny ? { mayDeleteAny } : {}) }];
   // A set that comes twice has two marks, and nobody knows which one is true.
   if (named.length !== 1) {
     return { member: (await tablesWithCopy(client, appId)).length > 0 ? member : [], sets: [] };

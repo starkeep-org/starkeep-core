@@ -34,6 +34,7 @@ export {
   listSharedRefusals,
   removeSharedCopies,
   sharedCopyTableName,
+  copiedTables,
   sharedCopyAccess,
   type SharedCopyAccess,
   type SharedCopyOwner,

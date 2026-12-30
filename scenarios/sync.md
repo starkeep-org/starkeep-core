@@ -2199,6 +2199,7 @@ Scenario: [SYNC-045] A local operator sees each sync channel's row counts here a
 @local @cloud
 Scenario: [SYNC-1008] A local operator reads no loss in the sync check because of an app's shared entries
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > counts no shared entry in the sync check (SYNC-1008)"
   # Note: The check compares the member's own rows. The computer holds shared entries as a copy of the cloud's.
   Given a local operator's computer and the cloud hold the same 40 personal rows of an app
   And all users of the app keep 120 shared entries, and one changed entry still waits on the computer

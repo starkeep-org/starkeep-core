@@ -18,6 +18,7 @@ import {
   buildSharedRequest,
   listSharedRefusals,
   sharedCopyAccess,
+  sharedCopyTableName,
   takeSharedAnswer,
   takeSharedRefusal,
 } from "../src/index.js";
@@ -221,6 +222,37 @@ describe("an answer", () => {
     expect(refusals()).toMatchObject([
       { table: "todos", key: { id: "1" }, changes: { title: "Bread" }, code: "not-author" },
     ]);
+  });
+
+  it("takes the true values after a refusal, also when a changed program altered no time (APP-DATA-983)", async () => {
+    const entry = cloudEntry("1", "42 points", {}, "results");
+    take(answerWith({ news: [entry] }));
+    const waiting = JSON.stringify({ added: false, fields: { title: cloudTime(5) } });
+    db.prepare(
+      `UPDATE "${sharedCopyTableName(APP, "results")}" SET title = '7 points', _starkeep_waiting = ?`,
+    ).run(waiting);
+    take(
+      answerTo(
+        { result: "refused", refused: ["title"], code: "not-author", entry },
+        "1",
+        "results",
+      ),
+    );
+    expect(storedRow(db, "results", "1")).toMatchObject({ title: "42 points" });
+    expect(refusals()).toMatchObject([{ changes: { title: "7 points" } }]);
+  });
+
+  it("says each time whether the person may delete any entry (APP-DATA-993)", async () => {
+    const remove = () => anna.deleteRow("results", { id: "1" });
+    const { sets } = answerWith({ news: [cloudEntry("1", "42 points", {}, "results")] }) as {
+      sets: [];
+    };
+    take({ member: [{ id: SET, kind: "everyone", mayDeleteAny: true }], sets });
+    take(answerWith());
+    await expect(remove()).rejects.toMatchObject({ code: "not-author" });
+    take({ member: [{ id: SET, kind: "everyone", mayDeleteAny: true }], sets: [] });
+    await remove();
+    expect(waits()).toHaveLength(1);
   });
 
   it("takes a refused new entry away, and keeps what the person tried", async () => {

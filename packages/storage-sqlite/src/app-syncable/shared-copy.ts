@@ -41,6 +41,8 @@ export interface SharedCopy {
   readonly loaded: readonly string[];
   /** Whether the cloud's last answer refused the app to the person. */
   readonly notAllowed: boolean;
+  /** Whether the person may delete another person's entry, by the cloud's last answer. */
+  readonly mayDeleteAny: boolean;
   /** The last time that a change with a clock too far ahead got, or null. */
   readonly lastGivenTime: string | null;
 }
@@ -133,6 +135,7 @@ export function readSharedCopy(db: RawDatabase, appId: string, setId: string): S
     mark: row["mark"] as string | null,
     loaded: JSON.parse(String(row["loaded_json"])) as string[],
     notAllowed: row["not_allowed"] === 1,
+    mayDeleteAny: row["may_delete_any"] === 1,
     lastGivenTime: row["last_given_time"] as string | null,
   };
 }
@@ -153,6 +156,7 @@ export function startSharedCopy(
       mark: null,
       loaded_json: "[]",
       not_allowed: notAllowed ? 1 : 0,
+      may_delete_any: 0,
       last_given_time: null,
     })
     .compile();
@@ -163,15 +167,16 @@ export function updateSharedCopy(
   db: RawDatabase,
   appId: string,
   setId: string,
-  change: Partial<Pick<SharedCopy, "mark" | "loaded" | "notAllowed" | "lastGivenTime">>,
+  change: Partial<Omit<SharedCopy, "personId" | "copyId">>,
 ): void {
-  const { mark, loaded, notAllowed, lastGivenTime } = change;
+  const { mark, loaded, notAllowed, mayDeleteAny, lastGivenTime } = change;
   const query = qb
     .updateTable(LOCAL_TABLES.appSharedCopies)
     .set({
       ...(mark === undefined ? {} : { mark }),
       ...(loaded === undefined ? {} : { loaded_json: JSON.stringify(loaded) }),
       ...(notAllowed === undefined ? {} : { not_allowed: notAllowed ? 1 : 0 }),
+      ...(mayDeleteAny === undefined ? {} : { may_delete_any: mayDeleteAny ? 1 : 0 }),
       ...(lastGivenTime === undefined ? {} : { last_given_time: lastGivenTime }),
     })
     .where("app_id", "=", appId)
