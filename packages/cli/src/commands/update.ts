@@ -871,6 +871,14 @@ function applyCommandOf(args: ParsedArgs): string {
   return `${commandWithout(args, ["bootstrap"])} --bootstrap`;
 }
 
+/**
+ * `args` with the commit that `--to` moved to. After the move, a name such as
+ * `HEAD~1` means an earlier commit, so a second run would move again.
+ */
+function movedArgs(args: ParsedArgs, commit: string): ParsedArgs {
+  return { ...args, flags: { ...args.flags, to: commit.slice(0, 8) } };
+}
+
 /** The person's command without `flags`, for `names` in place of its apps. */
 function commandWithout(args: ParsedArgs, flags: string[], names = args.positionals): string {
   const skip = new Set(["yes", "json", "after-platform-pull", ...flags]);
@@ -1204,11 +1212,12 @@ async function updateApps(
   }
   // An app that updated may still wait for its move to the address.
   const due = address ? toMove.approved : [];
+  const restArgs = plan ? movedArgs(args, plan.commit) : args;
   const restOf = (left: string[]) => {
     const apps = [...new Set([...due, ...left])];
     // The folders hold the new code by now, and an update that finds nothing
     // to pull skips an app whose manifest did not change.
-    return `${commandWithout(args, NOT_FOR_APPS, apps)} --redeploy-apps`;
+    return `${commandWithout(restArgs, NOT_FOR_APPS, apps)} --redeploy-apps`;
   };
   const outcome = {
     ...held,
@@ -1228,6 +1237,8 @@ async function updateApps(
       restOf,
     )),
   };
+  // Every app is updated by now, so only the moves are left.
+  if (address) progress.rest = commandWithout(restArgs, NOT_FOR_APPS, due);
   if (scope.local && !scope.cloud) await warnCloudBehind(io, outcome, plan?.commit ?? null);
   return { pulled, moved, apps: outcome, toMove, refused };
 }
@@ -1391,7 +1402,9 @@ async function runParts(
   };
   const bootstrapApplied = () => {
     progress.finished.push("the bootstrap stack");
-    progress.rest = commandWithout(args, ["bootstrap"]);
+    // The platform's checkout moved before this, and an app's repository did not.
+    const rest = what.platform && to !== null ? movedArgs(args, headCommit(repoRoot())) : args;
+    progress.rest = commandWithout(rest, ["bootstrap"]);
   };
   if (what.platform) {
     const done = await updatePlatform(io, args, what, scope, to, {
@@ -1429,8 +1442,6 @@ async function runParts(
   progress.rest = appsAloneCommand(args, what);
   const updated = await updateApps(io, args, what, scope, to, address, progress);
   const { toMove, refused, ...apps } = updated;
-  // Every app is updated by now, so only the moves are left.
-  if (address) progress.rest = commandWithout(args, NOT_FOR_APPS, toMove.approved);
   const moved = address ? await moveApps(io, toMove.approved, address) : undefined;
   return {
     data: {
