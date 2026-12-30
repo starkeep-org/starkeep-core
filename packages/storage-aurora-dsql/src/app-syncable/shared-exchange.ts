@@ -43,7 +43,7 @@ import { withOccRetry } from "../occ-retry.js";
 import { fromPgRows, pgConvertersFor } from "../pg-timestamps.js";
 import { ownerScopedCompiler, type PostgresCompiler } from "../query-builder.js";
 import { sharedTableName, storeSharedEntry } from "./apply-shared.js";
-import { loadSharedNamespace } from "./namespace.js";
+import { loadSharedTables } from "./namespace.js";
 import { nextMark, parseMark, serializeMark, type SharedMark } from "./shared-mark.js";
 
 export interface SharedExchangeInput {
@@ -79,9 +79,12 @@ export async function answerSharedExchange(
   const named = sets.filter((set) => isObject(set) && set["id"] === setId) as JsonObject[];
   const { mayDeleteAny } = input.writer;
   const member = [{ id: setId, kind: "everyone", ...(mayDeleteAny ? { mayDeleteAny } : {}) }];
+  // The set without its part ends no copy and no waiting change.
+  const nothing = { member, sets: [] };
   // A set that comes twice has two marks, and nobody knows which one is true.
   if (named.length !== 1) {
-    return { member: (await tablesWithCopy(client, appId)).length > 0 ? member : [], sets: [] };
+    const tables = await tablesWithCopy(client, appId);
+    return tables?.length === 0 ? { member: [], sets: [] } : nothing;
   }
 
   const sent = Array.isArray(named[0]!["changes"]) ? (named[0]!["changes"] as unknown[]) : [];
@@ -89,6 +92,7 @@ export async function answerSharedExchange(
   let roomBytes = input.roomBytes;
   if (sent.length > 0) {
     const tables = await tablesWithCopy(client, appId);
+    if (tables === null) return nothing;
     // The computer sends the rest again, because no answer names it.
     for (const change of sent.slice(0, SHARED_EXCHANGE_MAX_CHANGES)) {
       if (roomBytes <= 0) break;
@@ -98,25 +102,34 @@ export async function answerSharedExchange(
     }
   }
   const news = await readNews(named[0]!["mark"], { ...input, roomBytes });
+  if (news === null) return nothing;
   if (news.tables.length === 0) return { member: [], sets: [] };
   return { member, sets: [{ id: setId, answers, ...news }] };
 }
 
-/** The shared tables of which computers keep a copy. Only the mark `true` counts. */
+/**
+ * The shared tables of which computers keep a copy. Only the mark `true` counts.
+ * Null means that the registry has no entry for the app, which says nothing
+ * about marks.
+ */
 async function tablesWithCopy(
   client: DatabaseClient,
   appId: string,
-): Promise<AppSyncableTableInfo[]> {
-  const namespace = await loadSharedNamespace(client, appId);
-  return (namespace?.tables ?? []).filter((table) => table.offline === true);
+): Promise<AppSyncableTableInfo[] | null> {
+  const tables = await loadSharedTables(client, appId);
+  return tables && tables.filter((table) => table.offline === true);
 }
 
 // ---- The changes ------------------------------------------------------------
 
-/** A change that has the form of one, with each value as its column takes it. */
-interface CheckedChange {
+/** The entry that a change names, with each value of its key as its column takes it. */
+interface NamedEntry {
   readonly table: AppSyncableTableInfo;
   readonly key: JsonObject;
+}
+
+/** A change that has the form of one, with each value as its column takes it. */
+interface CheckedChange extends NamedEntry {
   readonly added: boolean;
   readonly values: ReadonlyMap<string, { readonly value: unknown; readonly at: string }>;
 }
@@ -138,38 +151,44 @@ function checkHlc(at: unknown): string {
   return at;
 }
 
-function checkChange(change: unknown, tables: readonly AppSyncableTableInfo[]): CheckedChange {
+/** The value of a declared column as the column takes it. */
+function valueFor(table: AppSyncableTableInfo, name: string, value: unknown): unknown {
+  const checked = checkValue(table.columns.find((c) => c.name === name)!, value);
+  if (!checked.ok) throw new InvalidChange();
+  return checked.value;
+}
+
+function namedEntry(change: unknown, tables: readonly AppSyncableTableInfo[]): NamedEntry {
   if (!isObject(change)) throw new InvalidChange();
   const table = tables.find((t) => t.name === change["table"]);
   if (!table) throw new InvalidChange(NO_SHARED_COPY);
-  const { key, fields, added } = change;
-  if (!isObject(key) || !isObject(fields) || typeof added !== "boolean") throw new InvalidChange();
-
-  const valueFor = (name: string, value: unknown): unknown => {
-    const checked = checkValue(table.columns.find((c) => c.name === name)!, value);
-    if (!checked.ok) throw new InvalidChange();
-    return checked.value;
-  };
+  const { key } = change;
+  if (!isObject(key)) throw new InvalidChange();
   const { pkColumns } = table;
   if (Object.keys(key).length !== pkColumns.length) throw new InvalidChange();
   const wholeKey = pkColumns.map((name) => {
     if (!Object.hasOwn(key, name) || key[name] === null) throw new InvalidChange();
-    return [name, valueFor(name, key[name])] as const;
+    return [name, valueFor(table, name, key[name])] as const;
   });
+  return { table, key: Object.fromEntries(wholeKey) };
+}
 
+function checkChange(entry: NamedEntry, { fields, added }: JsonObject): CheckedChange {
+  const { table } = entry;
+  if (!isObject(fields) || typeof added !== "boolean") throw new InvalidChange();
   // The author, the platform's own columns and the key are none of them.
   const known = new Set(appRowFields(table));
   const values = Object.entries(fields).map(([name, field]) => {
     if (!known.has(name) || !isObject(field)) throw new InvalidChange();
     const at = checkHlc(field["at"]);
     if (name !== "deleted_at")
-      return [name, { value: valueFor(name, field["value"]), at }] as const;
+      return [name, { value: valueFor(table, name, field["value"]), at }] as const;
     const deletes = field["value"] !== null;
     if (deletes && typeof field["value"] !== "string") throw new InvalidChange();
     return [name, { value: deletes ? at : null, at }] as const;
   });
   if (values.length === 0) throw new InvalidChange();
-  return { table, key: Object.fromEntries(wholeKey), added, values: new Map(values) };
+  return { ...entry, added, values: new Map(values) };
 }
 
 /** Judge one change in a transaction of its own. It never throws. */
@@ -183,12 +202,14 @@ async function judge(
     table: typeof sent["table"] === "string" ? sent["table"] : "",
     key: isObject(sent["key"]) ? sent["key"] : {},
   };
+  let entryKey: NamedEntry | null = null;
   let checked: CheckedChange;
   try {
-    checked = checkChange(change, tables);
+    entryKey = namedEntry(change, tables);
+    checked = checkChange(entryKey, sent);
   } catch (error) {
     if (!(error instanceof InvalidChange)) throw error;
-    return { ...named, result: "refused", code: error.code, entry: null };
+    return { ...named, ...(await refuseInvalid(entryKey, error.code, input)) };
   }
   const now = (input.now ?? Date.now)();
   const tooFar = [...checked.values.values()].some(({ at }) => isTooFarAhead(at, now));
@@ -206,16 +227,25 @@ async function judge(
       console.error("[shared-exchange] a change could not be judged and goes on waiting:", error);
       return { ...named, result: "later" };
     }
-    try {
-      const entry = await readEntry(checked, input);
-      return { ...named, result: "refused", code: INVALID_SHARED_CHANGE, entry };
-    } catch (again) {
-      // A key that no entry can have names none.
-      if (isValueError(again)) {
-        return { ...named, result: "refused", code: INVALID_SHARED_CHANGE, entry: null };
-      }
-      return { ...named, result: "later" };
-    }
+    return { ...named, ...(await refuseInvalid(checked, INVALID_SHARED_CHANGE, input)) };
+  }
+}
+
+/**
+ * Refuse a change that its table cannot take, with the entry as the cloud holds
+ * it. The computer drops an entry that the answer lacks.
+ */
+async function refuseInvalid(
+  named: NamedEntry | null,
+  code: string,
+  input: SharedExchangeInput,
+): Promise<Pick<SharedAnswer, "result" | "code" | "entry">> {
+  try {
+    return { result: "refused", code, entry: named && (await readEntry(named, input)) };
+  } catch (error) {
+    // A key that no entry can have names none.
+    if (isValueError(error)) return { result: "refused", code, entry: null };
+    return { result: "later" };
   }
 }
 
@@ -229,7 +259,7 @@ const runWith = (client: DatabaseClient) => async (compiled: CompiledQuery) =>
   (await client.query(compiled.sql, [...compiled.parameters])) as { rows: Row[] };
 
 async function readEntry(
-  { table, key }: CheckedChange,
+  { table, key }: NamedEntry,
   { client, appId, setId }: SharedExchangeInput,
 ): Promise<SharedEntry | null> {
   const query = buildStoredRowRead(
@@ -373,19 +403,23 @@ function entryOf(appId: string, table: AppSyncableTableInfo, stored: Row): Share
 // ---- The news ---------------------------------------------------------------
 
 /**
- * The entries that the computer lacks by its mark. One transaction reads the
- * installed version and the entries, so no entry leaves a table that has just
- * lost its mark for computers.
+ * The entries that the computer lacks by its mark, or null while the registry
+ * has no entry for the app. One transaction reads the installed version and the
+ * entries, so no entry leaves a table that has just lost its mark for computers.
  */
 async function readNews(
   mark: unknown,
   { client, appId, setId, roomBytes, now = Date.now }: SharedExchangeInput,
-): Promise<{ tables: string[]; news: SharedEntry[]; mark: string; more: boolean }> {
+): Promise<{ tables: string[]; news: SharedEntry[]; mark: string; more: boolean } | null> {
   const qb = ownerScopedCompiler(setId);
   return withOccRetry("shared.news", async () => {
     await client.query("BEGIN");
     try {
       const tables = await tablesWithCopy(client, appId);
+      if (tables === null) {
+        await client.query("ROLLBACK");
+        return null;
+      }
       const wall = now();
       const known = parseMark(mark, wall);
       const next = new Map<string, SharedMark>();
