@@ -550,6 +550,20 @@ describe("an update of the platform and the apps", () => {
       );
     });
 
+    it("applies the repositories already pulled when a later pull fails (CLI-1048)", async () => {
+      dice.publish("code.txt", "two");
+      notes.publish("code.txt", "two");
+      // git refuses a pull that would overwrite an untracked file.
+      writeFileSync(join(notes.clone, "code.txt"), "mine");
+      const { code, err } = await run(["update", "--all", "--yes"]);
+      expect(code).toBe(1);
+      expect(err).toContain("To return the repositories pulled before it, run:");
+      expect(err).toContain(
+        "Finished before that: the platform.\n" +
+          "To update the rest, run `starkeep update dice notes --redeploy-apps`.",
+      );
+    });
+
     it("adds nothing when no part finished", async () => {
       state.fail = PLATFORM_RUN;
       const { code, err } = await run(["update", "--all", "--yes"]);
