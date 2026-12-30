@@ -148,6 +148,7 @@ import type {
   SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
 import {
+  bytesInReply,
   createInProcessSyncTransport,
   createLibrarySettings,
   reapDeleted,
@@ -7644,7 +7645,7 @@ async function handleEvent(
           reaches: { kind: "set", id: EVERYONE_SET_ID },
         };
         const { client } = await getAppSyncableSource();
-        const personalBytes = Buffer.byteLength(JSON.stringify(response));
+        const personalBytes = bytesInReply(response);
         shared = await answerSharedPart(sharedRequest, personalBytes, {
           decide: () => askAsPlatform(accountId, toClose, (open) => decide(caller, open)),
           clock: (set) => makeSetClock(client, set),

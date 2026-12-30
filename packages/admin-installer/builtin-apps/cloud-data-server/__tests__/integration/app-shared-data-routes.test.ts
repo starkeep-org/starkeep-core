@@ -906,19 +906,27 @@ describe("the sync of a signed-in computer", () => {
     expect(await sync("sam", part())).toMatchObject({ status: 403, code: "APP_NOT_ALLOWED" });
   });
 
-  it("ends an answer below the limit of the function, with the rest in the next one", async () => {
-    await state.pg.query(
-      `INSERT INTO app_data.league___starkeep_set_todos (user_id, id, title, created_by, updated_at, node_id)
-       SELECT $1, n::text, repeat('x', 16000), 'kim', lpad(to_hex(n), 12, '0') || ':0000:c', 'c'
-       FROM generate_series(1, 200) n`,
-      [EVERYONE_SET_ID],
-    );
-    const changes = Array.from({ length: 100 }, (_, i) =>
-      change("todos", String(i + 1), { place: "here" }),
-    );
-    const { shared: answer } = await sync("sam", part(...changes));
-    expect(answer).toMatchObject({ sets: [{ more: true }] });
-    expect(JSON.stringify(answer).length).toBeLessThan(3 * 1024 * 1024);
+  it("ends an answer below the limit of the function, also with many quotation marks (SYNC-1016)", async () => {
+    // Text such as JSON holds many quotation marks, and each one takes four bytes in the reply.
+    for (const [letter, megabytes] of [
+      ["x", 3],
+      ['"', 5.8],
+    ] as const) {
+      await state.pg.exec("DELETE FROM app_data.league___starkeep_set_todos");
+      await state.pg.query(
+        `INSERT INTO app_data.league___starkeep_set_todos (user_id, id, title, created_by, updated_at, node_id)
+         SELECT $1, n::text, repeat($2, 16000), 'kim', lpad(to_hex(n), 12, '0') || ':0000:c', 'c'
+         FROM generate_series(1, 200) n`,
+        [EVERYONE_SET_ID, letter],
+      );
+      const changes = Array.from({ length: 100 }, (_, i) =>
+        change("todos", String(i + 1), { place: "here" }),
+      );
+      const answer = await sync("sam", part(...changes));
+      expect(answer).toMatchObject({ shared: { sets: [{ more: true }] } });
+      const reply = JSON.stringify(JSON.stringify(answer));
+      expect(reply.length).toBeLessThan(megabytes * 1024 * 1024);
+    }
   });
 });
 

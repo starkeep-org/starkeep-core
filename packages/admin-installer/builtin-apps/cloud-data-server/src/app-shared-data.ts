@@ -163,7 +163,7 @@ export async function answerSetRequest(
   }
 }
 
-/** How many bytes the personal and the shared part of one sync answer take together. */
+/** How many bytes both parts of a sync answer take in the function's reply, which ends at 6 MB. */
 const SYNC_ANSWER_MAX_BYTES = 5 * 1024 * 1024;
 
 /**

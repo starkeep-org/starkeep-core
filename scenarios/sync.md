@@ -2209,6 +2209,18 @@ Scenario: [SYNC-1008] A local operator reads no loss in the sync check because o
 
 ```gherkin
 @local @cloud
+Scenario: [SYNC-1016] A member's own rows and an app's shared entries reach the computer when both together are too much for one answer of the cloud
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the sync of a signed-in computer > ends an answer below the limit of the function, also with many quotation marks (SYNC-1016)"
+  # Coverage: partial. No test loads 1,000 own rows beside the shared entries, and none runs against the limits of the real cloud.
+  # Note: One answer of the cloud holds at most 6 MB and takes at most 30 seconds.
+  Given the cloud holds 1,000 of the member's own rows and 200 shared entries of an app, and one answer cannot hold both
+  When the member signs in on a new computer
+  Then the app on the computer shows the member's own rows and every shared entry, without a step by the member
+```
+
+```gherkin
+@local @cloud
 Scenario: [SYNC-046] A local operator learns that the cloud is missing records this computer holds
   # Intent: confirmed
   # Review: The step "the cloud lost one of the 120 records" names no cause for the loss. Name the cause, such as the direct database edit by a cloud operator that the note names, or remove the scenario.
