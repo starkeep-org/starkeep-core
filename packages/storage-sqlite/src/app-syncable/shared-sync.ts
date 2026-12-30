@@ -153,8 +153,8 @@ const NOTHING: SharedAnswerOutcome = { changed: false, moved: false, more: false
 
 /**
  * Lay an answer over the copy, whole or not at all. An answer for another copy
- * or for an app that was uninstalled meanwhile, and one that says that the cloud
- * failed, change nothing.
+ * or for an app that was uninstalled meanwhile, one that a later answer overtook,
+ * and one that says that the cloud failed, change nothing.
  */
 export function takeSharedAnswer(
   db: RawDatabase,
@@ -169,6 +169,10 @@ export function takeSharedAnswer(
     const copy = readSharedCopy(db, appId, setId);
     if (copy?.copyId !== sent.copyId || copy.personId !== personId) return NOTHING;
     if (getAppSyncableNamespace(db, appId) === null) return NOTHING;
+    // Another sync of this copy has got a later answer meanwhile, as after a quick
+    // reinstall. This one would put older entries over newer ones for good. A mark
+    // of null asks for every entry again, so nothing is lost then.
+    if (copy.mark !== null && copy.mark !== sent.mark) return NOTHING;
     const member = answer.member.find(({ id }) => id === setId);
     if (member === undefined) {
       removeSharedCopies(db, appId);
