@@ -4565,7 +4565,7 @@ Scenario: [ACCESS-865] A member's approval on the consent page ignores a cookie 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "turning a job on > does nothing on a planted sign-in state alone, and names the account (ACCESS-865)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > approves a program beside the cookies that an app's own page planted, in a real browser (ACCESS-865)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > creates nothing on a sign-in that the member did not start, and names the account (ACCESS-865)"
-  # Note: The unit tests cover each cookie and each form. The live suite plants the cookies from an app's page in Chromium. Nobody has run the live steps yet.
+  # Note: The unit tests cover each cookie and each form. The live suite plants the cookies from an app's page in Chromium.
   # Note: "connect.<domain>" and an app's own address are names under one domain. The gateway's own address had no such neighbour. ACCESS-239 states the same rule for an app's session.
   Given the consent pages answer on "connect.cloud.example.com", and "dice" has its own address
   And "dice"'s pages set cookies for the whole "cloud.example.com" domain under the names that the consent pages use
@@ -4604,7 +4604,7 @@ Scenario: [ACCESS-866] A member's outside programs that were connected on the cl
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names the gateway on the cloudfront.net address through every switch (ACCESS-866)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > connects a program while the consent pages answer on the gateway's address (ACCESS-866)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"
-  # Note: The live suite connects a program before the move, and after the move the program renews its access and the member ends it. Nobody has run the live steps yet.
+  # Note: The live suite connects a program before the move, and after the move the program renews its access and the member ends it.
   # Note: The program renews its access at the address that it stored when the member connected it. The gateway's own address keeps answering such renewals.
   Given a member connected an outside program to Photos on the cloud's cloudfront.net address
   When the consent pages move to "connect.<domain>", to another domain, or back to the gateway's own address
@@ -4623,7 +4623,7 @@ Scenario: [ACCESS-867] A member connects an MCP client on a cloud with its own d
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names no server while the parameter cannot be read (ACCESS-867)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > counts only the gateway's own mark, and names itself for any other (ACCESS-867)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > lets a program in a web page read the answer of the token address (ACCESS-867)"
-  # Note: The live suite uses the MCP SDK's own sign-in code. Nobody has run the live steps yet.
+  # Note: The live suite uses the MCP SDK's own sign-in code.
   # Note: The sign-in page answers on "auth.<domain>" as for every sign-in (CLOUD-SETUP-843).
   # Note: A client that the member adds with the cloudfront.net address opens a link that names the gateway's own address, and the cloud forwards the browser, as in ACCESS-868.
   Given the cloud answers on "cloud.example.com", and the consent pages answer on "connect.cloud.example.com"
@@ -4641,7 +4641,7 @@ Scenario: [ACCESS-889] A member approves a program once more that the member con
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names the gateway on the domain until connect.<domain> serves this domain (CLOUD-SETUP-862)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"
-  # Coverage: partial. The unit tests check the address that the app names before and after the move. The live suite points a program with a connection to the gateway at the domain. Nobody has run the live steps yet.
+  # Coverage: partial. The unit tests check the address that the app names before and after the move. The live suite points a program with a connection to the gateway at the domain.
   # Note: A domain from before this feature gets "connect.<domain>" at the next platform update, so its programs meet this once.
   # Note: The official MCP SDK drops a connection when the app names another sign-in address. A program that keeps the first address instead renews its access at the gateway's own address and needs no new approval.
   Given a member connected an MCP client on "https://cloud.example.com/apps/probe/mcp" while the consent pages answered on the gateway's own address
@@ -4656,7 +4656,7 @@ Scenario: [ACCESS-889] A member approves a program once more that the member con
 Scenario Outline: [ACCESS-890] A member connects a program again after <event>
   # Intent: confirmed
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > asks a program from the first name for one new approval on the second (ACCESS-890)"
-  # Coverage: partial. The live suite covers the change. Nobody has run the live step yet. No test covers the removal.
+  # Coverage: partial. The live suite covers the change. No test covers the removal.
   # Note: The program reaches the app on the domain, which stops answering. The operator reads before a removal that members must connect such programs again (CLOUD-SETUP-863).
   Given a member connected an MCP client on "https://cloud.example.com/apps/probe/mcp" and approved the client on "connect.cloud.example.com"
   And the cloud no longer answers on "cloud.example.com" after <event>
