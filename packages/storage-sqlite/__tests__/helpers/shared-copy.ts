@@ -42,8 +42,8 @@ export const sharedTable = (
   ],
 });
 
-export function openStore(): RawDatabase {
-  const db = new DatabaseSync(":memory:") as unknown as RawDatabase;
+export function openStore(file = ":memory:"): RawDatabase {
+  const db = new DatabaseSync(file) as unknown as RawDatabase;
   migrateLocalStore(db as never, { migrations: LOCAL_MIGRATIONS });
   return db;
 }
