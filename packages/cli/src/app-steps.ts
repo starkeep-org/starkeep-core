@@ -140,6 +140,11 @@ export async function ensureDataServer(io: Io, waitMs = ANSWER_WAIT_MS): Promise
   if (!(await dataServerAnswers(waitMs))) {
     throw stopped(`The data server at ${localDataServerUrlFromEnv()} does not answer`);
   }
+  io.event({
+    type: "progress",
+    message:
+      "The data server keeps running after this update. To stop it, run `starkeep stop data-server`.",
+  });
 }
 
 export function installCommandFor(app: ResolvedApp): CommandResolution {
