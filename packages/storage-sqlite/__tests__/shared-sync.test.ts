@@ -1,0 +1,405 @@
+/**
+ * The computer's half of a sync of shared entries (STA-463): what a request
+ * holds, and what each answer does to the copy. The histories of
+ * `storage-aurora-dsql` run the same functions against the cloud's half.
+ */
+import {
+  SHARED_EXCHANGE_MAX_CHANGES,
+  createHLCClock,
+  deserializeHLC,
+  serializeHLC,
+  type SharedAnswer,
+  type SharedEntry,
+  type SharedExchangeAnswer,
+} from "@starkeep/protocol-primitives";
+import type { RawDatabase } from "@starkeep/storage-adapter";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  buildSharedRequest,
+  listSharedRefusals,
+  sharedCopyAccess,
+  takeSharedAnswer,
+  takeSharedRefusal,
+} from "../src/index.js";
+import { readSharedCopy } from "../src/app-syncable/shared-copy.js";
+import {
+  APP,
+  SET,
+  entriesOf,
+  installShared,
+  openStore,
+  ownerOf,
+  sharedTable,
+  storedRow,
+} from "./helpers/shared-copy.js";
+
+const TABLES = [sharedTable("results", "author", true), sharedTable("todos", "everyone", true)];
+const ANNA = ownerOf("anna");
+const NOW = 1_800_000_000_000;
+const DAY = 86_400_000;
+
+let db: RawDatabase;
+let wall: number;
+let clock: ReturnType<typeof createHLCClock>;
+let anna: ReturnType<typeof entriesOf>;
+beforeEach(() => {
+  db = openStore();
+  installShared(db, TABLES);
+  wall = NOW;
+  clock = createHLCClock({ nodeId: "computer", wallClockFunction: () => ++wall });
+  anna = entriesOf(db, { personId: "anna", mayDeleteAny: false }, clock);
+});
+
+const cloudTime = (ms = 0, nodeId = "cloud-1") =>
+  serializeHLC({ wallTime: NOW + ms, counter: 0, nodeId });
+/** An entry of the cloud. `times` holds the time of each field that is not the entry's own. */
+function cloudEntry(
+  id: string,
+  title: string,
+  { at = cloudTime(), by = "ben", times = {}, ...more }: Record<string, unknown> = {},
+  table = "todos",
+): SharedEntry {
+  const row = { id, title, done: null, size: null, deleted_at: null, created_by: by, ...more };
+  return {
+    table,
+    row: { ...row, updated_at: at, node_id: deserializeHLC(String(at)).nodeId },
+    fieldHlcs:
+      Object.keys(times as object).length === 0
+        ? null
+        : JSON.stringify({ at, rest: at, fields: times }),
+  };
+}
+const answerWith = (
+  part: Partial<Exclude<SharedExchangeAnswer, { error: string }>["sets"][number]> = {},
+): SharedExchangeAnswer => ({
+  member: [{ id: SET, kind: "everyone" }],
+  sets: [
+    {
+      id: SET,
+      tables: ["results", "todos"],
+      answers: [],
+      news: [],
+      mark: "m1",
+      more: false,
+      ...part,
+    },
+  ],
+});
+const request = () => buildSharedRequest(db, ANNA)!;
+const take = (answer: SharedExchangeAnswer, sent = request().sent) =>
+  takeSharedAnswer(db, ANNA, sent, answer, clock);
+const answerTo = (rest: Omit<SharedAnswer, "table" | "key">, id = "1", table = "todos") =>
+  answerWith({ answers: [{ table, key: { id }, ...rest }] });
+const waits = () => request().sent.changes;
+const refusals = () => listSharedRefusals(db, ANNA);
+const everything = () => [
+  storedRow(db, "todos", "1"),
+  storedRow(db, "todos", "2"),
+  storedRow(db, "results", "1"),
+  readSharedCopy(db, APP, SET),
+  refusals(),
+];
+
+describe("a request", () => {
+  it("holds the waiting fields alone, the longest waiting change first", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk"), cloudEntry("2", "Salt")] }));
+    await anna.updateRow("todos", { id: "2" }, { done: true });
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    await anna.insertRow("results", { id: "9", title: "3 points" });
+    const { request: sent } = request();
+    expect(sent.sets).toMatchObject([
+      {
+        id: SET,
+        mark: "m1",
+        changes: [
+          { table: "todos", key: { id: "2" }, added: false, fields: { done: { value: true } } },
+          { table: "todos", key: { id: "1" }, added: false, fields: { title: { value: "Bread" } } },
+          { table: "results", key: { id: "9" }, added: true },
+        ],
+      },
+    ]);
+    expect(Object.keys(sent.sets[0]!.changes[0]!.fields)).toEqual(["done"]);
+    expect(JSON.stringify(sent)).not.toContain("created_by");
+  });
+
+  it("holds a limited number and size of changes, and one large change in every case", async () => {
+    take(answerWith());
+    for (let i = 0; i < SHARED_EXCHANGE_MAX_CHANGES + 5; i += 1) {
+      await anna.insertRow("todos", { id: `n${i}`, title: "x" });
+    }
+    expect(waits()).toHaveLength(SHARED_EXCHANGE_MAX_CHANGES);
+    expect(waits()[0]!.key).toEqual({ id: "n0" });
+    for (let i = 0; i < SHARED_EXCHANGE_MAX_CHANGES; i += 1) {
+      await anna.updateRow("todos", { id: `n${i}` }, { title: "x".repeat(16_000) });
+    }
+    expect(waits().length).toBeLessThan(70);
+    expect(waits().length).toBeGreaterThan(50);
+  });
+
+  it("goes for the owner of the copy alone, and for an app with a mark", () => {
+    request();
+    expect(buildSharedRequest(db, ownerOf("ben"))).toBeNull();
+    installShared(db, [sharedTable("todos", "everyone")]);
+    expect(buildSharedRequest(db, ANNA)).toBeNull();
+    // An update that took the last mark away took the copy, too.
+    expect(readSharedCopy(db, APP, SET)).toBeNull();
+    expect(buildSharedRequest(db, ownerOf("anna", "other"))).toBeNull();
+  });
+});
+
+describe("an answer", () => {
+  it("opens the tables that it names, once every entry has arrived", () => {
+    const access = (table: string) => sharedCopyAccess(db, ANNA, table);
+    take(answerWith({ news: [cloudEntry("1", "Milk")], more: true }));
+    expect(access("todos")).toBe("not-loaded");
+    take(answerWith({ tables: ["todos"] }));
+    expect(access("todos")).toBe("open");
+    expect(access("results")).toBe("not-loaded");
+    // A later answer in parts closes no table again.
+    take(answerWith({ more: true }));
+    expect(access("todos")).toBe("open");
+  });
+
+  it("ends the change that it keeps, and changes no time of the entry (APP-DATA-981)", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk")] }));
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    const { updated_at: read } = storedRow(db, "todos", "1")!;
+    const { sent } = request();
+    const title = sent.changes[0]!.fields["title"]!.at;
+    const entry = cloudEntry("1", "Bread", {
+      at: cloudTime(9000),
+      times: { title, done: cloudTime(), size: cloudTime(), deleted_at: cloudTime() },
+    });
+    const kept = {
+      ...answerTo({ result: "kept", entry }),
+      member: answerWith()["member" as never],
+    };
+    expect(take(kept as SharedExchangeAnswer, sent)).toEqual({
+      changed: false,
+      moved: true,
+      more: false,
+    });
+    expect(waits()).toEqual([]);
+    expect(storedRow(db, "todos", "1")!["updated_at"]).toBe(read);
+    // The same entry comes again as news, and again changes nothing.
+    expect(take(answerWith({ news: [entry] })).changed).toBe(false);
+    const { changes } = await anna.updateRow(
+      "todos",
+      { id: "1" },
+      { title: "Salt" },
+      { ifUpdatedAt: String(read) },
+    );
+    expect(changes).toBe(1);
+  });
+
+  it("keeps the changes that came while the request was under way", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk")] }));
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    const { sent } = request();
+    await anna.updateRow("todos", { id: "1" }, { title: "Salt" });
+    await anna.updateRow("todos", { id: "1" }, { done: true });
+    const { title } = sent.changes[0]!.fields;
+    const entry = cloudEntry("1", "Bread", { at: cloudTime(9000), times: { title: title!.at } });
+    expect(take(answerTo({ result: "kept", entry }), sent).more).toBe(true);
+    expect(storedRow(db, "todos", "1")).toMatchObject({ title: "Salt", done: 1 });
+    expect(Object.keys(waits()[0]!.fields).sort()).toEqual(["done", "title"]);
+    // News of another member lies below them, too.
+    const news = cloudEntry("1", "Rice", { at: cloudTime(10_000), size: 7 });
+    expect(take(answerWith({ news: [news] })).changed).toBe(true);
+    expect(storedRow(db, "todos", "1")).toMatchObject({ title: "Salt", done: 1, size: 7 });
+  });
+
+  it("shows the true entry after a refusal, and lists the change (APP-DATA-984)", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk")] }));
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread", done: true });
+    const entry = cloudEntry("1", "Milk", { done: true, at: cloudTime(9000) });
+    const { changed } = take(
+      answerTo({ result: "refused", refused: ["title"], code: "not-author", entry }),
+    );
+    expect(changed).toBe(true);
+    expect(storedRow(db, "todos", "1")).toMatchObject({ title: "Milk", done: 1 });
+    expect(waits()).toEqual([]);
+    expect(refusals()).toMatchObject([
+      { table: "todos", key: { id: "1" }, changes: { title: "Bread" }, code: "not-author" },
+    ]);
+  });
+
+  it("takes a refused new entry away, and keeps what the person tried", async () => {
+    take(answerWith());
+    await anna.insertRow("todos", { id: "1", title: "Milk", done: null });
+    take(answerTo({ result: "refused", code: "invalid", entry: null }));
+    expect(storedRow(db, "todos", "1")).toBeUndefined();
+    expect(refusals()).toMatchObject([{ changes: { title: "Milk" }, code: "invalid" }]);
+    expect(refusals()[0]!.changes).not.toHaveProperty("deleted_at");
+  });
+
+  it("sends a refused new entry again as a whole when the person changed it meanwhile", async () => {
+    take(answerWith());
+    await anna.insertRow("todos", { id: "1", title: "Milk", size: 1 });
+    const { sent } = request();
+    await anna.updateRow("todos", { id: "1" }, { size: 2 });
+    take(answerTo({ result: "refused", code: "entry-too-large", entry: null }), sent);
+    expect(waits()).toMatchObject([
+      { added: true, fields: { title: { value: "Milk" }, size: { value: 2 } } },
+    ]);
+    expect(refusals()).toEqual([]);
+  });
+
+  it("gives changes with a clock far ahead the cloud's time once, in their order (APP-DATA-988)", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk"), cloudEntry("2", "Salt")] }));
+    wall += DAY;
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread", size: 1 });
+    await anna.updateRow("todos", { id: "1" }, { done: true });
+    await anna.updateRow("todos", { id: "2" }, { title: "Rice" });
+    const { sent } = request();
+    await anna.updateRow("todos", { id: "2" }, { done: false });
+    const clockAnswers = (now: number) =>
+      answerWith({
+        answers: ["1", "2"].map((id) => ({ table: "todos", key: { id }, result: "clock", now })),
+      });
+    expect(take(clockAnswers(NOW), sent)).toMatchObject({ moved: true, more: true });
+    const [first, second] = [waits()[0]!, waits()[1]!];
+    const { title, size, done } = first.fields;
+    expect(title!.at).toBe(size!.at);
+    expect(deserializeHLC(title!.at)).toMatchObject({ wallTime: NOW, counter: 0 });
+    expect(done!.at > title!.at).toBe(true);
+    // Another container's clock may run behind, and a later change stays the later one.
+    expect(second.fields["title"]!.at > done!.at).toBe(true);
+    expect(deserializeHLC(second.fields["done"]!.at).wallTime).toBeGreaterThan(NOW + DAY - 1);
+    take(clockAnswers(NOW - 2000));
+    const again = waits();
+    expect(again.find(({ key }) => key["id"] === "1")!.fields["title"]).toEqual(title);
+    const late = again.find(({ key }) => key["id"] === "2")!.fields["done"]!.at;
+    expect(late > second.fields["title"]!.at).toBe(true);
+    expect(storedRow(db, "todos", "1")).toMatchObject({ title: "Bread", size: 1, done: 1 });
+  });
+
+  it("changes nothing when it says that the cloud failed, or names another copy", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk")] }));
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    await anna.insertRow("results", { id: "1", title: "3 points" });
+    const { sent } = request();
+    const before = everything();
+    const kept = answerTo({ result: "kept", entry: cloudEntry("1", "other") });
+    take({ error: "unavailable" }, sent);
+    expect(everything()).toEqual(before);
+    take(kept, { ...sent, copyId: "an earlier copy" });
+    expect(everything()).toEqual(before);
+    takeSharedAnswer(db, ownerOf("ben"), sent, kept, clock);
+    expect(everything()).toEqual(before);
+    // Another set, a result and a change that nobody here knows.
+    take({ ...answerWith(), sets: [{ ...answerWith()["sets" as never][0], id: "set-9" }] }, sent);
+    take({ member: [{ id: SET, kind: "a kind of later" }], sets: [] }, sent);
+    expect(everything()).toEqual(before);
+    take(answerTo({ result: "postponed" as never }), sent);
+    take(answerTo({ result: "later" }), sent);
+    take(answerTo({ result: "kept", entry: cloudEntry("7", "x") }, "7"), sent);
+    take(answerTo({ result: "kept" }, "1", "unknown"), sent);
+    expect(waits()).toEqual(sent.changes);
+    expect(everything().slice(0, 3)).toEqual(before.slice(0, 3));
+  });
+
+  it("lands whole or not at all", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk")] }));
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    const { sent } = request();
+    const before = everything();
+    const answer = answerWith({
+      mark: "m2",
+      answers: [
+        {
+          table: "todos",
+          key: { id: "1" },
+          result: "refused",
+          code: "not-author",
+          entry: cloudEntry("1", "Milk", { at: cloudTime(5) }),
+        },
+      ],
+      news: [cloudEntry("2", "Salt"), cloudEntry("1", "3 points", {}, "results")],
+    });
+    // Count the statements, then stop before each one of them.
+    let left = Infinity;
+    let count = 0;
+    const stopping = {
+      exec: (sql: string) => db.exec(sql),
+      prepare: (sql: string) => {
+        if (/^(insert|update|delete)/.test(sql)) {
+          count += 1;
+          if (--left < 0) throw new Error("the power went");
+        }
+        return db.prepare(sql);
+      },
+    } as unknown as RawDatabase;
+    for (let stop = 0; ; stop += 1) {
+      left = stop;
+      count = 0;
+      try {
+        takeSharedAnswer(stopping, ANNA, sent, answer, clock);
+        break;
+      } catch {
+        expect(everything(), `stopped before change ${stop + 1}`).toEqual(before);
+      }
+    }
+    expect(count).toBeGreaterThan(5);
+    expect(refusals()).toHaveLength(1);
+    expect(readSharedCopy(db, APP, SET)!.mark).toBe("m2");
+    // The answer comes a second time and lands on nothing.
+    take(answer, sent);
+    expect(refusals()).toHaveLength(1);
+  });
+
+  it("takes the entries of a table without its mark, with what waits there (APP-LIFE-1003)", async () => {
+    const news = [cloudEntry("1", "Milk"), cloudEntry("1", "3 points", {}, "results")];
+    take(answerWith({ news }));
+    await anna.insertRow("results", { id: "2", title: "5 points" });
+    expect(take(answerWith({ tables: ["todos"] })).changed).toBe(true);
+    expect(storedRow(db, "results", "1")).toBeUndefined();
+    expect(storedRow(db, "todos", "1")).toBeDefined();
+    expect(waits()).toEqual([]);
+    // News of a table that the answer does not name stays out.
+    take(answerWith({ tables: ["todos"], news: [news[1]!] }));
+    expect(storedRow(db, "results", "1")).toBeUndefined();
+    // No table left: the set leaves the list, and the copy the computer.
+    take({ member: [], sets: [] });
+    expect(readSharedCopy(db, APP, SET)).toBeNull();
+    expect(storedRow(db, "todos", "1")).toBeUndefined();
+  });
+
+  it("fills a field that an update of the app has just added", async () => {
+    const at = cloudTime();
+    const { sent } = request();
+    const withDue = cloudEntry("1", "Milk", { due: "tomorrow" });
+    take(answerWith({ news: [withDue] }), sent);
+    expect(storedRow(db, "todos", "1")).toMatchObject({ title: "Milk", updated_at: at });
+    const [results, todos] = TABLES;
+    const due = { name: "due", type: "text" } as const;
+    installShared(db, [results!, { ...todos!, columns: [...todos!.columns, due] }]);
+    expect(request().request.sets[0]!.mark).toBeNull();
+    take(answerWith({ news: [withDue] }));
+    expect(storedRow(db, "todos", "1")).toMatchObject({ due: "tomorrow", updated_at: at });
+  });
+});
+
+describe("a refusal of the app", () => {
+  it("takes the copy away once, and a later answer brings a new one (ACCESS-995)", async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk")] }));
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    const { sent } = request();
+    expect(takeSharedRefusal(db, ANNA)).toBe(true);
+    expect(takeSharedRefusal(db, ANNA)).toBe(false);
+    expect(storedRow(db, "todos", "1")).toBeUndefined();
+    expect(sharedCopyAccess(db, ANNA, "todos")).toBe("not-allowed");
+    // The answer that was under way belongs to the copy that is gone.
+    take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }), sent);
+    expect(storedRow(db, "todos", "1")).toBeUndefined();
+    const next = request();
+    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [] }]);
+    expect(take(answerWith({ news: [cloudEntry("1", "Milk")] })).changed).toBe(true);
+    expect(sharedCopyAccess(db, ANNA, "todos")).toBe("open");
+  });
+
+  it("means nothing for an app without a copy", () => {
+    installShared(db, [sharedTable("todos", "everyone")], "other");
+    expect(takeSharedRefusal(db, ownerOf("anna", "other"))).toBe(false);
+  });
+});

@@ -1086,6 +1086,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.5.4
         version: 0.5.4
+      '@starkeep/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2

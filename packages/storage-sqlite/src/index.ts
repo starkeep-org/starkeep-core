@@ -39,7 +39,14 @@ export {
   type SharedCopyOwner,
   type SharedRefusal,
 } from "./app-syncable/shared-copy.js";
-export { SqliteSharedEntryApplier } from "./app-syncable/apply-shared.js";
+export { SharedCopyClosedError, SqliteSharedEntryApplier } from "./app-syncable/apply-shared.js";
+export {
+  buildSharedRequest,
+  takeSharedAnswer,
+  takeSharedRefusal,
+  type SentSharedRequest,
+  type SharedAnswerOutcome,
+} from "./app-syncable/shared-sync.js";
 export {
   createAppSyncableTables,
   createReservedFileRecordsTable,
