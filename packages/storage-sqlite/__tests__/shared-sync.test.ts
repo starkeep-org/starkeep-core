@@ -148,16 +148,15 @@ describe("a request", () => {
 });
 
 describe("an answer", () => {
-  it("opens the tables that it names, once every entry has arrived", () => {
+  it("opens the tables that it names, also while more entries are on their way (APP-DATA-986)", () => {
     const access = (table: string) => sharedCopyAccess(db, ANNA, table);
-    take(answerWith({ news: [cloudEntry("1", "Milk")], more: true }));
     expect(access("todos")).toBe("not-loaded");
-    take(answerWith({ tables: ["todos"] }));
+    const { more } = take(
+      answerWith({ tables: ["todos"], news: [cloudEntry("1", "Milk")], more: true }),
+    );
+    expect(more).toBe(true);
     expect(access("todos")).toBe("open");
     expect(access("results")).toBe("not-loaded");
-    // A later answer in parts closes no table again.
-    take(answerWith({ more: true }));
-    expect(access("todos")).toBe("open");
   });
 
   it("ends the change that it keeps, and changes no time of the entry (APP-DATA-981)", async () => {

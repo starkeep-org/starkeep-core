@@ -28,6 +28,7 @@
  */
 
 import type { RawDatabase } from "@starkeep/storage-adapter";
+import type { FakeSharedEntries } from "./fake-shared-entries.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -106,6 +107,8 @@ export interface FakeCloudExchangeLogEntry {
   /** Counts from the response (what the cloud shipped down). */
   readonly outRecords: number;
   readonly outAppRows: number;
+  /** The changes in the part about shared entries, or null without the part. */
+  readonly inSharedChanges: number | null;
 }
 
 /**
@@ -311,9 +314,19 @@ export interface FakePublicShare {
   expiresAtMs: number | null;
 }
 
-export async function startFakeCloud(): Promise<FakeCloud> {
+export interface FakeCloudOptions {
+  /** The one person it serves. {@link FAKE_CLOUD_ACCOUNT} signs in as this person. */
+  person?: { readonly id: string; readonly admin?: boolean };
+  /** A fixed port, for a process that a person starts. */
+  port?: number;
+  /** The shared entries of its apps. Without them it answers as a cloud from before them. */
+  sharedEntries?: FakeSharedEntries;
+}
+
+export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<FakeCloud> {
+  const { person = { id: FAKE_CLOUD_USER_ID }, sharedEntries } = options;
   const dir = await mkdtemp(join(tmpdir(), "starkeep-fake-cloud-"));
-  const port = await getFreePort();
+  const port = options.port ?? (await getFreePort());
   const url = `http://127.0.0.1:${port}`;
 
   const databaseAdapter = new SqliteDatabaseAdapter({
@@ -340,7 +353,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   ): Promise<void> {
     if (!push || push.dropNotices) return;
     await push.broker.publish(
-      noticeTopic(push.prefix, FAKE_CLOUD_USER_ID, channelId),
+      noticeTopic(push.prefix, person.id, channelId),
       encodeChangeNotice(buildChangeNotice(kind, null, origin)),
     );
   }
@@ -357,7 +370,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     applier,
     fileStorage: objectStorage,
     clock,
-    userId: () => FAKE_CLOUD_USER_ID,
+    userId: () => person.id,
   });
 
   const exchangeLog: FakeCloudExchangeLogEntry[] = [];
@@ -402,7 +415,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   let accountApps: ReadonlySet<string> | null = null;
 
   const pool = createFakePool();
-  pool.addUser(FAKE_CLOUD_ACCOUNT.email, FAKE_CLOUD_ACCOUNT.password, { sub: FAKE_CLOUD_USER_ID });
+  pool.addUser(FAKE_CLOUD_ACCOUNT.email, FAKE_CLOUD_ACCOUNT.password, { sub: person.id });
 
   /**
    * Mirror of the real cloud verifier (cloud-data-server/api-handler.ts →
@@ -706,8 +719,8 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         sendJson(res, 403, { error: NO_COMMON_DATA_MESSAGE, code: NO_COMMON_DATA });
         return;
       }
-      if (claims.sub !== FAKE_CLOUD_USER_ID) {
-        sendJson(res, 403, { error: `the fake cloud serves only ${FAKE_CLOUD_USER_ID}` });
+      if (claims.sub !== person.id) {
+        sendJson(res, 403, { error: `the fake cloud serves only ${person.id}` });
         return;
       }
     } else {
@@ -775,10 +788,10 @@ export async function startFakeCloud(): Promise<FakeCloud> {
       ticketRequests.push(channels);
       const iat = Math.floor(Date.now() / 1000);
       const exp = iat + (push.ticketSeconds ?? TICKET_LIFETIME_SECONDS);
-      const cid = noticeClientIdPrefix(push.prefix, FAKE_CLOUD_USER_ID);
+      const cid = noticeClientIdPrefix(push.prefix, person.id);
       sendJson(res, 200, {
         ticket: encodeNoticeTicket(
-          { v: 1, p: push.prefix, lib: FAKE_CLOUD_USER_ID, ch: channels, cid, exp },
+          { v: 1, p: push.prefix, lib: person.id, ch: channels, cid, exp },
           push.key,
         ),
         iat,
@@ -806,7 +819,11 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         if (latency.exchangeDelayMs > 0) {
           await new Promise((r) => setTimeout(r, latency.exchangeDelayMs));
         }
-        const request = JSON.parse(rawBody.toString("utf8")) as SyncExchangeRequest;
+        const { shared, ...request } = JSON.parse(
+          rawBody.toString("utf8"),
+        ) as SyncExchangeRequest & {
+          shared?: { sets?: { changes?: unknown[] }[] };
+        };
         const values = [
           ...(request.records ?? []).map((record) => record.id),
           ...(request.appSyncableRows ?? []).flatMap((e) => Object.values(e.row ?? {})),
@@ -817,6 +834,15 @@ export async function startFakeCloud(): Promise<FakeCloud> {
           return;
         }
         const response = await transportFor(appId).exchange(request);
+        // After the personal part, as in the real cloud, and for a signed-in computer alone.
+        const sharedAnswer =
+          shared && sharedEntries && userTokenHeader !== undefined && appId !== "starkeep-drive"
+            ? await sharedEntries.exchange(
+                appId,
+                { personId: person.id, mayDeleteAny: person.admin === true },
+                shared,
+              )
+            : undefined;
         exchangeLog.push({
           appId,
           at: Date.now(),
@@ -824,8 +850,9 @@ export async function startFakeCloud(): Promise<FakeCloud> {
           inAppRows: request.appSyncableRows?.length ?? 0,
           outRecords: response.records.length,
           outAppRows: response.appSyncableRows?.length ?? 0,
+          inSharedChanges: shared?.sets?.[0]?.changes?.length ?? null,
         });
-        sendJson(res, 200, response);
+        sendJson(res, 200, sharedAnswer ? { ...response, shared: sharedAnswer } : response);
         // A rows notice after the answer, as the cloud data server sends one
         // after the exchange's rows committed. The fake counts the rows the
         // request carried; its origin is their one author.
@@ -1114,7 +1141,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
       const view = appFactory({ subjectType: "app", subjectId: appId });
       if (!view) throw new Error(`fake-cloud: app "${appId}" not installed`);
       const body = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
-      const key = appSyncableObjectKey(appId, FAKE_CLOUD_USER_ID, subKey);
+      const key = appSyncableObjectKey(appId, person.id, subKey);
       await objectStorage.put(key, body, { contentType: mimeType });
       return view.registerFile(subKey, {
         contentHash: createHash("sha256")

@@ -15,9 +15,12 @@ import {
   SyncVersionMismatchError,
   blobCandidateForRecord,
   createHttpSyncTransport,
+  createSharedEntriesTransport,
   createSqliteUploadQueueStore,
   createSyncEngine,
   createSyncVersionGate,
+  type SharedEntriesPart,
+  type SharedEntriesTransport,
   type SyncVersionUpdate,
 } from "../../packages/sync-engine/src/index.js";
 import type {
@@ -141,6 +144,8 @@ export interface SyncSupervisorOptions {
    * runs. Signed out, no engine starts.
    */
   readonly getTokenSource: () => CloudTokenSource | null;
+  /** The computer's copy of an app's shared entries, for the app's own channel (STA-463). */
+  readonly sharedEntriesOf?: (appId: string) => SharedEntriesPart;
   /**
    * This computer's node id. A change notice that names it as the origin
    * announces rows this computer already holds, so it starts no exchange.
@@ -164,6 +169,8 @@ export interface SyncSupervisorOptions {
 interface EngineEntry {
   readonly appId: string;
   readonly engine: SyncEngine;
+  /** Brings the app's shared entries along with each sync, on an app's own channel. */
+  readonly shared: SharedEntriesTransport | null;
   /** This channel's persisted sync positions — watermarks and repair floors. */
   readonly syncState: SyncStateStore;
   /** Idle tick timer — fires every exchangeIntervalMs unless nudged earlier. */
@@ -412,6 +419,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     residency,
     afterDriveDrain,
     getTokenSource,
+    sharedEntriesOf,
     nodeId,
     monotonicNow,
     selfCheck = {},
@@ -484,6 +492,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     engine: SyncEngine,
     syncState: SyncStateStore,
     baseUrl: string,
+    shared: SharedEntriesTransport | null = null,
   ): void {
     // Each engine emits pull-side events (local-data-synced) on its own
     // internal notifier; forward them onto the SDK's unified notifier so the
@@ -496,6 +505,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     const entry: EngineEntry = {
       appId,
       engine,
+      shared,
       syncState,
       tickTimer: null,
       nudgeTimer: null,
@@ -580,11 +590,15 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     const appSigner = makeSignerFor(appId);
     const appFetch = channelFetch(perAppBaseUrl);
 
-    const transport = createHttpSyncTransport({
+    const http = createHttpSyncTransport({
       baseUrl: perAppBaseUrl,
       signRequest: appSigner,
       fetch: appFetch,
     });
+    const shared = sharedEntriesOf
+      ? createSharedEntriesTransport(http, sharedEntriesOf(appId))
+      : null;
+    const transport = shared ?? http;
 
     const remoteStorage = new HttpObjectStorageAdapter({
       baseUrl: `${perAppBaseUrl}/files`,
@@ -619,7 +633,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       },
     });
 
-    makeEngineEntry(appId, engine, syncState, perAppBaseUrl);
+    makeEngineEntry(appId, engine, syncState, perAppBaseUrl, shared);
   }
 
   function stopEngineFor(appId: string): void {
@@ -751,9 +765,19 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
    * channel needs its timer (SYNC-027).
    */
   async function syncChannel(entry: EngineEntry): Promise<void> {
-    failOnWorkWithoutNotice(
-      await entry.engine.sync({ signal: signalFor(entry), onRound: roundLogger(entry) }),
-    );
+    failOnWorkWithoutNotice(await syncEngineOf(entry));
+  }
+
+  /** One sync of a channel's engine, with the app's shared entries. */
+  function syncEngineOf(entry: EngineEntry, maxRounds?: number): Promise<SyncResult> {
+    const signal = signalFor(entry);
+    const personal = () =>
+      entry.engine.sync({
+        signal,
+        onRound: roundLogger(entry),
+        ...(maxRounds === undefined ? {} : { maxRounds }),
+      });
+    return entry.shared ? entry.shared.sync(personal, signal) : personal();
   }
 
   function failOnWorkWithoutNotice(result: SyncResult): void {
@@ -1170,13 +1194,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           // rounds and hours of transfer — running that inside a request would
           // hold the connection open for the duration and ignore a pause. The
           // caller polls by asking again while `complete` is false.
-          const r = await withEngine(entry, () =>
-            entry.engine.sync({
-              maxRounds: SYNC_NOW_MAX_ROUNDS,
-              signal: signalFor(entry),
-              onRound: roundLogger(entry),
-            }),
-          );
+          const r = await withEngine(entry, () => syncEngineOf(entry, SYNC_NOW_MAX_ROUNDS));
           applied += r.applied;
           shipped += r.shipped;
           if (!r.complete) complete = false;

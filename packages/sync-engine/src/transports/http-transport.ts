@@ -53,9 +53,8 @@ export function createHttpSyncTransport(options: HttpSyncTransportOptions): Sync
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       const message = `${path} failed: ${response.status} ${response.statusText} ${text}`;
-      throw isRefusal(response.status, text)
-        ? new SyncRefusedError(message)
-        : new SyncError(message);
+      const refusal = refusalOf(response.status, text);
+      throw refusal ? new SyncRefusedError(message, refusal.code) : new SyncError(message);
     }
 
     return (await response.json()) as TResponse;
@@ -231,17 +230,19 @@ function sanitizeExchangeResponse(body: unknown): SyncExchangeResponse {
 }
 
 /**
- * Whether an error answer refuses the push itself. The cloud's own code names an
- * `error` in a JSON body. A gateway's own answer, such as the one for a
+ * An error answer that refuses the push itself, or null. The cloud's own code
+ * names an `error` in a JSON body. A gateway's own answer, such as the one for a
  * function that ran out of time, names none and says nothing about the push. The
  * one exception is 413: the same push is too large at every try.
  */
-function isRefusal(status: number, body: string): boolean {
-  if (status === 429 || status === 503) return false;
-  if (status === 413) return true;
+function refusalOf(status: number, body: string): { readonly code: string | null } | null {
+  if (status === 429 || status === 503) return null;
+  if (status === 413) return { code: null };
   try {
-    return typeof (JSON.parse(body) as { error?: unknown } | null)?.error === "string";
+    const parsed = JSON.parse(body) as { error?: unknown; code?: unknown } | null;
+    if (typeof parsed?.error !== "string") return null;
+    return { code: typeof parsed.code === "string" ? parsed.code : null };
   } catch {
-    return false;
+    return null;
   }
 }

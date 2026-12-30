@@ -5,7 +5,8 @@
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./shared-entries": "./src/fake-shared-entries.ts"
   },
   "scripts": {
     "test": "vitest run --project unit",
@@ -13,11 +14,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.5.4",
     "@starkeep/admin-installer": "workspace:*",
     "@starkeep/app-client": "workspace:*",
     "@starkeep/common-data-api": "workspace:*",
     "@starkeep/protocol-primitives": "workspace:*",
     "@starkeep/storage-adapter": "workspace:*",
+    "@starkeep/storage-aurora-dsql": "workspace:*",
     "@starkeep/storage-fs": "workspace:*",
     "@starkeep/storage-sqlite": "workspace:*",
     "@starkeep/sync-engine": "workspace:*"

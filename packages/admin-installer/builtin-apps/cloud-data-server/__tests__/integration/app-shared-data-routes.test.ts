@@ -25,14 +25,31 @@ import {
   type SharedDataCaller,
 } from "@starkeep/app-client";
 import type { AppSharedTable, SyncableTable } from "@starkeep/admin-manifest";
+import { createAppSpecificFactory, sharedTableInfo } from "@starkeep/common-data-api";
+import {
+  LOCAL_MIGRATIONS,
+  SqliteSharedEntryApplier,
+  buildSharedRequest,
+  createSharedCopyTables,
+  getSharedNamespace,
+  listSharedRefusals,
+  migrateLocalStore,
+  sharedCopyAccess,
+  sharedCopyTableName,
+  upsertAppSyncableNamespace,
+} from "@starkeep/storage-sqlite";
+import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
+import { createHttpSyncTransport, createSharedEntriesTransport } from "@starkeep/sync-engine";
 import {
   EVERYONE_SET_ID,
   SHARED_ENTRY_MAX_BYTES,
+  createHLCClock,
   deserializeHLC,
   serializeHLC,
   sharedEntryBytes,
   type SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
+import { createSharedEntriesOf } from "../../../../../../apps/local-data-server/shared-entries.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { __resetAccountAppsForTests } from "../../src/account-apps.js";
@@ -736,13 +753,6 @@ describe("the sync of a signed-in computer", () => {
     const answer = (await res.json()) as Record<string, unknown> & { shared?: Answer };
     return { status: res.status, ...answer };
   }
-  const deviceToken = (id: PersonName, over = {}) =>
-    mintTestUserToken({
-      sub: id,
-      aud: DEVICE_CLIENT,
-      "cognito:groups": PEOPLE[id].groups,
-      ...over,
-    });
   const logged = () =>
     vi
       .mocked(console.log)
@@ -752,11 +762,7 @@ describe("the sync of a signed-in computer", () => {
 
   beforeEach(async () => {
     vi.mocked(console.log).mockClear();
-    await install(
-      APP,
-      [personal("drafts")],
-      [shared("results", "author", true), shared("todos", "everyone", true)],
-    );
+    await installMarked();
   });
 
   it("takes changes and brings the entries of the other members", async () => {
@@ -907,6 +913,384 @@ describe("the sync of a signed-in computer", () => {
     const { shared: answer } = await sync("sam", part(...changes));
     expect(answer).toMatchObject({ sets: [{ more: true }] });
     expect(JSON.stringify(answer).length).toBeLessThan(3 * 1024 * 1024);
+  });
+});
+
+/** The device client's token of a person. */
+const deviceToken = (id: PersonName, over = {}) =>
+  mintTestUserToken({
+    sub: id,
+    aud: DEVICE_CLIENT,
+    "cognito:groups": PEOPLE[id].groups,
+    ...over,
+  });
+
+/** The app with both shared tables marked for computers, unless `tables` say otherwise. */
+const MARKED = [shared("results", "author", true), shared("todos", "everyone", true)];
+const installMarked = (tables: AppSharedTable[] = MARKED) =>
+  install(APP, [personal("drafts")], tables);
+
+/**
+ * A person's computer: the real copy and the real transports, as the local data
+ * server puts them together. `minutesAhead` sets its clock.
+ */
+function computerOf(id: PersonName, minutesAhead = 0) {
+  const db = nodeSqliteDriver.open(":memory:");
+  migrateLocalStore(db, { migrations: LOCAL_MIGRATIONS });
+  const clock = createHLCClock({
+    nodeId: `computer-of-${id}`,
+    wallClockFunction: () => Date.now() + minutesAhead * 60_000,
+  });
+  /** What the installed version of the app declares here. */
+  const installHere = (tables: AppSharedTable[]) => {
+    createSharedCopyTables(db, APP, tables);
+    upsertAppSyncableNamespace(db, APP, [], false, tables.map(sharedTableInfo));
+  };
+  installHere(MARKED);
+  const mount = `${CLOUD}/apps/${APP}`;
+  /** What the network does with a request and with its answer. */
+  const network = {
+    request: async (_body: { shared?: unknown }): Promise<Response | null> => null,
+    answer: async (response: Response): Promise<Response> => response,
+  };
+  const transport = createSharedEntriesTransport(
+    createHttpSyncTransport({
+      baseUrl: mount,
+      fetch: async (input, init) => {
+        const early = await network.request(JSON.parse(String(init!.body)) as object);
+        if (early) return early;
+        const headers = { ...init!.headers, "X-Starkeep-User-Token": await deviceToken(id) };
+        return network.answer(await fetch(input, { ...init, headers }));
+      },
+    }),
+    createSharedEntriesOf({ db, personId: () => id, clock, onChange: () => {} })(APP),
+  );
+  const owner = { appId: APP, setId: EVERYONE_SET_ID, personId: id };
+  const entries = createAppSpecificFactory({
+    namespace: { get: (appId) => getSharedNamespace(db, appId), list: () => [] },
+    applier: new SqliteSharedEntryApplier(
+      db,
+      EVERYONE_SET_ID,
+      { personId: id, mayDeleteAny: PEOPLE[id].groups.includes("starkeep-admins") },
+      clock,
+    ),
+    clock,
+    userId: () => EVERYONE_SET_ID,
+  })({ subjectType: "app", subjectId: APP })!;
+  return {
+    db,
+    entries,
+    installHere,
+    network,
+    sync: () =>
+      transport.sync(() => transport.exchange({ watermarks: {}, limit: 10 }), { aborted: false }),
+    refused: () => listSharedRefusals(db, owner),
+    waits: () => buildSharedRequest(db, owner)?.sent.changes.length ?? 0,
+    access: (table: string) => sharedCopyAccess(db, owner, table),
+    async shows(table = "todos"): Promise<string[]> {
+      const rows: Record<string, unknown>[] = [];
+      let page_token: string | null = null;
+      do {
+        const page = await entries.query(table, {
+          order: "id",
+          ...(page_token ? { page_token } : {}),
+        });
+        if (page.mode !== "rows") throw new Error("no rows");
+        rows.push(...page.rows);
+        page_token = page.pageToken;
+      } while (page_token !== null);
+      return rows
+        .filter((row) => row["deleted_at"] === null)
+        .map(
+          (row) => `${String(row["id"])} ${String(row["title"])} (${String(row["created_by"])})`,
+        );
+    },
+  };
+}
+
+describe("the copy on a signed-in computer", () => {
+  type Computer = ReturnType<typeof computerOf>;
+  beforeEach(() => installMarked());
+
+  const rename = (title: string) => (one: Computer) =>
+    one.entries.updateRow("todos", { id: "1" }, { title });
+  const move = (one: Computer) => one.entries.updateRow("todos", { id: "1" }, { place: "shop" });
+  const remove = (one: Computer) => one.entries.deleteRow("todos", { id: "1" });
+
+  it.each([
+    ["renames", rename("Bread"), "moves", move, ["1 Bread (ada)"], "shop"],
+    ["renames", rename("Bread"), "renames differently", rename("Rice"), ["1 Rice (ada)"], null],
+    ["deletes", remove, "renames", rename("Rice"), [], undefined],
+    ["renames", rename("Bread"), "deletes", remove, [], undefined],
+  ])(
+    "ends alike when one member %s a todo and another one %s it a minute later (APP-DATA-981)",
+    async (_first, first, _second, second, outcome, place) => {
+      for (const later of [false, true]) {
+        await state.pg.exec("DELETE FROM app_data.league___starkeep_set_todos");
+        await add("ada", "todos", { id: "1", title: "Milk" });
+        const [sam, kim] = [computerOf("sam"), computerOf("kim", 1)];
+        for (const one of [sam, kim]) await one.sync();
+        await first(sam);
+        await second(kim);
+        for (const one of later ? [kim, sam, kim] : [sam, kim, sam]) await one.sync();
+        for (const one of [sam, kim]) {
+          expect(await one.shows()).toEqual(outcome);
+          expect([one.waits(), one.refused()]).toEqual([0, []]);
+        }
+        expect(await seen("ada", "todos")).toEqual(outcome);
+        const page = await listSharedEntries(APP, "todos", callers.ada);
+        expect(page.ok && page.value.entries[0]?.["place"]).toBe(place);
+      }
+    },
+  );
+
+  it("shows the true result again after a changed program altered it (APP-DATA-983)", async () => {
+    await add("kim", "results", { id: "1", title: "42 points" });
+    const [sam, kim] = [computerOf("sam"), computerOf("kim")];
+    for (const one of [sam, kim]) await one.sync();
+    // The changed program follows no rule.
+    sam.installHere([shared("results", "everyone", true), MARKED[1]!]);
+    await sam.entries.updateRow("results", { id: "1" }, { title: "7 points" });
+    await sam.entries.insertRow("results", { id: "2", title: "3 points" });
+    await sam.entries.insertRow("todos", { id: "1", title: "Milk" });
+    for (const one of [sam, kim]) await one.sync();
+    const results = ["1 42 points (kim)", "2 3 points (sam)"];
+    expect(await sam.shows("results")).toEqual(results);
+    expect(await kim.shows("results")).toEqual(results);
+    expect(await seen("kim", "results")).toEqual(results);
+    expect(await kim.shows()).toEqual(["1 Milk (sam)"]);
+    expect(JSON.stringify(await everything())).not.toContain("7 points");
+  });
+
+  it("tells the app which change the cloud refused, and why (APP-DATA-984)", async () => {
+    await add("kim", "todos", { id: "1", title: "Milk" });
+    const sam = computerOf("sam");
+    await sam.sync();
+    await rename("Bread")(sam);
+    await sam.entries.insertRow("results", { id: "r1", title: "3 points" });
+    // An update changes the rule of the todos, and Kim takes the ID of Sam's result.
+    await installMarked([MARKED[0]!, shared("todos", "author", true)]);
+    await add("kim", "results", { id: "r1", title: "42 points" });
+    await sam.sync();
+    await sam.sync();
+    const refused = sam.refused().sort((a, b) => (a.table < b.table ? -1 : 1));
+    expect(refused).toMatchObject([
+      { table: "results", key: { id: "r1" }, changes: { title: "3 points" }, code: "not-author" },
+      { table: "todos", key: { id: "1" }, changes: { title: "Bread" }, code: "not-author" },
+    ]);
+    expect(sam.refused()[0]!.refusedAt).toMatch(/^20\d\d-.*Z$/);
+    expect(await sam.shows()).toEqual(["1 Milk (kim)"]);
+    expect(await sam.shows("results")).toEqual(["r1 42 points (kim)"]);
+    expect(sam.waits()).toBe(0);
+  });
+
+  it("holds every older entry after the first sync (APP-DATA-986)", async () => {
+    await state.pg.query(
+      `INSERT INTO app_data.league___starkeep_set_todos (user_id, id, title, created_by, updated_at, node_id)
+       SELECT $1, lpad(n::text, 4, '0'), 'todo ' || n, 'kim', lpad(to_hex(n), 12, '0') || ':0000:c', 'c'
+       FROM generate_series(1, 2500) n`,
+      [EVERYONE_SET_ID],
+    );
+    const sam = computerOf("sam");
+    const during: number[] = [];
+    sam.network.request = async () => {
+      if (sam.access("todos") === "open") during.push((await sam.shows()).length);
+      return null;
+    };
+    await sam.sync();
+    expect(await sam.shows()).toHaveLength(2500);
+    // The app shows what has arrived while the rest loads.
+    expect(during).toEqual([1000, 2000]);
+  });
+
+  it("counts a change once although the answer got lost (APP-DATA-987)", async () => {
+    await add("kim", "todos", { id: "1", title: "Milk", place: null });
+    const sam = computerOf("sam");
+    await sam.sync();
+    await move(sam);
+    sam.network.answer = async () => {
+      throw new TypeError("terminated");
+    };
+    await expect(sam.sync()).rejects.toThrow("terminated");
+    expect(sam.waits()).toBe(1);
+    sam.network.answer = async (response) => response;
+    const back = await changeSharedEntry(APP, "todos", { id: "1" }, { place: null }, callers.kim);
+    expect(back.ok).toBe(true);
+    await sam.sync();
+    const page = await listSharedEntries(APP, "todos", callers.kim);
+    expect(page.ok && page.value.entries).toMatchObject([{ title: "Milk", place: null }]);
+    expect(
+      sam.db.prepare(`SELECT place FROM "${sharedCopyTableName(APP, "todos")}"`).all(),
+    ).toEqual([{ place: null }]);
+    expect([sam.waits(), sam.refused()]).toEqual([0, []]);
+  });
+
+  it("keeps a change from a clock a day ahead, which wins no later conflict (APP-DATA-988)", async () => {
+    await add("kim", "todos", { id: "1", title: "Milk" });
+    // Kim's clock runs three minutes ahead, which the cloud follows.
+    const [sam, kim] = [computerOf("sam", 24 * 60), computerOf("kim", 3)];
+    await kim.sync();
+    await rename("Cream")(kim);
+    await kim.sync();
+    await sam.sync();
+    expect(await sam.shows()).toEqual(["1 Cream (kim)"]);
+    await rename("Bread")(sam);
+    await sam.sync();
+    expect(await seen("kim", "todos")).toEqual(["1 Bread (kim)"]);
+    expect(sam.waits()).toBe(0);
+    await changeSharedEntry(APP, "todos", { id: "1" }, { title: "Rice" }, callers.kim);
+    await sam.sync();
+    expect(await sam.shows()).toEqual(["1 Rice (kim)"]);
+    expect(await seen("kim", "todos")).toEqual(["1 Rice (kim)"]);
+  });
+
+  it("lets an admin delete another person's result without a connection (APP-DATA-993)", async () => {
+    await add("kim", "results", { id: "1", title: "42 points" });
+    await add("kim", "results", { id: "2", title: "7 points" });
+    const [ada, sam] = [computerOf("ada"), computerOf("sam")];
+    for (const one of [ada, sam]) await one.sync();
+    const refused = { code: "not-author" };
+    await expect(
+      ada.entries.updateRow("results", { id: "2" }, { title: "0" }),
+    ).rejects.toMatchObject(refused);
+    await expect(sam.entries.deleteRow("results", { id: "1" })).rejects.toMatchObject(refused);
+    await ada.entries.deleteRow("results", { id: "1" });
+    for (const one of [ada, sam]) await one.sync();
+    for (const one of [ada, sam]) expect(await one.shows("results")).toEqual(["2 7 points (kim)"]);
+    expect(await seen("kim", "results")).toEqual(["2 7 points (kim)"]);
+  });
+
+  it("checks a condition against itself alone (APP-DATA-1009)", async () => {
+    await add("kim", "todos", { id: "1", title: "Milk" });
+    const sam = computerOf("sam", 4);
+    await sam.sync();
+    const read = await sam.entries.query("todos", {});
+    const ifUpdatedAt = String(read.mode === "rows" && read.rows[0]!["updated_at"]);
+    await changeSharedEntry(APP, "todos", { id: "1" }, { title: "Rice" }, callers.kim);
+    const { changes } = await sam.entries.updateRow(
+      "todos",
+      { id: "1" },
+      { title: "Bread" },
+      { ifUpdatedAt },
+    );
+    expect(changes).toBe(1);
+    await sam.sync();
+    expect(await sam.shows()).toEqual(["1 Bread (kim)"]);
+    expect(await seen("kim", "todos")).toEqual(["1 Bread (kim)"]);
+  });
+
+  it("leaves with the app, and reaches nobody with what still waited (ACCESS-994)", async () => {
+    const sam = computerOf("sam");
+    await sam.sync();
+    await sam.entries.insertRow("todos", { id: "1", title: "Milk" });
+    await sam.sync();
+    await sam.entries.insertRow("todos", { id: "2", title: "Salt" });
+    await allow("sam", ["planner"]);
+    await expect(sam.sync()).rejects.toThrow("403");
+    expect(sam.access("todos")).toBe("not-allowed");
+    const copy = sam.db.prepare(`SELECT * FROM "${sharedCopyTableName(APP, "todos")}"`).all();
+    expect(copy).toEqual([]);
+    expect(await seen("kim", "todos")).toEqual(["1 Milk (sam)"]);
+  });
+
+  it("stays with every waiting change while the cloud cannot answer (ACCESS-998)", async () => {
+    await add("kim", "todos", { id: "1", title: "Milk" });
+    const sam = computerOf("sam");
+    await sam.sync();
+    await rename("Bread")(sam);
+    const failures: [string, () => void][] = [
+      [
+        "too busy",
+        () => {
+          sam.network.request = async () => new Response("{}", { status: 429 });
+        },
+      ],
+      [
+        "no list of apps",
+        () => {
+          __resetAccountAppsForTests();
+          failing = /platform"?\."?accounts/;
+        },
+      ],
+      [
+        "no shared entries",
+        () => {
+          failing = /league___starkeep_set_todos/;
+        },
+      ],
+      [
+        "half an answer",
+        () => {
+          sam.network.answer = async (response) =>
+            new Response((await response.text()).slice(0, -40), { status: 200 });
+        },
+      ],
+    ];
+    for (const [what, fail] of failures) {
+      fail();
+      await expect(sam.sync(), what).rejects.toThrow();
+      failing = null;
+      sam.network.request = async () => null;
+      sam.network.answer = async (response) => response;
+      expect(await sam.shows(), what).toEqual(["1 Bread (kim)"]);
+      expect(sam.waits(), what).toBe(1);
+    }
+    await sam.sync();
+    expect(await seen("kim", "todos")).toEqual(["1 Bread (kim)"]);
+  });
+
+  it("gets nothing of a table without a mark, also with a changed program (ACCESS-1000)", async () => {
+    await installMarked([MARKED[0]!, shared("todos", "everyone")]);
+    await add("kim", "todos", { id: "1", title: "Milk" });
+    const sam = computerOf("sam");
+    // The changed program believes in a mark, and invents an earlier answer.
+    await sam.sync();
+    sam.db.prepare(`UPDATE platform_app_shared_copies SET loaded_json = '["todos"]'`).run();
+    await sam.entries.insertRow("todos", { id: "1", title: "changed" });
+    const answered: { shared: object }[] = [];
+    sam.network.answer = async (response) => {
+      answered.push((await response.clone().json()) as { shared: object });
+      return response;
+    };
+    const before = await everything();
+    await sam.sync();
+    // The answer names what the computer sent, and says the same about a table that never was.
+    expect(answered).toHaveLength(1);
+    expect(answered[0]!.shared).toMatchObject({
+      sets: [
+        {
+          tables: ["results"],
+          news: [],
+          answers: [
+            { table: "todos", key: { id: "1" }, result: "refused", code: "no-copy", entry: null },
+          ],
+        },
+      ],
+    });
+    expect(await everything()).toEqual(before);
+    expect(sam.access("todos")).toBe("not-loaded");
+  });
+
+  it("loses a table whose mark an update took away (APP-LIFE-1003)", async () => {
+    await add("kim", "todos", { id: "1", title: "Milk" });
+    await add("kim", "results", { id: "1", title: "42 points" });
+    const sam = computerOf("sam");
+    await sam.sync();
+    await sam.entries.insertRow("todos", { id: "2", title: "Salt" });
+    await installMarked([MARKED[0]!, shared("todos", "everyone")]);
+    await sam.sync();
+    const copy = () => sam.db.prepare(`SELECT * FROM "${sharedCopyTableName(APP, "todos")}"`).all();
+    expect(copy()).toEqual([]);
+    expect(await sam.shows("results")).toEqual(["1 42 points (kim)"]);
+    expect(await seen("kim", "todos")).toEqual(["1 Milk (kim)"]);
+    // The update reaches the computer, too.
+    sam.installHere([MARKED[0]!, shared("todos", "everyone")]);
+    expect(sam.access("todos")).toBe("cloud-required");
+    // An app without any mark keeps no copy at all.
+    await installMarked([shared("results", "author"), shared("todos", "everyone")]);
+    await sam.sync();
+    expect(sam.access("results")).toBe("not-loaded");
+    expect(sam.waits()).toBe(0);
   });
 });
 
