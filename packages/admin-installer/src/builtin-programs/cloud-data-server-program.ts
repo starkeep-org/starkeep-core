@@ -896,9 +896,9 @@ export function buildCloudDataServerProgram(
     //
     // Deliberately NOT gated on ctx.ephemeral. Nothing here obstructs teardown
     // — a notification config and an inventory config are deleted with the
-    // bucket — and gating them meant the only suite that runs a real install
-    // never exercised the IAM grants they need. That gap is exactly how a
-    // missing s3:PutInventoryConfiguration reached a real account.
+    // bucket — and gating them would keep the only suite that runs a real install
+    // from exercising the IAM grants they need, so a missing one, such as
+    // s3:PutInventoryConfiguration, would first show on a person's cloud.
     const s3InvokePermission = new aws.lambda.Permission(`${ctx.stackPrefix}-files-notify-invoke`, {
       action: "lambda:InvokeFunction",
       function: fn.name,
@@ -1072,12 +1072,9 @@ export function buildCloudDataServerProgram(
     // -----------------------------------------------------------------------
     //
     // The JWT authorizer above reads a bare token from `Authorization`, which a
-    // browser navigating to a URL cannot send. That is why the first pass at
-    // this design concluded the gateway could not gate a browser app and pushed
-    // enforcement into the app bundle — an app gating itself, which is the
-    // assumption that produced the 2026-08 exposure. A REQUEST authorizer reads
-    // any header, `Cookie` included, so the gateway can do the job after all,
-    // and an app's own middleware stops being the thing that matters.
+    // browser navigating to a URL cannot send. A REQUEST authorizer reads any
+    // header, `Cookie` included, so the gateway gates a browser app itself and
+    // does not depend on the app's own middleware.
     //
     // Same artifact as the broker, different entry point: it deploys and
     // versions with the code it guards rather than being a second thing to

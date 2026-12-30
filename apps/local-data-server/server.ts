@@ -734,7 +734,7 @@ async function main() {
   mkdirSync(STARKEEP_DIR, { recursive: true });
   clearDataServerState(STARKEEP_DIR);
   // The data's migrations run before the server listens. admin-web reads
-  // `data-server-state.json` meanwhile (STA-295, plan D14), and the
+  // `data-server-state.json` meanwhile (STA-295), and the
   // terminal that started the server reads the data's lines from it.
   const dataLines: string[] = [];
   const objectsBasePath = join(STARKEEP_DIR, "objects");
@@ -922,13 +922,12 @@ async function main() {
     : undefined;
 
   // **One clock per node id, shared with the SDK below rather than a second
-  // instance beside it.** This process used to build its own here and let the
-  // SDK build another from the same `NODE_ID`, so route handlers stamped label
-  // writes from one clock while the records those labels belonged to were
-  // stamped from the other. Two clocks under one author identity destroy the
-  // property the sync watermark depends on — see `createNodeClock`, which also
-  // records what that cost on a real handset. It is built after the state
-  // store because it seeds from it; nothing above needs a clock.
+  // instance beside it.** With a second clock from the same `NODE_ID`, route
+  // handlers would stamp label writes from one clock while the records those
+  // labels belong to are stamped from the other. Two clocks under one author
+  // identity destroy the property the sync watermark depends on (see
+  // `createNodeClock`). It is built after the state store because it seeds from
+  // it; nothing above needs a clock.
   const nodeClock = await createNodeClock({ nodeId: NODE_ID, syncStateStore });
   const clock = nodeClock.clock;
 
@@ -1449,9 +1448,9 @@ async function main() {
     //     gated by the 127.0.0.1 bind rather than by app HMAC. Adding a new
     //     route here is a deliberate assertion that the route is safe to
     //     expose to any loopback caller (configures the server, brokers the
-    //     user's own cloud session, manages watches, or is already tracked
-    //     in the functional review as a known leak). If LISTEN_HOST is ever
-    //     changed away from loopback these routes fail closed.
+    //     user's own cloud session, manages watches, or is a known leak to
+    //     loopback callers). If LISTEN_HOST is ever changed away from loopback
+    //     these routes fail closed.
     //   - TOKEN_AUTHORIZED_PATTERNS: the signed token in the URL is the auth,
     //     and the URL is meant to be embeddable (e.g. in <img src>).
     // Every other route requires X-Starkeep-App-Id and a valid HMAC body sig.
@@ -1999,8 +1998,7 @@ async function main() {
       //
       // Any process holding the app's local secret reaches this, as it reaches
       // the sync routes; the owner's answer to a stolen machine is "Sign out
-      // everywhere". See
-      // ~/projects/starkeep/proposal-public-links-from-any-device-2026-11-05.md.
+      // everywhere".
       if (path === "/data/public-shares" || /^\/data\/public-shares\/[^/]+$/.test(path)) {
         if (!["GET", "POST", "PATCH", "DELETE"].includes(req.method ?? "")) {
           res.writeHead(405);
@@ -2622,10 +2620,9 @@ async function main() {
         // Returned for parity with the cloud broker so one client code path
         // works against either backend. The upload endpoint below independently
         // hashes the body and rejects a mismatch, so locally this is a
-        // convenience rather than the enforcement — the enforcement is there,
-        // and it predates this item. (Against S3 it is the other way round: the
-        // pinned checksum *is* the enforcement, because the local server is not
-        // in the byte path at all.)
+        // convenience rather than the enforcement. (Against S3 it is the other
+        // way round: the pinned checksum *is* the enforcement, because the local
+        // server is not in the byte path at all.)
         const contentHash = contentHashFromDataRecordObjectKey(body.key);
         json(res, {
           url: `http://127.0.0.1:${PORT}/data/files/upload/${token}`,
@@ -4189,7 +4186,7 @@ async function main() {
       // Once the status line is out there is no response left to write. Calling
       // writeHead here throws ERR_HTTP_HEADERS_SENT from an async handler, which
       // Node 24 treats as an unhandled rejection and exits on — so a client
-      // hanging up mid-download used to take the whole server with it. Drop the
+      // hanging up mid-download would take the whole server with it. Drop the
       // connection instead; the peer learns the body is incomplete from the
       // truncated Content-Length.
       if (res.headersSent) {

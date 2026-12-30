@@ -86,10 +86,9 @@ const PAGE_COOKIES = [
 /** Every cookie path that a browser counts for `/oauth2/authorize` or `/login`. */
 const PAGE_PATHS = ["/", "/oauth2", "/oauth2/", "/oauth2/authorize", "/login"];
 /**
- * What the deletions may take of one answer, header names included. In a probe
- * of 2026-12-29, API Gateway handed on 31,000 bytes of them and failed with 502
- * at 40,000, and CloudFront handed on 16,000 and failed with 502 at 24,000. The
- * rest is for the redirect's address and the cookie of the sign-in itself.
+ * What the deletions may take of one answer, header names included. The gateway
+ * and the edge fail on an answer whose headers are too long, so the limit leaves
+ * a wide margin, also for the redirect's address and the sign-in's own cookie.
  */
 const MAX_DELETION_BYTES = 8_000;
 /** The name of the header, its colon, its space and the line's end. */
