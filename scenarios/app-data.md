@@ -1554,7 +1554,7 @@ Scenario: [APP-DATA-953] An app developer's app on a computer learns that groups
 ```gherkin
 @cloud
 Scenario Outline: [APP-DATA-954] A cloud operator who uses an app has no more rights in a group than its list gives
-  # Intent: unclear
+  # Intent: confirmed
   # Note: The cloud operator still decides who may use the app, can delete all of the app's data, and can read the database with access to the AWS account.
   Given another person owns the project "Diary", in which a third person wrote a comment
   And the cloud operator is signed in to the app and <place>
