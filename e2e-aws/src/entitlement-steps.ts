@@ -214,7 +214,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
    * the account, as an operator does in the AWS console, so nothing writes a
    * choice of apps for it.
    */
-  async function createMember(): Promise<Member> {
+  async function createMember(beforeUpdate = false): Promise<Member> {
     await deleteAccount(MEMBER_EMAIL);
     const UserPoolId = e.config().userPoolId;
     const Username = MEMBER_EMAIL;
@@ -251,6 +251,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       appId,
       client: programName,
       mode: "read",
+      beforeUpdate,
       ...who,
     });
     await page.context().close();
@@ -458,7 +459,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
          WHERE n.nspname = 'platform' AND c.relname = 'accounts'`,
       );
       const cloud = `before the update, ${tables.length > 0 ? "with" : "without"} the choices`;
-      member = await createMember();
+      member = await createMember(true);
       expect((await listFromPage(member.cookie)).status).toBe(200);
       expect((await exchange(member, appId)).status).toBe(200);
       expect((await listFromProgram(member)).status).toBe(200);
