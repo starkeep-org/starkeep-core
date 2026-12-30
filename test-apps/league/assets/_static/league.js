@@ -6,6 +6,9 @@
   const status = document.getElementById("status");
   let names = {};
   let links = {};
+  let me;
+  let onComputer = false;
+  let shown;
 
   async function call(method, path, body) {
     const res = await fetch(`${base}/api/${path}`, {
@@ -14,11 +17,13 @@
         ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
         : {}),
     });
-    if (res.status === 401) {
+    const result = await res.json();
+    // A computer has no sign-in page of the app, so it gets a reason instead.
+    if (res.status === 401 && !result.reason) {
       location.assign(`${base}/sign-in`);
       return new Promise(() => {});
     }
-    return res.json();
+    return result;
   }
 
   function isolated(text) {
@@ -26,36 +31,75 @@
     el.textContent = text;
     return el;
   }
-  const nameOf = (id) => isolated(names[id] ?? "No name");
+  const nameOf = (id) =>
+    onComputer ? (id === me ? "you" : "another member") : isolated(names[id] ?? "No name");
+
+  // Why a computer shows no entries.
+  const CLOSED = {
+    "not-allowed": "Your account may not use League.",
+    "sign-in": "Sign in to Starkeep on this computer.",
+    "not-loaded": "This computer has not received the entries yet.",
+  };
+
+  // The last change on this computer that the cloud did not take.
+  function sayRefused(refused) {
+    const line = document.getElementById("refused");
+    if (!refused) return line.replaceChildren();
+    const time = new Date(refused.refusedAt).toLocaleTimeString([], { timeStyle: "short" });
+    const what = refused.table === "results" ? "a result" : "a todo";
+    const why =
+      refused.code === "not-author"
+        ? "Only the member who added a result can change it."
+        : `Reason: ${refused.code}.`;
+    line.textContent = `Starkeep took back your change to ${what} (${time}). ${why}`;
+  }
 
   // What the page says about a refusal. `entry` is the one that the member
   // tried to change, and null for a list or a new entry.
   function sayRefusal(result, entry) {
-    if (result.reason === "not-author" && entry) {
+    if (result.reason === "not-author" && entry && !onComputer) {
       status.replaceChildren("Only ", nameOf(entry.created_by), " can change this result.");
       return;
     }
     const texts = {
       changed: "Somebody changed this entry. This is the new version.",
       missing: "Somebody deleted this entry.",
+      "not-author": "Only the member who added this result can change it.",
+      ...CLOSED,
     };
     status.textContent = result.cloudRequired
       ? "League needs Starkeep in the cloud."
       : (texts[result.reason] ?? result.error);
   }
 
-  async function load() {
+  // With `onlyNews`, a page without news stays as it is.
+  async function load(onlyNews = false) {
     const loaded = await call("GET", "entries");
-    if (!loaded.ok) return sayRefusal(loaded, null);
-    const { me, people, results, todos } = loaded.value;
+    const text = JSON.stringify(loaded);
+    if (onlyNews && text === shown) return;
+    if (CLOSED[status.dataset.reason]) status.textContent = "";
+    status.dataset.reason = loaded.reason ?? "";
+    shown = text;
+    onComputer = loaded.onComputer;
+    if (!loaded.ok) {
+      if (CLOSED[loaded.reason]) {
+        for (const id of ["people", "refused", "results", "todos"]) {
+          document.getElementById(id).replaceChildren();
+        }
+      }
+      return sayRefusal(loaded, null);
+    }
+    const { people, results, todos } = loaded.value;
+    me = loaded.value.me;
     names = loaded.value.names;
+    sayRefused(loaded.value.refused);
     links = loaded.value.links;
-    const shown = people.flatMap((id, i) => [
+    const members = people.flatMap((id, i) => [
       i === 0 ? "People: " : ", ",
       nameOf(id),
       ...(id === me ? [" (you)"] : []),
     ]);
-    document.getElementById("people").replaceChildren(...shown);
+    document.getElementById("people").replaceChildren(...members);
     document.getElementById("results").replaceChildren(...results.map(resultItem));
     document.getElementById("todos").replaceChildren(...todos.map(todoItem));
   }
@@ -118,6 +162,7 @@
 
   // The link of a todo's file with "Remove file", or "Attach file".
   function fileControls(entry, path) {
+    if (onComputer) return [];
     if (entry.file_id) {
       const link = document.createElement("a");
       link.append(isolated(entry.file_name));
@@ -204,6 +249,8 @@
   onAdd("add-todo", "todos", (data) => ({ title: data.get("title"), done: false }));
 
   // This load leaves the last message on the page.
-  addEventListener("focus", () => next(load));
-  next(load);
+  addEventListener("focus", () => next(() => load()));
+  // On a computer, news arrives with a sync, also while the page stands open.
+  setInterval(() => onComputer && next(() => load(true)), 2_000);
+  next(() => load());
 })();

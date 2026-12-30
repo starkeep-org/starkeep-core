@@ -296,15 +296,3 @@ export function listSharedRefusals(db: RawDatabase, owner: SharedCopyOwner): Sha
     refusedAt: String(row["refused_at"]),
   }));
 }
-
-/** Forget refused changes that the person has seen. */
-export function deleteSharedRefusals(
-  db: RawDatabase,
-  owner: SharedCopyOwner,
-  ids: readonly string[],
-): void {
-  const mine = new Set(listSharedRefusals(db, owner).map(({ id }) => id));
-  for (const id of ids.filter((candidate) => mine.has(candidate))) {
-    run(db, qb.deleteFrom(LOCAL_TABLES.appSharedRefusals).where("id", "=", id).compile());
-  }
-}
