@@ -16,6 +16,7 @@ import {
   deserializeHLC,
   isTooFarAhead,
   serializeHLC,
+  utf8Encode,
   type HLCClock,
   type SharedAnswer,
   type SharedChange,
@@ -132,7 +133,7 @@ function waitingChanges(
   const changes: SharedChange[] = [];
   let bytes = 0;
   for (const { change } of waiting.slice(0, SHARED_EXCHANGE_MAX_CHANGES)) {
-    bytes += JSON.stringify(change).length;
+    bytes += utf8Encode(JSON.stringify(change)).length;
     if (bytes > MAX_CHANGE_BYTES && changes.length > 0) break;
     changes.push(change);
   }
