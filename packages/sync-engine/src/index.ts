@@ -113,6 +113,7 @@ export {
   createHttpSyncTransport,
   type HttpSyncTransportOptions,
 } from "./transports/http-transport.js";
+export { bytesInReply } from "./answer-size.js";
 export {
   createSharedEntriesTransport,
   type SharedEntriesPart,
