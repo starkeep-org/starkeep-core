@@ -16,6 +16,10 @@ import {
 import type { AppSharedTable } from "@starkeep/admin-manifest";
 import { EVERYONE_SET_ID, SHARED_FILES_MAX_BYTES } from "@starkeep/protocol-primitives";
 import { DsqlSharedFiles } from "@starkeep/storage-aurora-dsql";
+import {
+  COUNT_GROUPS_OF_ONE_PERSON,
+  DELETE_GROUPS_OF_ONE_PERSON,
+} from "../../../../src/groups-of-one-person.js";
 import { sharedFileKey } from "../../src/app-shared-files.js";
 import { setFilesSessionPolicy } from "../../src/view-session.js";
 import { sha256 } from "../fake-s3.js";
@@ -331,6 +335,62 @@ describe("the files of a person whose account is gone", () => {
     done(await remove("olga", TRIP, files[0]!));
     expect(await open("rita", TRIP, files[0]!)).toBeNull();
     expect(await open("rita", TRIP, files[1]!)).toBe("a second picture");
+  });
+});
+
+describe("the groups of a person whose account is gone", () => {
+  /** What `clear-user-cloud-data.ts` does with the groups and the lists. */
+  async function clearAccount(who: Person) {
+    const { rows } = await cloud.database.query<{ n: number }>(COUNT_GROUPS_OF_ONE_PERSON, [who]);
+    await cloud.database.query(`DELETE FROM platform.app_group_members WHERE user_id = $1`, [who]);
+    await cloud.database.query(DELETE_GROUPS_OF_ONE_PERSON, [who, Date.now()]);
+    await cloud.allow(who, []);
+    return rows[0]!.n;
+  }
+  const living = async () =>
+    (
+      await cloud.database.query<{ id: string }>(
+        `SELECT app_id || ' ' || id AS id FROM platform.app_groups WHERE deleted_at_ms IS NULL ORDER BY 1`,
+      )
+    ).rows.map((row) => row.id);
+
+  it("leave the room when nobody else could open them, and the others stay (ACCESS-1190)", async () => {
+    const inTrip = await attach("olga", TRIP);
+    await fill(GARDEN, SHARED_FILES_MAX_BYTES - bytesOf(SKETCH).length);
+    expect((await ask("will", "POST", `/${TRIP}/files`, announce())).status).toBe(409);
+    expect(await clearAccount("olga")).toBe(1);
+    const added = await attach("will", TRIP, "a new picture");
+    for (const who of ["will", "rita"] as const) {
+      expect(await open(who, TRIP, inTrip), who).toBe(SKETCH);
+      expect(await open(who, TRIP, added), who).toBe("a new picture");
+    }
+  });
+
+  it("go for this person alone, whatever right somebody else has", async () => {
+    const other = id(8);
+    done(await ask("nora", "POST", "/groups", { id: DIARY }));
+    done(await ask("olga", "POST", "/groups", { id: other }, GROUPS_ALONE));
+    // A right that this code does not know still belongs to somebody.
+    await cloud.database.query(
+      `UPDATE platform.app_group_members SET can = 'admire' WHERE group_id = $1`,
+      [TRIP],
+    );
+    // A place of the owner in the own group is nobody else, and neither is one in the
+    // group of another app with the same ID.
+    for (const [app, group, who] of [
+      [BOTH, GARDEN, "olga"],
+      [GROUPS_ALONE, GARDEN, "will"],
+    ]) {
+      await cloud.database.query(
+        `INSERT INTO platform.app_group_members (app_id, group_id, user_id, can) VALUES ($1, $2, $3, 'write')`,
+        [app, group, who],
+      );
+    }
+    expect(await living()).toHaveLength(4);
+    expect(await clearAccount("olga")).toBe(2);
+    expect(await living()).toEqual([`${BOTH} ${TRIP}`, `${BOTH} ${DIARY}`].sort());
+    expect(await clearAccount("rita")).toBe(0);
+    expect(await living()).toHaveLength(2);
   });
 });
 
