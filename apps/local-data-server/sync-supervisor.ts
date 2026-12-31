@@ -1,12 +1,14 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import {
   APP_NOT_ALLOWED,
+  NO_COMMON_DATA,
   BytesDrainScheduler,
   DEPLOYMENT_SETTINGS_ROUTE,
   NoticeConnection,
   withUserToken,
   type AnyRecord,
   type CloudTokenSource,
+  type LibrarySync,
   type NoticeConnectionOptions,
   type ReceivedChangeNotice,
 } from "@starkeep/protocol-primitives";
@@ -59,7 +61,7 @@ export const desktopSyncFetch: typeof globalThis.fetch = (input, init) =>
   );
 
 /**
- * The reserved app id of the always-on Starkeep Drive channel — the single
+ * The reserved app id of the Starkeep Drive channel — the single
  * channel that carries all common records. Mirrors
  * USER_DATA_OWNER_APP_ID in packages/admin-installer/src/iam.ts.
  */
@@ -67,7 +69,7 @@ export const DRIVE_APP_ID = "starkeep-drive";
 
 /**
  * App ids that have no per-app cloud channel and therefore must never get a
- * per-app sync engine. The always-on Drive engine carries their (common-data
+ * per-app sync engine. The Drive engine carries their (common-data
  * only) writes; spinning a per-app channel for them would just produce a
  * permanent 403 loop because the cloud-side per-app IAM role doesn't exist.
  */
@@ -145,6 +147,12 @@ export interface SyncSupervisorOptions {
    * runs. Signed out, no engine starts.
    */
   readonly getTokenSource: () => CloudTokenSource | null;
+  /**
+   * Whether the signed-in account has common data, so that the library syncs.
+   * Without it the Drive channel has no engine and each app goes on (STA-634).
+   * Call `rescan()` when the answer changes. Always true when left out.
+   */
+  readonly librarySyncs?: () => boolean;
   /** The computer's copy of an app's shared entries, for the app's own channel (STA-463). */
   readonly sharedEntriesOf?: (appId: string) => SharedEntriesPart;
   /**
@@ -186,6 +194,8 @@ interface EngineEntry {
   lastError: string | null;
   /** Whether the last round left rows here because the cloud's position never reaches them. */
   rowsWait: boolean;
+  /** Whether the cloud refused the app to the account since the last sync that ran to its end. */
+  refused: boolean;
   backoffMs: number;
   /**
    * Serializes everything that touches this engine — ticks, nudges,
@@ -216,6 +226,8 @@ export interface SyncSupervisorStatus {
    */
   readonly updateRequired: SyncVersionUpdate | null;
   readonly syncPaused: boolean;
+  /** Whether the library syncs, while the computer is signed in. */
+  readonly library?: LibrarySync;
   readonly cloudUrl: string;
   readonly perApp: Array<{
     appId: string;
@@ -254,7 +266,8 @@ export interface SyncSupervisor {
    * starts the uploads and waits for none. It does wait for a sync of these
    * channels that already runs, with the files of that sync. The answer says
    * for each channel whether its rows are in step with the cloud, and nothing
-   * about files.
+   * about files. Common data always has an entry, which is false while the
+   * library does not sync.
    */
   exchangeAll(options?: { rowsFor?: string }): Promise<ExchangeAllResult>;
   /**
@@ -277,8 +290,9 @@ export interface SyncSupervisor {
   schedulePushFor(appId: string): void;
   status(): SyncSupervisorStatus;
   /**
-   * Re-read the app registry and reconcile: start engines for newly-active
-   * apps, stop engines for apps no longer present.
+   * Re-read the app registry and whether the library syncs, and reconcile: start
+   * engines for newly-active apps, stop engines for apps no longer present, and
+   * start or stop the Drive channel's engine. A stop deletes nothing.
    */
   rescan(): void;
   /**
@@ -359,12 +373,19 @@ export function awaitingCloudInstall(message: string, appId: string): boolean {
 }
 
 /**
- * Whether a failed exchange means "the account may not use this app"
+ * Whether a failed exchange of an app means "the account may not use this app"
  * (STA-351). A cloud operator's choice lasts until the operator changes it, so
  * a stack per retry says nothing new. The app's changes stay queued here.
+ *
+ * `NO_COMMON_DATA` says the same to an app: the account may use all apps, which
+ * counts for none without common data, or the cloud is from before STA-634. Only
+ * `APP_NOT_ALLOWED` ends the copy of the app's shared entries.
  */
 export function accountMayNotUseApp(message: string): boolean {
-  return message.includes(" failed: 403 ") && message.includes(`"${APP_NOT_ALLOWED}"`);
+  return (
+    message.includes(" failed: 403 ") &&
+    (message.includes(`"${APP_NOT_ALLOWED}"`) || message.includes(`"${NO_COMMON_DATA}"`))
+  );
 }
 
 /**
@@ -386,6 +407,11 @@ function narrowNamespaceStore(
       return ns ? [ns] : [];
     },
   };
+}
+
+/** What the status answers say about the library of a signed-in computer. */
+export function librarySync(syncs: boolean): LibrarySync {
+  return syncs ? { syncs } : { syncs, reason: "no-common-data" };
 }
 
 /** What {@link SyncSupervisor.exchangeAll} did. */
@@ -442,6 +468,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     residency,
     afterDriveDrain,
     getTokenSource,
+    librarySyncs = () => true,
     sharedEntriesOf,
     nodeId,
     monotonicNow,
@@ -450,6 +477,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
   const engines = new Map<string, EngineEntry>();
   let paused = false;
+  /** Set by `start()`. The library's engine waits for it, and an app's does not. */
+  let started = false;
   const cloudUrlBase = cloudUrl.replace(/\/+$/, "");
 
   // Rounds and uploads wait while this node's sync version differs from the
@@ -544,6 +573,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       lastExchangeAt: null,
       lastError: null,
       rowsWait: false,
+      refused: false,
       backoffMs: exchangeIntervalMs,
       stopped: false,
       runner: createEngineRunner({ cancelled: () => paused || entry.stopped }),
@@ -559,11 +589,11 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   }
 
   /**
-   * The always-on Drive channel. It ships and applies *all* common records and
+   * The Drive channel. It ships and applies *all* common records and
    * nothing app-specific (no appSyncableSource, syncCommonRecords true). It
-   * runs independently of the installed-app set — started in start() and never
-   * torn down by rescan() — so common-data sync is identical before and after
-   * any app's cloud install.
+   * runs independently of the installed-app set, so common-data sync is
+   * identical before and after any app's cloud install. It runs while the
+   * account has common data ({@link reconcileLibrary}).
    */
   /** The Drive channel's cloud storage, once its engine has started. */
   let driveRemoteStorage: HttpObjectStorageAdapter | null = null;
@@ -771,6 +801,26 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     return entry.rowsWait ? ROWS_WAIT_ERROR : null;
   }
 
+  /** A sync of the channel ran to its end. */
+  function succeeded(entry: EngineEntry): void {
+    entry.lastExchangeAt = new Date().toISOString();
+    entry.lastError = errorAfterSync(entry);
+    if (!entry.refused) return;
+    entry.refused = false;
+    // The account got the app back. The present ticket was signed without the
+    // app, so the computer asks for a new one rather than wait for its end.
+    if (!noticeCovered.has(entry.appId)) notices?.channelsChanged();
+  }
+
+  /** A sync of the channel failed. Answers whether the cloud refused the app to the account. */
+  function failed(entry: EngineEntry, message: string): boolean {
+    entry.lastError = message;
+    const refused = entry.appId !== DRIVE_APP_ID && accountMayNotUseApp(message);
+    // An outage in between leaves the refusal as the last word about the app.
+    if (refused) entry.refused = true;
+    return refused;
+  }
+
   /** The gate's answer for every channel at once, with a failed check as their sync error. */
   async function gateOpen(ask: () => Promise<boolean>): Promise<boolean> {
     try {
@@ -825,8 +875,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       // The loop stops as soon as both directions are drained, which in steady
       // state is after the first (pull-only) round.
       await syncChannel(entry);
-      entry.lastExchangeAt = new Date().toISOString();
-      entry.lastError = errorAfterSync(entry);
+      succeeded(entry);
       entry.backoffMs = exchangeIntervalMs;
       if (entry.appId === DRIVE_APP_ID && afterDriveDrain) {
         try {
@@ -840,9 +889,12 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         versionGate.block(err);
         return;
       }
+      // The engine stopped meanwhile, so its last request may have met a refusal
+      // that says nothing new: the account lost common data, or the app is gone.
+      if (entry.stopped) return;
       const message = (err as Error).message;
       const repeated = entry.lastError === message;
-      entry.lastError = message;
+      const refused = failed(entry, message);
       entry.backoffMs = Math.min(entry.backoffMs * 2, 5 * 60 * 1000);
       if (awaitingCloudInstall(message, entry.appId)) {
         // Say it once per run of the condition. The backoff above already
@@ -854,7 +906,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
               `retrying meanwhile with backoff.`,
           );
         }
-      } else if (accountMayNotUseApp(message)) {
+      } else if (refused) {
         if (!repeated) {
           console.warn(
             `[sync] app=${entry.appId}: the signed-in account may not use this app on the ` +
@@ -971,7 +1023,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   // Local-write routing: nudge only the engine that owns the affected data
   // plane. Shape-A convention:
   //   - `local-change-recorded` with no originAppId → common-record write,
-  //     owned by the always-on Drive channel.
+  //     owned by the Drive channel. While the library does not sync, the write
+  //     waits here, and the next engine finds it.
   //   - `local-change-recorded` with originAppId set → app-specific write,
   //     owned by that app's per-app engine (no-op if the app has no engine,
   //     e.g. Drive / watcher whose writes ride the Drive channel).
@@ -987,11 +1040,50 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   /** Drains of stopped engines still in flight, by app. */
   const pendingDrains = new Map<string, Promise<void>>();
 
+  /**
+   * Start or stop the library's engine, by whether the account has common data.
+   *
+   * A stop leaves every record, file and stored position on this computer, so the
+   * next engine goes on where the last one stopped, as after a restart of the
+   * process. It starts only once the last work of the old one has ended: two
+   * engines on one channel would write each other's positions back
+   * (`engine-runner.ts`). An upload that still runs holds nothing up. It writes
+   * no position, and a file that goes up twice is the same file.
+   */
+  function reconcileLibrary(): void {
+    if (!started || !hasCredential()) return;
+    const entry = engines.get(DRIVE_APP_ID);
+    if (!librarySyncs()) {
+      if (!entry) return;
+      stopEngineFor(DRIVE_APP_ID);
+      driveRemoteStorage = null;
+      trackDrain(DRIVE_APP_ID, entry);
+      return;
+    }
+    if (entry) return;
+    const lastWork = pendingDrains.get(DRIVE_APP_ID);
+    if (lastWork) {
+      void lastWork.then(reconcileLibrary);
+      return;
+    }
+    // Drive failing to start is serious — it is the channel that carries all
+    // common data — but it is not a reason for the per-app channels not to
+    // run. Same argument as the per-app loop in `rescan`: one channel's
+    // failure must not silently take the others with it.
+    try {
+      startDriveEngine();
+    } catch (err) {
+      console.error(`[sync] could not start the Drive channel; common data will not sync:`, err);
+    }
+  }
+
   function rescan(): void {
     // No credential, no engine: every request would be refused.
     if (!hasCredential()) return;
+    // The library first, then the per-app channels.
+    reconcileLibrary();
     // Exclude apps that have no per-app cloud channel (Drive and the built-in
-    // local-watcher): their writes ride the always-on Drive engine, and
+    // local-watcher): their writes ride the Drive engine, and
     // spinning a per-app engine for them would just 403 forever.
     const desired = new Set(
       listInstalledApps()
@@ -1107,20 +1199,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         );
         return;
       }
-      // Always-on Drive channel first, then reconcile per-app channels.
-      //
-      // Drive failing to start is serious — it is the channel that carries all
-      // common data — but it is not a reason for the per-app channels not to
-      // run. Same argument as the per-app loop in `rescan`: one channel's
-      // failure must not silently take the others with it.
-      try {
-        startDriveEngine();
-      } catch (err) {
-        console.error(
-          `[sync] could not start the always-on Drive channel; common data will not sync:`,
-          err,
-        );
-      }
+      started = true;
       rescan();
       if (!paused) notices?.start();
     },
@@ -1142,12 +1221,13 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
      */
     async stop() {
       paused = true;
+      started = false;
       notices?.stop();
       const stopping = Array.from(engines.values());
       for (const appId of Array.from(engines.keys())) {
         stopEngineFor(appId);
       }
-      await Promise.all(stopping.map(drained));
+      await Promise.all([...stopping.map(drained), ...pendingDrains.values()]);
     },
 
     pause() {
@@ -1181,15 +1261,15 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           await withEngine(entry, async () => {
             try {
               await syncChannel(entry);
-              entry.lastExchangeAt = new Date().toISOString();
-              entry.lastError = errorAfterSync(entry);
+              succeeded(entry);
               entry.backoffMs = exchangeIntervalMs;
             } catch (err) {
               if (err instanceof SyncVersionMismatchError) {
                 versionGate.block(err);
                 return;
               }
-              entry.lastError = (err as Error).message;
+              if (entry.stopped) return;
+              failed(entry, (err as Error).message);
               console.error(`[sync] resume exchange failed for app=${entry.appId}:`, err);
             }
           });
@@ -1208,8 +1288,17 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       let complete = true;
       const rowsDone = new Set<string>();
       const answer = (): ExchangeAllResult => {
-        if (!rowsOnly) return { applied, shipped, complete };
+        const libraryRuns = !started || engines.has(DRIVE_APP_ID);
+        // Without common data, the library's place is this computer alone, so its
+        // files owe nothing. An engine that is about to start does.
+        if (!rowsOnly) {
+          return { applied, shipped, complete: complete && (libraryRuns || !librarySyncs()) };
+        }
         const perApp = entries.map(({ appId }) => ({ appId, rowsComplete: rowsDone.has(appId) }));
+        // An app that asks for the newest rows must not take a missing entry as a yes.
+        if (!libraryRuns && !entries.some(({ appId }) => appId === DRIVE_APP_ID)) {
+          perApp.unshift({ appId: DRIVE_APP_ID, rowsComplete: false });
+        }
         return { applied, shipped, perApp };
       };
       // "Sync now" asks the cloud's version at once rather than waiting out
@@ -1220,6 +1309,12 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         return answer();
       }
       for (const entry of entries) {
+        // The engine stopped while another channel synced. A new one may run on
+        // its positions by now.
+        if (entry.stopped) {
+          complete = false;
+          continue;
+        }
         try {
           // Bounded, and cancellable by /sync/pause. A round is deliberately
           // small, so "sync everything" over a real backlog is hundreds of
@@ -1248,8 +1343,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           // Settled before the wait for the uploads: an exchange that fails during
           // that wait keeps its error and its timer.
           failOnWorkWithoutNotice(r);
-          entry.lastExchangeAt = new Date().toISOString();
-          entry.lastError = errorAfterSync(entry);
+          succeeded(entry);
           if (r.complete) {
             entry.backoffMs = exchangeIntervalMs;
             // The wait of an earlier failure ends, and a channel with notices needs no timer.
@@ -1262,6 +1356,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
             if (r.applied > 0) scheduleNudge(entry.appId);
             continue;
           }
+          if (entry.stopped) continue;
           const uploadDeadline = Date.now() + SYNC_NOW_UPLOAD_MS;
           const engineSignal = signalFor(entry);
           const uploads = await uploader.drain({
@@ -1286,7 +1381,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
             scheduleMissingTicks();
             break;
           }
-          entry.lastError = (err as Error).message;
+          if (entry.stopped) continue;
+          failed(entry, (err as Error).message);
           console.error(`[sync] exchangeAll failed for app=${entry.appId}:`, err);
           // A channel that waited for notices has no timer yet.
           if (!entry.tickTimer) scheduleTick(entry);
@@ -1388,6 +1484,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         enabled: engines.size > 0,
         updateRequired: gate.open ? null : gate.update,
         syncPaused: paused,
+        ...(hasCredential() ? { library: librarySync(librarySyncs()) } : {}),
         cloudUrl: cloudUrlBase,
         perApp,
         lastExchangeAt,

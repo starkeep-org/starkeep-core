@@ -23,6 +23,18 @@ export const NO_COMMON_DATA = "NO_COMMON_DATA";
 /** What a member reads with {@link NO_COMMON_DATA}. */
 export const NO_COMMON_DATA_MESSAGE = "This account has no common data on this cloud";
 
+/**
+ * Whether a computer's library syncs. `/sync/status` answers it to apps, and
+ * `/auth/status` to admin-web and the CLI. An older computer names no such field.
+ */
+export type LibrarySync =
+  | { readonly syncs: true }
+  | { readonly syncs: false; readonly reason: "no-common-data" };
+
+/** What a person reads while the library of the computer does not sync for {@link LibrarySync}'s reason. */
+export const FILES_STAY_HERE_MESSAGE =
+  "This account has no common data. Files on this computer stay here.";
+
 /** What a member reads for an app that the account may not use. */
 export function appNotAllowedMessage(appName: string): string {
   return `This account cannot use ${appName} on this cloud.`;

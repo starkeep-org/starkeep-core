@@ -3,6 +3,8 @@ import {
   ACCOUNT_APPS_UNAVAILABLE,
   ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
   APP_NOT_ALLOWED,
+  NO_COMMON_DATA,
+  NO_COMMON_DATA_MESSAGE,
   appNotAllowedMessage,
 } from "@starkeep/protocol-primitives";
 import { accountMayNotUseApp } from "../sync-supervisor.js";
@@ -17,12 +19,14 @@ describe("accountMayNotUseApp", () => {
     expect(accountMayNotUseApp(failed("403 Forbidden", body))).toBe(true);
   });
 
+  it("recognizes the refusal of an app while the account has no common data", () => {
+    const body = { error: NO_COMMON_DATA_MESSAGE, code: NO_COMMON_DATA };
+    expect(accountMayNotUseApp(failed("403 Forbidden", body))).toBe(true);
+  });
+
   it("claims no other failure, so each of those is still logged in full", () => {
     for (const message of [
-      failed("403 Forbidden", {
-        error: "This account has no common data on this cloud",
-        code: "NO_COMMON_DATA",
-      }),
+      failed("403 Forbidden", { error: "A signed-in device may not call GET /jobs" }),
       failed("503 Service Unavailable", {
         error: ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
         code: ACCOUNT_APPS_UNAVAILABLE,

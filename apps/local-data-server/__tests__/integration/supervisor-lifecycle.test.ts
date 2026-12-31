@@ -166,6 +166,8 @@ async function build(options: {
   readonly installed?: () => Array<{ appId: string }>;
   /** This machine's sign-in. Defaults to a signed-in machine; null is one nobody has signed in. */
   readonly tokens?: CloudTokenSource | null;
+  /** Whether the account has common data. Defaults to yes. */
+  readonly librarySyncs?: () => boolean;
   /** Writes to the local store before any engine starts. */
   readonly seed?: (db: MockDatabaseAdapter) => Promise<unknown>;
 }) {
@@ -202,6 +204,7 @@ async function build(options: {
     exchangeIntervalMs: options.exchangeIntervalMs ?? 600_000,
     nudgeDebounceMs: 5,
     getTokenSource: () => (options.tokens === undefined ? testTokens : options.tokens),
+    ...(options.librarySyncs ? { librarySyncs: options.librarySyncs } : {}),
   });
 }
 
@@ -576,6 +579,183 @@ describe("stopAppAndDrain()", () => {
     supervisor = await build({ apps: [] });
     supervisor.start();
     await supervisor.stopAppAndDrain("never-installed");
+  });
+});
+
+describe("the library of an account that gets and loses common data (STA-634)", () => {
+  const APP = "aaa-app";
+  let hasCommonData = true;
+
+  /** A cloud that holds each exchange until the test releases its channel. */
+  async function holdingCloud() {
+    const waiting: Array<{ channel: string; answer: () => void }> = [];
+    const served: string[] = [];
+    const inFlight: Record<string, number> = {};
+    const peak: Record<string, number> = {};
+    /** The channels whose exchanges wait for {@link release}. */
+    const held = new Set<string>();
+    const server = createServer((req, res) => {
+      req.resume();
+      if (answersHealth(req, res)) return;
+      const channel = req.url!.split("/")[2]!;
+      served.push(channel);
+      inFlight[channel] = (inFlight[channel] ?? 0) + 1;
+      peak[channel] = Math.max(peak[channel] ?? 0, inFlight[channel]);
+      const answer = () => {
+        inFlight[channel]! -= 1;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            records: [],
+            labels: [],
+            responderWatermarks: {},
+            responderByteWatermarks: {},
+            hasMore: false,
+          }),
+        );
+      };
+      if (held.has(channel)) waiting.push({ channel, answer });
+      else answer();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    return {
+      url: `http://127.0.0.1:${port}`,
+      held,
+      peak,
+      requests: (channel: string) => served.filter((one) => one === channel).length,
+      release(channel: string) {
+        held.delete(channel);
+        for (const one of waiting.splice(0)) {
+          if (one.channel === channel) one.answer();
+          else waiting.push(one);
+        }
+      },
+      close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    };
+  }
+  type HoldingCloud = Awaited<ReturnType<typeof holdingCloud>>;
+  let cloud: HoldingCloud;
+
+  const runs = () => supervisor!.status().perApp.map(({ appId }) => appId);
+  const setCommonData = (holds: boolean) => {
+    hasCommonData = holds;
+    supervisor!.rescan();
+  };
+  const waitFor = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 2 });
+  const aMoment = () => new Promise((resolve) => setTimeout(resolve, 150));
+  /** The library asks nothing further, once the round that ran has ended. */
+  const sendsNoMore = async () => {
+    const before = cloud.requests(DRIVE_APP_ID);
+    await aMoment();
+    expect(cloud.requests(DRIVE_APP_ID)).toBe(before);
+  };
+
+  async function start(initially: boolean) {
+    cloud = await holdingCloud();
+    hasCommonData = initially;
+    supervisor = await build({
+      apps: [{ appId: APP }],
+      cloudUrl: cloud.url,
+      librarySyncs: () => hasCommonData,
+    });
+  }
+  afterEach(async () => {
+    for (const channel of [DRIVE_APP_ID, APP]) cloud.release(channel);
+    await supervisor?.stop();
+    supervisor = null;
+    await cloud.close();
+  });
+
+  it("starts the apps alone without common data, and the library with it", async () => {
+    await start(false);
+    supervisor!.start();
+    await waitFor(() => expect(cloud.requests(APP)).toBeGreaterThan(0));
+    await aMoment();
+    expect(runs()).toEqual([APP]);
+    expect(cloud.requests(DRIVE_APP_ID)).toBe(0);
+    expect(supervisor!.status()).toMatchObject({
+      library: { syncs: false, reason: "no-common-data" },
+      lastError: null,
+    });
+    expect(supervisor!.cloudReplicaProbe()).toBeNull();
+
+    setCommonData(true);
+    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBeGreaterThan(0));
+    expect(supervisor!.status().library).toEqual({ syncs: true });
+    expect(supervisor!.cloudReplicaProbe()).not.toBeNull();
+  });
+
+  it("stops the library alone when common data goes", async () => {
+    await start(true);
+    supervisor!.start();
+    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBeGreaterThan(0));
+    setCommonData(false);
+    expect(runs()).toEqual([APP]);
+    expect(supervisor!.cloudReplicaProbe()).toBeNull();
+    await aMoment();
+    const before = cloud.requests(DRIVE_APP_ID);
+    await supervisor!.exchangeAll();
+    expect(cloud.requests(DRIVE_APP_ID)).toBe(before);
+    expect(supervisor!.status().lastError).toBeNull();
+  });
+
+  it("starts the next engine only once the last round of the old one has ended", async () => {
+    await start(true);
+    cloud.held.add(DRIVE_APP_ID);
+    supervisor!.start();
+    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBe(1));
+    for (const holds of [false, true, false, true]) setCommonData(holds);
+    await aMoment();
+    expect(runs()).toEqual([APP]);
+    expect(cloud.requests(DRIVE_APP_ID)).toBe(1);
+    expect((await supervisor!.exchangeAll()).complete).toBe(false);
+
+    cloud.release(DRIVE_APP_ID);
+    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBeGreaterThan(1));
+    expect(runs()).toEqual([APP, DRIVE_APP_ID]);
+    expect(cloud.peak[DRIVE_APP_ID]).toBe(1);
+  });
+
+  it("starts no engine after common data went again during the wait", async () => {
+    await start(true);
+    cloud.held.add(DRIVE_APP_ID);
+    supervisor!.start();
+    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBe(1));
+    for (const holds of [false, true, false]) setCommonData(holds);
+    cloud.release(DRIVE_APP_ID);
+    await aMoment();
+    expect(runs()).toEqual([APP]);
+    await sendsNoMore();
+  });
+
+  it("stops for good while an engine waits for its start", async () => {
+    await start(true);
+    cloud.held.add(DRIVE_APP_ID);
+    supervisor!.start();
+    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBe(1));
+    setCommonData(false);
+    setCommonData(true);
+    let stopped = false;
+    const stopping = supervisor!.stop().then(() => (stopped = true));
+    await aMoment();
+    expect(stopped, "stop() left the last round of the old engine running").toBe(false);
+    cloud.release(DRIVE_APP_ID);
+    await stopping;
+    await sendsNoMore();
+  });
+
+  it("answers a sync of the rows with an entry for common data that is never complete", async () => {
+    await start(false);
+    supervisor!.start();
+    expect(await supervisor!.exchangeAll({ rowsFor: APP })).toMatchObject({
+      perApp: [
+        { appId: DRIVE_APP_ID, rowsComplete: false },
+        { appId: APP, rowsComplete: true },
+      ],
+    });
+    // The library's place is this computer alone, so a whole sync waits for nothing.
+    expect((await supervisor!.exchangeAll()).complete).toBe(true);
   });
 });
 
