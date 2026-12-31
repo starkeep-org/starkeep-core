@@ -27,10 +27,10 @@
  *      pre-check and conditionally issue the CREATE — see `ensureRole` below.
  *
  *   3. FOREIGN KEY constraints (including `REFERENCES ... ON DELETE ...`)
- *      → SQLSTATE 0A000 "FOREIGN KEY constraint not supported". DSQL has no
- *      cross-row referential integrity. Cascade/SET NULL semantics that we
- *      relied on FK declarations for must be enforced in application code
- *      (cloud-data-server's delete paths, etc.).
+ *      → SQLSTATE 0A000 "FOREIGN KEY constraint not supported" when this file
+ *      was written, so the baseline has none, and application code keeps its
+ *      rows together (cloud-data-server's delete paths, etc.). AWS documents
+ *      them today, and migration `0011_public_share_previews` uses one.
  *
  *   4. Partial indexes (`CREATE INDEX ... WHERE ...`) → SQLSTATE 0A000
  *      "WHERE not supported for CREATE INDEX". Fold the predicate columns

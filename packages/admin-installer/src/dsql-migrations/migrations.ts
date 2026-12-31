@@ -14,6 +14,7 @@ import libraryViews from "./0007_library_views";
 import recordLiveSince from "./0008_record_live_since";
 import accountNames from "./0009_account_names";
 import appSharedData from "./0010_app_shared_data";
+import publicSharePreviews from "./0011_public_share_previews";
 
 export const CLOUD_MIGRATIONS: readonly Migration[] = [
   baseline,
@@ -26,4 +27,5 @@ export const CLOUD_MIGRATIONS: readonly Migration[] = [
   recordLiveSince,
   accountNames,
   appSharedData,
+  publicSharePreviews,
 ];

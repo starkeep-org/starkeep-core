@@ -541,8 +541,37 @@ describe("the public-share pages", () => {
 
   it("pass on the main address and the cloudfront.net name", async () => {
     for (const host of [DOMAIN, CF_NAME]) {
-      const r = cfRequest("/public-shares/x/items", { host });
-      expect(await mainOnly({ request: r }), host).toBe(r);
+      for (const uri of ["/public-shares/x/items", "/public-shares/x/file/a%20b.pdf"]) {
+        const r = cfRequest(uri, { host, query: { cursor: "c" } });
+        expect(await mainOnly({ request: r }), host).toEqual(
+          cfRequest(uri, { host, query: { cursor: "c" } }),
+        );
+      }
+    }
+  });
+
+  it("take every version, ending and query of a link's picture for one address", async () => {
+    for (const leaf of ["0011aabb.jpg", "0011aabb.png", "made-up", "%30.jpg"]) {
+      const r = cfRequest(`/public-shares/x/preview/${leaf}`, { host: DOMAIN, query: { a: "1" } });
+      expect(await mainOnly({ request: r }), leaf).toEqual(
+        cfRequest("/public-shares/x/preview", { host: DOMAIN }),
+      );
+    }
+  });
+
+  it("answer 404 to another spelling of an address, which the cache would keep apart", async () => {
+    for (const uri of [
+      "/public-shares/x/%70review/1.jpg",
+      "/public-shares/%78/preview/1.jpg",
+      "/public-shares/x/preview",
+      "/public-shares/x/preview/a/1.jpg",
+      "/public-shares//x/preview/1.jpg",
+      "/%70ublic-shares/x/preview/1.jpg",
+      "/public-shares/x/%69tems",
+      "/public-shares/x/other",
+    ]) {
+      const r = cfRequest(uri, { host: DOMAIN });
+      expect(outcome(await mainOnly({ request: r })), uri).toBe(404);
     }
   });
 });

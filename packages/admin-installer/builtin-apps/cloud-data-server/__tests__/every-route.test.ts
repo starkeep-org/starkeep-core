@@ -1817,7 +1817,8 @@ const openLink = (leaf: string) => () => {
       expires_at_ms: null,
     },
   ]).on(/from "public_sharing"\."app_capabilities"/, [{ app_id: APP }]);
-  return send({ method: "GET", path: `/public-shares/${linkToken()}/${leaf}` });
+  const headers = { "x-starkeep-origin": ORIGIN_SECRET };
+  return send({ method: "GET", path: `/public-shares/${linkToken()}/${leaf}`, headers });
 };
 
 const PAGE_NOT_ALLOWED: PageAnswer = { status: 403, holds: NOT_ALLOWED };
@@ -1853,6 +1854,12 @@ const LINK_ANSWERS: Record<AccountName, PageAnswer> = {
     status: 503,
     holds: "This link is unavailable right now. Try again",
   },
+};
+/** The address of a link's picture gives no reason. */
+const PREVIEW_ANSWERS: Record<AccountName, PageAnswer> = {
+  ...LINK_ANSWERS,
+  "without the app": { status: 404, holds: "Not found" },
+  "with an unreadable list": { status: 404, holds: "Not found" },
 };
 const LINK_PROOF = [/^select .* from "public_sharing"\."(public_shares|app_capabilities)"/];
 
@@ -2156,6 +2163,13 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     send: openLink("file/photo.jpg"),
     proof: LINK_PROOF,
     answers: LINK_ANSWERS,
+    goesOn: ["member", "without common data", "without common data, with the app"],
+  },
+  "GET /public-shares/<token>/preview": {
+    conditions: ["publicPreviewToken(rawPath)"],
+    send: openLink("preview"),
+    proof: LINK_PROOF,
+    answers: PREVIEW_ANSWERS,
     goesOn: ["member", "without common data", "without common data, with the app"],
   },
 };
