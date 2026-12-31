@@ -6,10 +6,11 @@
  * export STARKEEP_RELEASED_PACKAGES=<folder with the packages of the last release>
  * pnpm --filter @starkeep/e2e-aws answer-size-steps before
  * pnpm --filter @starkeep/e2e-aws answer-size-steps after
+ * pnpm --filter @starkeep/e2e-aws answer-size-steps units
  * ```
  *
  * The test cloud needs Probe. `before` runs against a cloud of main, and `after`
- * once the cloud alone runs this change. The steps hold what no local test can:
+ * and `units` once the cloud alone runs this change. The steps hold what no local test can:
  *
  * - The function refuses an answer above 6 MB, and a device of the last release
  *   gets its rows after the cloud's update alone (SYNC-1050, SYNC-1051,
@@ -21,7 +22,7 @@
  * - A check during the arrival names rows to download and none missing
  *   (SYNC-1053).
  * - EXPLAIN ANALYZE shows that the measuring uses the index of writer and time.
- * - CloudWatch names the units of 100 answers with one new row each, before and
+ * - CloudWatch names the units of an answer with one new row, before and
  *   after the cloud's update.
  *
  * Each device is the sync engine and the SQLite store of its release, in this
@@ -93,6 +94,8 @@ export interface Cloud {
 
 interface Answer {
   readonly status: number;
+  /** When the request left, to find it in the function's log. */
+  readonly at?: string;
   readonly ms: number;
   /** The bytes of the function's reply, which holds the answer as a text in JSON. */
   readonly bytes: number;
@@ -157,15 +160,13 @@ export async function clear(cloud: Cloud): Promise<void> {
   });
 }
 
-const COLUMNS = [
-  { name: "record_id", type: "text", primaryKey: true, notNull: true },
-  { name: "note", type: "text", primaryKey: false, notNull: false },
-];
-const NAMESPACE = {
-  appId: APP,
-  filesEnabled: false,
-  tableNames: [TABLE],
-  tables: [{ name: TABLE, pkColumns: ["record_id"], columns: COLUMNS }],
+/** All tables of Probe, because a check compares nothing when the cloud knows a table more. */
+const probeTables = () => {
+  const manifest = readFileSync(
+    join(REPOSITORY, "test-apps/probe/starkeep.manifest.json"),
+    "utf-8",
+  );
+  return JSON.parse(manifest).infraRequirements.appSpecificSyncable;
 };
 
 /**
@@ -191,12 +192,12 @@ export async function computer(cloud: Cloud, nodeId: string, packages?: string) 
   await db.init();
   const raw = db.getRawDatabase();
   const table = sqlite.appSyncableTableName(APP, TABLE) as string;
-  raw.exec(`CREATE TABLE ${table} (record_id TEXT PRIMARY KEY, note TEXT, updated_at TEXT NOT NULL,
-    node_id TEXT NOT NULL, deleted_at TEXT)`);
-  const namespaces = { get: () => NAMESPACE, list: () => [NAMESPACE] };
+  sqlite.registerAppSyncableNamespace(raw, APP, probeTables());
+  const namespaces = new sqlite.SqliteAppSyncableNamespaceStore(raw);
   const applier = new sqlite.SqliteAppSyncableApplier(raw, namespaces);
   const clock = createHLCClock({ nodeId });
   const answers: Answer[] = [];
+  const requests: string[] = [];
   const engine = createSyncEngine({
     localDatabaseAdapter: db,
     localObjectStorage: new MockObjectStorageAdapter(),
@@ -204,10 +205,14 @@ export async function computer(cloud: Cloud, nodeId: string, packages?: string) 
     transport: {
       async exchange(request: SyncExchangeRequest): Promise<SyncExchangeResponse> {
         const started = performance.now();
-        const { status, text } = await cloud.exchange(JSON.stringify(request));
+        const at = new Date().toISOString();
+        const body = JSON.stringify(request);
+        requests.push(body);
+        const { status, text } = await cloud.exchange(body);
         const answer = status === 200 ? (JSON.parse(text) as SyncExchangeResponse) : undefined;
         answers.push({
           status,
+          at,
           ms: Math.round(performance.now() - started),
           bytes: Buffer.byteLength(JSON.stringify(text)),
           rows: answer?.appSyncableRows?.length ?? 0,
@@ -224,6 +229,7 @@ export async function computer(cloud: Cloud, nodeId: string, packages?: string) 
   return {
     engine,
     answers,
+    requests,
     async add(id: string, note: string): Promise<void> {
       const timestamp = clock.now();
       const row = { record_id: id, note, updated_at: serializeHLC(timestamp), deleted_at: null };
@@ -242,6 +248,10 @@ type Computer = Awaited<ReturnType<typeof computer>>;
 /** How many of the computer's notes hold `text`, compared whole. */
 const holding = (device: Computer, prefix: string, text: string) =>
   [...device.notes()].filter(([id, note]) => id.startsWith(prefix) && note === text).length;
+
+const listed = (name: string, answers: readonly Answer[]) => {
+  for (const answer of answers) console.log(`answer ${name} ${JSON.stringify(answer)}`);
+};
 
 const largest = (answers: readonly Answer[]) =>
   `${answers.length} answers, the largest ${Math.max(...answers.map((a) => a.bytes))} bytes, ` +
@@ -283,22 +293,47 @@ export interface Measures {
   nextMinute(): Promise<number>;
 }
 
-/** The units of one answer with one new row, and of the row's storing, which stays the same. */
-async function unitsOfAnswer(cloud: Cloud, released: string, measures: Measures): Promise<number> {
+const BATCHES = 3;
+const ANSWERS_IN_BATCH = 200;
+
+/**
+ * The units of one answer with one new row, for each batch. The phone's request
+ * repeats, so nothing but the answers uses the database. CloudWatch counts some
+ * units up to a minute late, so quiet minutes follow each batch and count for it.
+ */
+async function unitsOfAnswer(cloud: Cloud, released: string, measures: Measures) {
   const phone = await computer(cloud, "e2e-units", released);
   await phone.engine.sync();
-  const news = writer("e2e-news");
-  const idleFrom = await measures.nextMinute();
-  const from = await measures.nextMinute();
-  const first = phone.answers.length;
-  for (let i = 0; i < 100; i += 1) {
-    await plant(cloud, news, 1, `news ${i}`);
-    await phone.engine.exchange({ push: false });
+  await plant(cloud, writer("e2e-news"), 1, "news");
+  await phone.engine.exchange({ push: false });
+  assert.equal(phone.answers.at(-1)?.rows, 1);
+  const request = phone.requests.at(-1)!;
+  const quiet = async () => {
+    await measures.nextMinute();
+    return measures.nextMinute();
+  };
+  const idleFrom = await quiet();
+  const starts = [await quiet()];
+  for (let batch = 0; batch < BATCHES; batch += 1) {
+    for (let i = 0; i < ANSWERS_IN_BATCH; i += 1) {
+      const { status, text } = await cloud.exchange(request);
+      assert.equal(status, 200);
+      const { appSyncableRows } = JSON.parse(text) as SyncExchangeResponse;
+      assert.equal(appSyncableRows?.length, 1);
+    }
+    starts.push(await quiet());
   }
-  const to = await measures.nextMinute();
-  assert.equal(phone.answers.slice(first).filter((a) => a.rows === 1).length, 100);
-  const idle = (await measures.units(idleFrom, from)) / (from - idleFrom);
-  return ((await measures.units(from, to)) - idle * (to - from)) / 100;
+  console.log(`minutes ${JSON.stringify({ idleFrom, starts })}`);
+  const idle = (await measures.units(idleFrom, starts[0]!)) / (starts[0]! - idleFrom);
+  const each: number[] = [];
+  for (const [i, from] of starts.slice(0, -1).entries()) {
+    const to = starts[i + 1]!;
+    const units = await measures.units(from, to);
+    assert.ok(units > 0, "CloudWatch names no units of the answers");
+    each.push((units - idle * (to - from)) / ANSWERS_IN_BATCH);
+  }
+  console.log(`units of an answer in each batch: ${each.map((u) => u.toFixed(4)).join(", ")}`);
+  return each.reduce((sum, u) => sum + u, 0) / each.length;
 }
 
 /** Against a cloud of main: the failure that the change ends. Answers the units of one answer. */
@@ -331,7 +366,6 @@ export async function stepsAfter(
   cloud: Cloud,
   released: string,
   measures: Measures,
-  unitsBefore: number,
 ): Promise<void> {
   await step(
     "the computer of the last release gets all 1,000 rows, and its change leaves it",
@@ -341,6 +375,7 @@ export async function stepsAfter(
       const laptop = await computer(cloud, "e2e-laptop", released);
       await laptop.add("mine", "from the laptop");
       const { complete } = await laptop.engine.sync();
+      listed("laptop", laptop.answers);
       assert.ok(complete);
       assert.equal(holding(laptop, "e2e-phone", LONG), 1_000);
       expectWithinGoals(laptop.answers);
@@ -376,8 +411,10 @@ export async function stepsAfter(
       await again.engine.sync();
       tablet.answers.push(...again.answers);
     }
-    expectWithinGoals(tablet.answers);
+    listed("tablet", tablet.answers);
     const used = await measures.memory(fromMs, tablet.answers.length);
+    console.log(`memory ${JSON.stringify(used)}`);
+    expectWithinGoals(tablet.answers);
     assert.ok(Math.max(...used) <= MOST_MEMORY_MB, `Max Memory Used: ${used.join(", ")} MB`);
     return `${largest(tablet.answers)}, Max Memory Used: ${Math.max(...used)} MB, still to download during the arrival: ${during.pendingDownload}`;
   });
@@ -408,7 +445,15 @@ export async function stepsAfter(
     }
     return said.join(", ");
   });
+}
 
+/** Against the updated cloud too, but apart, because CloudWatch makes these steps slow. */
+export async function stepsUnits(
+  cloud: Cloud,
+  released: string,
+  measures: Measures,
+  unitsBefore: number,
+): Promise<void> {
   await step("an answer with one new row costs no more than before", async () => {
     // As in `before`: each writer of the steps above adds a mark that every answer reads.
     await clear(cloud);
@@ -477,11 +522,12 @@ function measuresOf(config: TestStackConfig): Measures {
     async units(fromMs, toMs) {
       const database = await stackDatabase(config.stackPrefix, REGION);
       // CloudWatch shows a minute a few minutes later.
-      await new Promise((done) => setTimeout(done, 5 * minute));
+      const shown = toMs + 5 * minute - Date.now();
+      await new Promise((done) => setTimeout(done, Math.max(0, shown)));
       const { stdout } = await promisify(execFile)("aws", [
         ...["cloudwatch", "get-metric-statistics", "--region", REGION, "--output", "json"],
         ...["--namespace", "AWS/AuroraDSQL", "--metric-name", "TotalDPU"],
-        ...["--dimensions", `Name=ResourceId,Value=${database!.identifier}`],
+        ...["--dimensions", `Name=ClusterId,Value=${database!.identifier}`],
         ...["--start-time", new Date(fromMs).toISOString()],
         ...["--end-time", new Date(toMs).toISOString()],
         ...["--period", "60", "--statistics", "Sum"],
@@ -514,7 +560,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const phase = process.argv[2];
   const released = process.env.STARKEEP_RELEASED_PACKAGES;
   onTestCloud(async (paths, config, admin) => {
-    assert.ok(phase === "before" || phase === "after", "name the phase: before or after");
+    assert.ok(
+      phase === "before" || phase === "after" || phase === "units",
+      "name the phase: before, after or units",
+    );
     assert.ok(released, "STARKEEP_RELEASED_PACKAGES names no folder");
     const kept = await keptOf(paths, config);
     const cloud = await cloudOf(config, admin, kept.member);
@@ -525,7 +574,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     assert.ok(kept.unitsBefore !== undefined, "run the phase before first");
     try {
-      await stepsAfter(cloud, released, measures, kept.unitsBefore);
+      if (phase === "after") await stepsAfter(cloud, released, measures);
+      else await stepsUnits(cloud, released, measures, kept.unitsBefore);
     } finally {
       await clear(cloud);
     }
