@@ -19,6 +19,7 @@ const cloud = vi.hoisted(() => ({
   listed: [] as string[] | Error,
   /** How many views and links name the member, or why the read fails. */
   views: 0 as number | Error,
+  places: 0 as number | Error,
   /** The region of each AWS client that the script made. */
   regions: [] as string[],
   /** Whether the member has a name, or why the read fails. */
@@ -87,6 +88,12 @@ vi.mock("pg", () => ({
           expect(values).toEqual([USER]);
           return { rows: [{ n: cloud.views }], rowCount: cloud.views };
         }
+        if (/app_group_members/.test(text)) {
+          if (cloud.places instanceof Error) throw cloud.places;
+          expect(text).toMatch(/ WHERE user_id = \$1$/);
+          expect(values).toEqual([USER]);
+          return { rows: [{ n: cloud.places }], rowCount: cloud.places };
+        }
         if (/display_name/.test(text)) {
           if (cloud.named instanceof Error) throw cloud.named;
           expect(values).toEqual([USER]);
@@ -123,6 +130,7 @@ beforeEach(() => {
   cloud.groups = [];
   cloud.listed = [];
   cloud.views = 0;
+  cloud.places = 0;
   cloud.regions = [];
   cloud.named = false;
   cloud.statements = [];
@@ -231,6 +239,23 @@ it("ends the views that the member gave and holds, before the rows go (ACCESS-60
   expect(out).toContain("deleted 3 rows from platform.library_views");
   expect(viewsDeleted()).toHaveLength(1);
   expect(cloud.statements.find((s) => s.startsWith("DELETE"))).toBe(viewsDeleted()[0]);
+});
+
+it("takes the member off the lists of groups, and touches no group (ACCESS-959)", async () => {
+  Object.assign(cloud, { finished: UPGRADED, running: [], places: 2 });
+  cloud.keys = [`common-data/${USER}/image/a`];
+  const { out, status } = await run();
+  expect(status).toBe(0);
+  expect(out).toContain("deleted 2 rows from platform.app_group_members");
+  expect(cloud.statements.filter((s) => /app_groups/.test(s))).toEqual([]);
+  const missing = Object.assign(new Error("no such table"), { code: "42P01" });
+  cloud.places = missing;
+  cloud.statements = [];
+  vi.resetModules();
+  expect((await run()).status).toBe(0);
+  expect(cloud.statements.filter((s) => s.startsWith("DELETE FROM platform.app_group"))).toEqual(
+    [],
+  );
 });
 
 it("ends no view while the member is not shut out, and for one app's files alone", async () => {
