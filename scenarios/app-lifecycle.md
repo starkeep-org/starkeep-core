@@ -489,6 +489,21 @@ Scenario: [APP-LIFE-962] A cloud operator reads before a cloud install in which 
 
 ```gherkin
 @cloud
+Scenario Outline: [APP-LIFE-1191] A cloud operator reads before a cloud install who opens an app's files
+  # Intent: confirmed
+  # Note: The terminal install prints the same lines. An update that changes the answer asks again.
+  Given an app's manifest declares files <kept>
+  When the cloud operator starts the app's cloud install
+  Then the consent says <words>
+
+  Examples:
+    | kept                        | words                                                                                                              |
+    | in groups alone             | that groups keep files, that everybody in a group opens them, and that those who can write add and remove them     |
+    | in groups and for all users | the same about groups, and also that all users of the app keep files together and that the app decides about those |
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-191] A cloud operator sees the dependency command a cloud web install runs, and its folder
   # Intent: confirmed
   Given an app's folder holds a package.json and a pnpm-lock.yaml
@@ -1914,6 +1929,19 @@ Scenario: [APP-LIFE-784] A cloud operator who goes back to a version without sha
   Then no user of the app opens a shared file
   When the cloud operator installs the version with shared files again
   Then every user of the app opens the same files as before
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-1193] A cloud operator installs an update that keeps files in groups instead of for all users
+  # Intent: confirmed
+  # Note: Starkeep moves no file into a group, because only the app knows to which one it belongs. An app that keeps both kinds for a while can move them itself.
+  Given the users of an app added files that all users keep together
+  When the cloud operator installs an update whose manifest declares files in groups alone
+  Then the cloud operator sees the consent with the lines of APP-LIFE-1191 before anything changes
+  And after the approval no user of the app opens one of the older files, in a group or outside
+  When the cloud operator installs a version whose manifest declares files for all users again
+  Then every user of the app opens the same older files as before
 ```
 
 ### The upgrade script
@@ -4326,6 +4354,19 @@ Scenario: [APP-LIFE-963] A cloud operator uninstalls an app and gets its groups 
   And after the confirmation and another install, nobody finds a group or an entry of a group
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-LIFE-1192] A cloud operator uninstalls an app and gets the files of its groups back, or deletes them after seeing their number and size
+  # Intent: confirmed
+  # Note: The number leaves out uploads that the app never confirmed. The deletion takes them, too.
+  Given the users of an app attached files in groups, and the cloud operator uninstalled the app and kept its data
+  When the cloud operator installs the app again
+  Then every person opens the files of the same groups as before, and nobody else opens them
+  When the cloud operator uninstalls the app again and chooses to delete its kept data
+  Then the confirmation shows the number and the size of the files in groups, apart from the files of all users and from the members' personal files
+  And after the confirmation and another install, nobody opens a file of a group
+```
+
 ### The account's apps after an uninstall
 
 ```gherkin
@@ -4792,11 +4833,13 @@ Scenario Outline: [APP-LIFE-782] An app developer cannot install an app whose sh
   Then the install is refused with an error that names the field
 
   Examples:
-    | problem                                                                     |
-    | the rule is any other word than "everyone"                                  |
-    | the app declares no shared table that could name a file                     |
-    | the app has no cloud target                                                 |
-    | the app names a protocol version from before shared files                   |
+    | problem                                                                   |
+    | the files belong to anything other than all users or groups               |
+    | the app declares no shared table that could name a file                   |
+    | the files belong to groups, and no table of the app has groups            |
+    | the app has no cloud target                                               |
+    | the app names a protocol version from before shared files                 |
+    | the files belong to groups, and the protocol version knows none in groups |
 ```
 
 ```gherkin

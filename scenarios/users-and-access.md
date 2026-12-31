@@ -3636,7 +3636,7 @@ Scenario Outline: [ACCESS-777] Shared files stay out of reach for everything exc
   # Suboptimal: Outside clients and jobs gain access in later versions.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "the way to an app's shared files > leads another app to its own files alone (ACCESS-776, ACCESS-777)"
-  Given an app developer's app keeps shared files that a member may open
+  Given an app developer's app keeps shared files that a member may open, for all its users and in a group of the member
   When <caller> asks for a shared file, starts an upload or tries to remove a file
   Then the answer refuses the caller or says that no such address exists
   And no link arrives and no shared file changes
@@ -3780,6 +3780,47 @@ Scenario: [ACCESS-961] A cloud operator who deletes the account of a group's own
   Then the other member still sees "Trip" and can add and change tasks
   And nobody can change the people of "Trip" or delete it
   And nobody can open "Diary" in the app, and its tasks count in the confirmation before the cloud operator deletes the app's data
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1184] An app developer's app learns nothing about the files of a group from a person who is not in it
+  # Intent: confirmed
+  Given an app developer's app keeps files in groups, and acts for a member
+  And the app knows the id of <group> and the id of one of its files
+  When the app starts an upload in the group, confirms the file, asks for its link and removes it
+  Then the app receives the same not-found answer to each request as for an id that no group ever had
+  And everybody in the group opens the same files as before
+
+  Examples:
+    | group                                                                |
+    | another person's group to which the member never belonged            |
+    | a group whose owner took the member off the list                     |
+    | another person's group, where the member is an admin without a place |
+    | a group that its owner deleted                                       |
+    | a group of another app in which the member can write                 |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1195] A cloud operator who deletes an account leaves the files that it uploaded to other people's groups
+  # Intent: confirmed
+  Given a disabled member could write in another person's project and attached files to its tasks
+  When the cloud operator deletes the member's account and cloud library
+  Then everybody in the project still opens these files
+  And the project's owner can remove them
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1190] A cloud operator who deletes an account frees the room of the projects that nobody else could open
+  # Intent: unclear
+  # Note: The storage of a real deployment keeps the files as earlier versions, as for a file that somebody removes alone.
+  Given a disabled member owns the project "Diary" without other people, and its files take almost all the room that the app has for files
+  And the disabled member also owns the project "Trip" with files, in which another member can write
+  When the cloud operator deletes the disabled member's account and cloud library
+  Then the other member can attach new files to tasks of "Trip"
+  And the other member still opens every file of "Trip"
 ```
 
 ## Viewing another member's library
