@@ -22,8 +22,9 @@ export const MAX_REQUEST_BYTES = MAX_ANSWER_BYTES;
 
 /**
  * The bytes of `rows` in the function's reply, which holds the answer's JSON as
- * a string inside JSON. The function receives a request in the same form. The second JSON would only escape quotation marks and
- * backslashes, and a copy of a large row costs memory, so this counts instead.
+ * a string inside JSON. The function receives a request in the same form. The
+ * second JSON would only escape quotation marks and backslashes, and a copy of a
+ * large row costs memory, so this counts instead.
  */
 export function bytesInReply(rows: unknown): number {
   const json = JSON.stringify(rows);
