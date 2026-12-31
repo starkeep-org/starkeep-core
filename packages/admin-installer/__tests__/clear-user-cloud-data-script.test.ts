@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
+import { DELETE_GROUPS_OF_ONE_PERSON } from "../src/groups-of-one-person.js";
 
 const USER = "11111111-2222-3333-4444-555555555555";
 const cloud = vi.hoisted(() => ({
@@ -20,6 +21,8 @@ const cloud = vi.hoisted(() => ({
   /** How many views and links name the member, or why the read fails. */
   views: 0 as number | Error,
   places: 0 as number | Error,
+  /** How many groups the member owns alone, or why the read fails. */
+  ownGroups: 0 as number | Error,
   /** The region of each AWS client that the script made. */
   regions: [] as string[],
   /** Whether the member has a name, or why the read fails. */
@@ -88,6 +91,11 @@ vi.mock("pg", () => ({
           expect(values).toEqual([USER]);
           return { rows: [{ n: cloud.views }], rowCount: cloud.views };
         }
+        if (/app_groups/.test(text)) {
+          if (cloud.ownGroups instanceof Error) throw cloud.ownGroups;
+          expect(values[0]).toBe(USER);
+          return { rows: [{ n: cloud.ownGroups }], rowCount: cloud.ownGroups };
+        }
         if (/app_group_members/.test(text)) {
           if (cloud.places instanceof Error) throw cloud.places;
           expect(text).toMatch(/ WHERE user_id = \$1$/);
@@ -131,6 +139,7 @@ beforeEach(() => {
   cloud.listed = [];
   cloud.views = 0;
   cloud.places = 0;
+  cloud.ownGroups = 0;
   cloud.regions = [];
   cloud.named = false;
   cloud.statements = [];
@@ -241,15 +250,40 @@ it("ends the views that the member gave and holds, before the rows go (ACCESS-60
   expect(cloud.statements.find((s) => s.startsWith("DELETE"))).toBe(viewsDeleted()[0]);
 });
 
+const groupChanges = () =>
+  cloud.statements.filter((s) => /^\s*(?:update|delete)\b/i.test(s) && /app_groups/.test(s));
+
+it("deletes the groups that the member owns alone, and says so before (ACCESS-1190)", async () => {
+  Object.assign(cloud, { finished: UPGRADED, running: [], ownGroups: 2 });
+  cloud.keys = [`common-data/${USER}/image/a`];
+  const { out, status } = await run();
+  expect(status).toBe(0);
+  expect(out).toContain("DSQL platform.app_groups: 2 groups without other people");
+  expect(out).toContain("deleted 2 groups without other people");
+  expect(groupChanges()).toEqual([DELETE_GROUPS_OF_ONE_PERSON]);
+});
+
+it("deletes no group while the member is not shut out, and for one app's files alone", async () => {
+  Object.assign(cloud, { finished: UPGRADED, running: [], ownGroups: 2, listed: ["photos"] });
+  expect((await run()).status).toBe(1);
+  expect(groupChanges()).toEqual([]);
+  cloud.listed = [];
+  cloud.keys = [`apps/photos/${USER}/syncable/a`];
+  vi.resetModules();
+  await run("--apps-only", "photos");
+  expect(groupChanges()).toEqual([]);
+});
+
 it("takes the member off the lists of groups, and touches no group (ACCESS-959)", async () => {
   Object.assign(cloud, { finished: UPGRADED, running: [], places: 2 });
   cloud.keys = [`common-data/${USER}/image/a`];
   const { out, status } = await run();
   expect(status).toBe(0);
   expect(out).toContain("deleted 2 rows from platform.app_group_members");
-  expect(cloud.statements.filter((s) => /app_groups/.test(s))).toEqual([]);
+  expect(groupChanges()).toEqual([]);
   const missing = Object.assign(new Error("no such table"), { code: "42P01" });
   cloud.places = missing;
+  cloud.ownGroups = missing;
   cloud.statements = [];
   vi.resetModules();
   expect((await run()).status).toBe(0);

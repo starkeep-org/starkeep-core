@@ -16,8 +16,10 @@
  * another person's, ends with the data (STA-461). `platform.library_views` names
  * two people per row, so it has its own statement.
  *
- * The user leaves the list of every group of every app (STA-625). The groups that
- * the user owns stay with their entries, because other people work in them.
+ * The user leaves the list of every group of every app (STA-625). A group that the
+ * user owns stays with its entries when somebody else is on its list. A group without
+ * anybody else is deleted as its owner would delete it. Its entries stay in the
+ * database, and the next upload that needs the room deletes its files.
  *
  * It runs as the AWS account's administrator, because no Starkeep identity may
  * delete a user's data: the admin role has no common-data access, and every
@@ -55,6 +57,10 @@ import {
 } from "@starkeep/protocol-primitives";
 import { regionFromUserPoolId } from "../src/cognito-auth.js";
 import { requireAppDataMoved } from "../src/dsql-migrations/state.js";
+import {
+  COUNT_GROUPS_OF_ONE_PERSON,
+  DELETE_GROUPS_OF_ONE_PERSON,
+} from "../src/groups-of-one-person.js";
 
 const args = process.argv.slice(2);
 const APPLY = args.includes("--yes");
@@ -174,10 +180,11 @@ async function countViews(client: pg.Client): Promise<number> {
 /** The places of the user on the lists of other people's groups. */
 const PLACES = `FROM ${CLOUD_TABLES.appGroupMembers} WHERE user_id = $1`;
 
-async function countPlaces(client: pg.Client): Promise<number> {
+const countPlaces = (client: pg.Client) => countOf(client, `SELECT count(*)::int AS n ${PLACES}`);
+
+async function countOf(client: pg.Client, statement: string): Promise<number> {
   try {
-    return (await client.query(`SELECT count(*)::int AS n ${PLACES}`, [userId])).rows[0]
-      ?.n as number;
+    return (await client.query(statement, [userId])).rows[0]?.n as number;
   } catch (err) {
     // A cloud from before the groups has none.
     if ((err as { code?: unknown }).code === "42P01") return 0;
@@ -243,6 +250,7 @@ async function main(): Promise<void> {
   const tables: { table: string; rows: number }[] = [];
   let views = 0;
   let places = 0;
+  let ownGroups = 0;
   let named = false;
   const client = await connect();
   try {
@@ -270,10 +278,14 @@ async function main(): Promise<void> {
       if (views > 0) console.log(`DSQL ${CLOUD_TABLES.libraryViews}: ${views} rows`);
       places = await countPlaces(client);
       if (places > 0) console.log(`DSQL ${CLOUD_TABLES.appGroupMembers}: ${places} rows`);
+      ownGroups = await countOf(client, COUNT_GROUPS_OF_ONE_PERSON);
+      if (ownGroups > 0)
+        console.log(`DSQL ${CLOUD_TABLES.appGroups}: ${ownGroups} groups without other people`);
       named = await hasName(client);
       if (named) console.log(`DSQL ${CLOUD_TABLES.accounts}: the name`);
       const lists = { table: CLOUD_TABLES.appGroupMembers, rows: places };
-      const tooBig = [...tables, lists].find((t) => t.rows > DSQL_ROW_LIMIT);
+      const own = { table: CLOUD_TABLES.appGroups, rows: ownGroups };
+      const tooBig = [...tables, lists, own].find((t) => t.rows > DSQL_ROW_LIMIT);
       if (tooBig)
         throw new Error(
           `${tooBig.table} holds ${tooBig.rows} rows, above DSQL's ${DSQL_ROW_LIMIT} per transaction`,
@@ -293,6 +305,10 @@ async function main(): Promise<void> {
     if (places > 0) {
       const out = await client.query(`DELETE ${PLACES}`, [userId]);
       console.log(`deleted ${out.rowCount} rows from ${CLOUD_TABLES.appGroupMembers}`);
+    }
+    if (ownGroups > 0) {
+      const out = await client.query(DELETE_GROUPS_OF_ONE_PERSON, [userId, Date.now()]);
+      console.log(`deleted ${out.rowCount} groups without other people`);
     }
     for (const { table } of tables) {
       const out = await client.query(`DELETE FROM ${quoted(table)} WHERE user_id = $1`, [userId]);

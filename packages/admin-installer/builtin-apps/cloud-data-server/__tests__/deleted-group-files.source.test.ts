@@ -6,6 +6,7 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { DELETE_GROUPS_OF_ONE_PERSON } from "../../../src/groups-of-one-person.js";
 
 const ROOT = new URL("../../../../../", import.meta.url);
 const SKIPPED = /^(?:node_modules|dist|__tests__|test|tests|\..*)$/;
@@ -29,7 +30,7 @@ const code = (file: string) =>
 const changes = (text: string) =>
   [
     ...text.matchAll(
-      /(?:updateTable|deleteFrom|mergeInto|replaceInto)\(\s*(?:GROUPS|CLOUD_TABLES\.appGroups)\b|(?:update|delete\s+from|truncate(?:\s+table)?|merge\s+into|drop\s+table(?:\s+if\s+exists)?)\s+(?:platform\.app_groups\b|\$\{CLOUD_TABLES\.appGroups\})/gi,
+      /(?:updateTable|deleteFrom|mergeInto|replaceInto)\(\s*(?:GROUPS|CLOUD_TABLES\.appGroups)\b|(?:update|delete\s+from|truncate(?:\s+table)?|merge\s+into|drop\s+table(?:\s+if\s+exists)?)\s+(?:platform\.app_groups\b|\$\{(?:CLOUD_TABLES\.appGroups|GROUPS)\})/gi,
     ),
   ].map(([statement]) => statement.replace(/\s+/g, ""));
 
@@ -37,15 +38,19 @@ const FILES = ["packages/", "e2e-aws/", "scripts/"].flatMap((folder) => [...sour
 const CDS = "packages/admin-installer/builtin-apps/cloud-data-server/src";
 
 describe("the deletion of a group is final", () => {
-  it("because one statement sets the time of the deletion, and only the deletion of an app's data removes a record", () => {
+  it("because two statements set the time of the deletion, and only the deletion of an app's data removes a record", () => {
     const found = FILES.flatMap((file) =>
       changes(code(file)).map((statement) => `${file}: ${statement}`),
     );
     expect(found.sort()).toEqual([
       `${CDS}/app-groups.ts: updateTable(GROUPS`,
       "packages/admin-installer/src/dsql-ddl.ts: deleteFrom(CLOUD_TABLES.appGroups",
+      "packages/admin-installer/src/groups-of-one-person.ts: UPDATE${GROUPS}",
     ]);
-    // The statement sets the time, and only where none is set.
+    // Each statement sets the time, and only where none is set.
+    expect(DELETE_GROUPS_OF_ONE_PERSON).toMatch(
+      /^UPDATE platform\.app_groups SET deleted_at_ms = \$2 WHERE owner_user_id = \$1 AND deleted_at_ms IS NULL AND /,
+    );
     const text = code(`${CDS}/app-groups.ts`);
     const [, statement] = /updateTable\(GROUPS\)([\s\S]*?)\.compile\(\)/.exec(text)!;
     expect(statement!.replace(/\s+/g, "")).toBe(
@@ -58,15 +63,19 @@ describe("the deletion of a group is final", () => {
 
   it("and no other file names the table under a name that this search misses", () => {
     const files = FILES.filter((file) => NAMES_GROUPS.test(code(file)));
-    expect(files.sort()).toEqual([
-      "e2e-aws/src/group-steps.ts",
-      `${CDS}/app-groups.ts`,
-      `${CDS}/deleted-group-files.ts`,
-      "packages/admin-installer/src/dsql-ddl.ts",
-      "packages/admin-installer/src/dsql-migrations/0013_app_groups.ts",
-      "packages/admin-installer/src/dsql-migrations/migrations.ts",
-      "packages/protocol-primitives/src/storage/stored-names.ts",
-    ]);
+    expect(files.sort()).toEqual(
+      [
+        "e2e-aws/src/group-steps.ts",
+        "packages/admin-installer/scripts/clear-user-cloud-data.ts",
+        `${CDS}/app-groups.ts`,
+        `${CDS}/deleted-group-files.ts`,
+        "packages/admin-installer/src/dsql-ddl.ts",
+        "packages/admin-installer/src/dsql-migrations/0013_app_groups.ts",
+        "packages/admin-installer/src/dsql-migrations/migrations.ts",
+        "packages/admin-installer/src/groups-of-one-person.ts",
+        "packages/protocol-primitives/src/storage/stored-names.ts",
+      ].sort(),
+    );
   });
 
   it("and the search sees each spelling", () => {
