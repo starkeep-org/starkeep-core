@@ -2,13 +2,15 @@
 # Runs every model and compares TLC's verdict with expected.txt.
 # Usage: ./check-all.sh [name-filter]
 # With QUICK=1, only the models tiered "quick" in expected.txt run (CI does this).
-cd "$(dirname "$0")"
+# The scripts of ../shared-copy set SPEC_DIR and SPEC_MODULE, and use this one.
+scripts=$(cd "$(dirname "$0")" && pwd)
+cd "${SPEC_DIR:-$scripts}"
 fail=0
 while read -r name expect tier; do
   case "$name" in ''|'#'*) continue;; esac
   [ -n "$QUICK" ] && [ "$tier" != quick ] && continue
   [ -n "$1" ] && case "$name" in *$1*) ;; *) continue;; esac
-  out=$(./run.sh "models/$name.cfg" check "${SECONDS_PER_MODEL:-600}" 2>&1)
+  out=$("$scripts/run.sh" "models/$name.cfg" check "${SECONDS_PER_MODEL:-600}" 2>&1)
   if echo "$out" | grep -q "No error has been found"; then got=pass
   elif v=$(echo "$out" | sed -n 's/^Error: Invariant \([A-Za-z]*\) is violated.*/\1/p' | head -1); [ -n "$v" ]; then got=$v
   # TLC does not name the property, so a model that has to fail checks only one.

@@ -1,11 +1,12 @@
 #!/bin/sh
 # Usage: ./run.sh models/<name>.cfg [check|simulate] [seconds]
 # Needs Java 11+ and tla2tools.jar: set TLA2TOOLS, or put the jar beside this script.
+# The scripts of ../shared-copy set SPEC_DIR and SPEC_MODULE, and use this one.
 set -e
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(cd "${SPEC_DIR:-$(dirname "$0")}" && pwd)
 jar=${TLA2TOOLS:-$here/tla2tools.jar}
 cfg=$1
-module=ExchangeRound
+module=${SPEC_MODULE:-ExchangeRound}
 case "$(basename "$cfg")" in
   bytes-*) module=BytesWatermark;;
   repair-*) module=OutboundRepair;;
