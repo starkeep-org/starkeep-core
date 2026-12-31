@@ -134,7 +134,7 @@ describe("an app's long entries", () => {
   });
 
   it("[SYNC-1054] reach a computer that sends what the first release sent", async () => {
-    await w.fill(w.clockOf("phone"), 300, () => "x".repeat(60_000));
+    await w.fill(w.clockOf("phone"), 1_000, () => "x".repeat(60_000));
     const laptop = await w.createDevice("laptop", {
       request: ({ watermarks, records, labels, appSyncableRows, limit, maxBytes }) => ({
         watermarks,
@@ -151,7 +151,7 @@ describe("an app's long entries", () => {
 
     await equalToCloud(laptop);
     expectWithinLimit();
-  }, 60_000);
+  }, 120_000);
 });
 
 describe("the limit of one answer", () => {
