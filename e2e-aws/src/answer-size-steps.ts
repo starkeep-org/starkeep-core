@@ -25,9 +25,10 @@
  *   after the cloud's update.
  *
  * Each device is the sync engine and the SQLite store of its release, in this
- * process. The rows of `before` stay for `after`. The member and the units of
- * `before` are in `answer-size.json` in the run state of the prefix. `after` deletes the
- * rows at its end, also when a step fails.
+ * process. The member and the units of `before` are in `answer-size.json` in the
+ * run state of the prefix. `after` stores its own rows, so a failed `after` runs
+ * again without the cloud of main. It deletes the rows at its end, also when a
+ * step fails.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -246,6 +247,12 @@ const largest = (answers: readonly Answer[]) =>
   `${answers.length} answers, the largest ${Math.max(...answers.map((a) => a.bytes))} bytes, ` +
   `the slowest ${Math.max(...answers.map((a) => a.ms))} ms`;
 
+/** That the last answer was the function's failure, and not a refused sign-in or a throttle. */
+export function expectFunctionFailed(answers: readonly Pick<Answer, "status">[]): void {
+  const status = answers.at(-1)?.status;
+  assert.ok(status === 500 || status === 502, `the last answer has the status ${status}`);
+}
+
 function expectWithinGoals(answers: readonly Answer[]): void {
   for (const { status, ms, bytes } of answers) {
     assert.equal(status, 200);
@@ -313,6 +320,7 @@ export async function stepsBefore(
     const laptop = await computer(cloud, "e2e-laptop-before", released);
     await laptop.add("mine-before", "from the laptop");
     await assert.rejects(laptop.engine.sync());
+    expectFunctionFailed(laptop.answers);
     assert.equal(laptop.notes().size, 1);
     return JSON.stringify(laptop.answers);
   });
@@ -328,6 +336,8 @@ export async function stepsAfter(
   await step(
     "the computer of the last release gets all 1,000 rows, and its change leaves it",
     async () => {
+      await clear(cloud);
+      await plant(cloud, writer("e2e-phone"), 1_000, LONG);
       const laptop = await computer(cloud, "e2e-laptop", released);
       await laptop.add("mine", "from the laptop");
       const { complete } = await laptop.engine.sync();
@@ -379,9 +389,10 @@ export async function stepsAfter(
       ...["user_id", "node_id", "updated_at"],
     );
     const said: string[] = [];
-    for (const [nodeId, window] of [
-      ["e2e-longest", 25],
-      ["e2e-short", 800],
+    // A row can hold two texts of 1 MiB, and these hold one, so their time counts twice.
+    for (const [nodeId, window, times] of [
+      ["e2e-longest", 25, 2],
+      ["e2e-short", 800, 1],
     ] as const) {
       const scan = { nodeId, since: null };
       const query = buildMeasureSinceForNode(ownerScopedCompiler(cloud.sub), NOTES, scan, window);
@@ -391,7 +402,7 @@ export async function stepsAfter(
       const text = plan.map((line) => Object.values(line)[0]).join("\n");
       console.log(text);
       const ms = Number(/Execution Time: ([\d.]+) ms/.exec(text)?.[1]);
-      assert.ok(ms <= LONGEST_MEASURING_MS, `the measuring of ${nodeId} took ${ms} ms`);
+      assert.ok(ms * times <= LONGEST_MEASURING_MS, `the measuring of ${nodeId} took ${ms} ms`);
       assert.ok(text.includes(index), `the plan does not name ${index}`);
       said.push(`${nodeId} ${ms} ms`);
     }
@@ -399,6 +410,8 @@ export async function stepsAfter(
   });
 
   await step("an answer with one new row costs no more than before", async () => {
+    // As in `before`: each writer of the steps above adds a mark that every answer reads.
+    await clear(cloud);
     const after = await unitsOfAnswer(cloud, released, measures);
     assert.ok(after - unitsBefore <= MOST_MORE_UNITS_PER_ANSWER, `${unitsBefore}, then ${after}`);
     return `${unitsBefore.toFixed(4)} units before the update, ${after.toFixed(4)} after it`;
