@@ -559,6 +559,20 @@ describe("the public-share pages", () => {
     }
   });
 
+  it("leave a spelling that only the gateway decodes to the default behavior, which names the host", async () => {
+    // The cloud data server gives no picture to a request with this header,
+    // because no edge keeps a copy of the answer (`cameThroughEdgeCache`).
+    for (const uri of ["/public-shares%2Fx%2Fpreview", "/apps/%2e%2e/public-shares/x/preview"]) {
+      const r = cfRequest(uri, { host: DOMAIN });
+      expect(await router({ request: r }), uri).toBe(r);
+      expect(r.headers[VIEWER_HOST_HEADER]!.value).toBe(DOMAIN);
+    }
+    const kept = cfRequest("/public-shares/x/preview/1.jpg", { host: DOMAIN });
+    expect(((await mainOnly({ request: kept })) as typeof kept).headers).not.toHaveProperty(
+      VIEWER_HOST_HEADER,
+    );
+  });
+
   it("answer 404 to another spelling of an address, which the cache would keep apart", async () => {
     for (const uri of [
       "/public-shares/x/%70review/1.jpg",

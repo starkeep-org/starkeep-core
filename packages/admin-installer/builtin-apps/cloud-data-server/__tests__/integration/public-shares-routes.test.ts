@@ -1462,6 +1462,17 @@ describe("the picture that a chat shows for a link", () => {
     expect(await picture(link.linkToken, {} as never)).toEqual(nothing);
     expect(await picture(link.linkToken, { [ORIGIN_HEADER]: "guess" })).toEqual(nothing);
   });
+
+  it("answers no spelling of the address for which the edge keeps no copy", async () => {
+    // The gateway decodes `/public-shares%2F<token>%2Fpreview`, which the edge
+    // takes for an address of its default behavior. That one names the host.
+    const { link } = await albumWithPicture();
+    const headers = {
+      [ORIGIN_HEADER]: ORIGIN_SECRET,
+      "x-starkeep-viewer-host": "d1.cloudfront.net",
+    };
+    expect(await picture(link.linkToken, headers)).toEqual(nothing);
+  });
 });
 
 describe("an app that may read some media types only (STA-477)", () => {

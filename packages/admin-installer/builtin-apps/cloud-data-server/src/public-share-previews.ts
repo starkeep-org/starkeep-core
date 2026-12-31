@@ -18,7 +18,7 @@ import type { DatabaseAdapter } from "@starkeep/storage-adapter";
 import { postgresCompiler, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import type { ExpressionBuilder, Kysely } from "kysely";
 import type { APIGatewayResponse } from "./handler-utils.js";
-import { cameThroughCloudFront } from "./origin-header.js";
+import { cameThroughEdgeCache } from "./origin-header.js";
 import { PREVIEW_MAX_BYTES, checkPreviewPicture, type PreviewFormat } from "./preview-picture.js";
 import {
   LINK_TOKEN_PATTERN,
@@ -239,14 +239,15 @@ const NO_PICTURE: APIGatewayResponse = {
 };
 
 /**
- * Answer the address of a link's picture. Only a request through the edge gets
- * the picture, because the edge answers all but one request a minute itself.
+ * Answer the address of a link's picture. Only a request through the edge's
+ * copies gets the picture, because the edge then answers all but one request a
+ * minute itself.
  */
 export async function answerPublicPreview(
   headers: Record<string, string | undefined>,
   open: () => Promise<OpenedLink | null>,
 ): Promise<APIGatewayResponse> {
-  if (!cameThroughCloudFront(headers)) return NO_PICTURE;
+  if (!cameThroughEdgeCache(headers)) return NO_PICTURE;
   const link = await open();
   if (!link) return NO_PICTURE;
   const [row] = await run(

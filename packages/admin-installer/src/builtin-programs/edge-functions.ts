@@ -192,7 +192,7 @@ import { SITE_PATHS_FUNCTION_CODE } from "./site-paths-function";
 
 /** MUST match HOST_MODE_HEADER in packages/app-client/src/auth/cookies.ts. */
 export const HOST_MODE_HEADER = "x-starkeep-host-mode";
-/** MUST match VIEWER_HOST_HEADER in the cloud-data-server's api-handler.ts. */
+/** MUST match VIEWER_HOST_HEADER in the cloud-data-server's origin-header.ts. */
 export const VIEWER_HOST_HEADER = "x-starkeep-viewer-host";
 /** The session authorizer's cache key for the viewer's `Sec-Fetch-*` headers. */
 export const FETCH_CONTEXT_HEADER = "x-starkeep-fetch-context";
