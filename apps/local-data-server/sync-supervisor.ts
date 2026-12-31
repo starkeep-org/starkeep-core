@@ -837,7 +837,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         if (!repeated) {
           console.warn(
             `[sync] app=${entry.appId}: the signed-in account may not use this app on the ` +
-              `cloud. Its changes wait on this computer and sync once a cloud operator ` +
+              `cloud. The person's own rows wait on this computer and sync once a cloud operator ` +
               `gives the app back; retrying meanwhile with backoff.`,
           );
         }
