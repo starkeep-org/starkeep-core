@@ -1894,7 +1894,6 @@ title. Your app makes the picture and sends it as `preview` with the creation:
 ```json
 {
   "recordId": "<the record that the picture shows>",
-  "contentHash": "<that record's contentHash>",
   "bytes": "<the picture as base64>"
 }
 ```
@@ -1907,10 +1906,11 @@ title. Your app makes the picture and sends it as `preview` with the creation:
 - A refused picture never stops the creation. The answer then holds the link,
   and the reason as `previewError`.
 
-Each link in an answer names its picture as `preview`, with `recordId`,
-`contentHash` and `version`, or `null` when the link has none. Compare the first
-two with the record that the link should show, and send a new picture when they
-differ. An older cloud leaves the field out. Send no picture as a change then.
+Each link in an answer names its picture as `preview`, with `recordId` and
+`version`, or `null` when the link has none. Compare `recordId` with the record
+that the link should show, and send a new picture when they differ. A record's
+content never changes, because a changed file is a record of its own. An older
+cloud leaves `preview` out. Send no picture as a change then.
 
 To change the picture, send `PATCH /data/public-shares/<id>` with `preview`, or
 with `"preview": null` to remove it, and with `seenPreviewVersion`, the version

@@ -1166,14 +1166,12 @@ describe("a record share", () => {
 describe("the picture that a chat shows for a link", () => {
   interface State {
     recordId: string;
-    contentHash: string;
     version: string;
   }
   type Link = { id: string; linkToken: string; preview: State | null };
 
-  const pictureOf = (recordId: string, bytes = jpeg(), contentHash = ORIGINAL_HASH) => ({
+  const pictureOf = (recordId: string, bytes = jpeg()) => ({
     recordId,
-    contentHash,
     bytes: bytes.toString("base64"),
   });
 
@@ -1224,7 +1222,6 @@ describe("the picture that a chat shows for a link", () => {
     const { original, link } = await albumWithPicture();
     expect(link.preview).toEqual({
       recordId: original,
-      contentHash: ORIGINAL_HASH,
       version: expect.stringMatching(/^[0-9a-f]{16}$/),
     });
     expect(await listed(link.id)).toMatchObject({ preview: link.preview });
@@ -1249,7 +1246,6 @@ describe("the picture that a chat shows for a link", () => {
     for (const [preview, reason] of [
       [pictureOf(original, withPlace), "The preview picture holds more than the picture"],
       [pictureOf("r1"), "preview needs recordId (a record id)"],
-      [{ ...pictureOf(original), contentHash: "x" }, "preview needs contentHash"],
       [{ ...pictureOf(original), bytes: "%%%%" }, "preview needs bytes"],
       ["a picture", "preview needs recordId (a record id)"],
     ] as const) {
@@ -1523,7 +1519,6 @@ describe("the page that a public link opens", () => {
     const { original } = await albumWithOnePhoto();
     const preview = {
       recordId: original,
-      contentHash: ORIGINAL_HASH,
       bytes: png().toString("base64"),
     };
     const link = await share(A, { title, preview });
