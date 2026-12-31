@@ -3745,6 +3745,7 @@ Scenario: [ACCESS-961] A cloud operator who deletes the account of a group's own
 @cloud
 Scenario Outline: [ACCESS-1184] An app developer's app learns nothing about the files of a group from a person who is not in it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "a person outside a group's list > learns nothing about its files, by the same answers as for an unknown group (ACCESS-1184)"
   Given an app developer's app keeps files in groups, and acts for a member
   And the app knows the id of <group> and the id of one of its files
   When the app starts an upload in the group, confirms the file, asks for its link and removes it
@@ -3764,6 +3765,7 @@ Scenario Outline: [ACCESS-1184] An app developer's app learns nothing about the 
 @cloud
 Scenario: [ACCESS-1195] A cloud operator who deletes an account leaves the files that it uploaded to other people's groups
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "the files of a person whose account is gone > stay with the groups of other people, whose owners can remove them (ACCESS-1195)"
   Given a disabled member could write in another person's project and attached files to its tasks
   When the cloud operator deletes the member's account and cloud library
   Then everybody in the project still opens these files

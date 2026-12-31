@@ -5,8 +5,8 @@
  * signs in as, so a table without a grant refuses it.
  *
  * The file replaces the database client, the answers of STS and SSM, the keys of
- * the sign-in service, and the network to {@link CLOUD}. PGlite has one
- * connection, so the cloud answers one request after the other.
+ * the sign-in service, S3 (`fake-s3.ts`), and the network to {@link CLOUD}. PGlite
+ * has one connection, so the cloud answers one request after the other.
  */
 import { mockClient } from "aws-sdk-client-mock";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
@@ -23,6 +23,7 @@ import { runAppInstallDdl } from "../../../src/dsql-ddl.js";
 import { initializeCloudSchema } from "../../../src/dsql-schema-init.js";
 import { __resetAccountAppsForTests } from "../src/account-apps.js";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
+import { BUCKET, createFakeS3 } from "./fake-s3.js";
 import { PUSH_ENV } from "./notice-harness.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
@@ -50,6 +51,8 @@ export interface LocalPerson {
 export interface LocalApp {
   readonly personal?: readonly SyncableTable[];
   readonly shared: readonly AppSharedTable[];
+  /** Whether the app keeps files of all its users, and files in groups. */
+  readonly files?: { readonly everyone?: boolean; readonly groups?: boolean };
 }
 
 export interface Answer {
@@ -66,7 +69,7 @@ export async function openLocalCloud<P extends string>(
   Object.assign(process.env, {
     STACK_PREFIX: CLUSTER.stackPrefix,
     AURORA_ENDPOINT: "pglite.test",
-    S3_BUCKET: "fake-bucket",
+    S3_BUCKET: BUCKET,
     AWS_REGION: CLUSTER.region,
     AWS_ACCESS_KEY_ID: "AKIAFAKE",
     AWS_SECRET_ACCESS_KEY: "fake-secret",
@@ -118,15 +121,11 @@ export async function openLocalCloud<P extends string>(
   ssm.on(GetParameterCommand).callsFake(async ({ Name }: { Name: string }) => ({
     Parameter: { Value: JSON.stringify({ hmacSecret: `secret-${Name.split("/").pop()!}` }) },
   }));
+  const s3 = createFakeS3();
   const sts = mockClient(STSClient);
-  sts.on(AssumeRoleCommand).callsFake(async () => ({
-    Credentials: {
-      AccessKeyId: "AKIAFAKE",
-      SecretAccessKey: "fake-secret",
-      SessionToken: "fake-token",
-      Expiration: new Date(Date.now() + 900_000),
-    },
-  }));
+  sts
+    .on(AssumeRoleCommand)
+    .callsFake(async (input: AssumeRoleCommand["input"]) => s3.assume(input));
   const files = mockClient(S3Client);
   mockClient(IoTDataPlaneClient);
 
@@ -145,6 +144,7 @@ export async function openLocalCloud<P extends string>(
       await database.exec("RESET ROLE");
       role = null;
     });
+    s3.noteLinks(res.body);
     return new Response(res.body, { status: res.statusCode, headers: res.headers });
   }
   let last: Promise<unknown> = Promise.resolve();
@@ -155,6 +155,7 @@ export async function openLocalCloud<P extends string>(
       last = answer.catch(() => {});
       return answer;
     }
+    if (url.host.startsWith(`${BUCKET}.s3.`)) return s3.follow(url, init);
     if (url.pathname.endsWith("/.well-known/jwks.json")) return withKeys(input, init);
     throw new Error(`A test asked for ${url.origin}, which is not the local cloud`);
   });
@@ -170,8 +171,20 @@ export async function openLocalCloud<P extends string>(
     tokens[id] = await mintTestUserToken({ sub: id, "cognito:groups": groups });
   }
 
-  const install = (appId: string, { personal = [], shared }: LocalApp) =>
-    runAppInstallDdl(CLUSTER, appId, [], false, [...personal], false, [], false, [...shared]);
+  const install = (appId: string, { personal = [], shared, files: kept = {} }: LocalApp) =>
+    runAppInstallDdl(
+      CLUSTER,
+      appId,
+      [],
+      false,
+      [...personal],
+      false,
+      [],
+      false,
+      [...shared],
+      kept.everyone,
+      kept.groups,
+    );
 
   /** Give an account these apps and no other, or all apps. No container remembers the old choice. */
   async function allow(id: P, only: readonly string[] | undefined): Promise<void> {
@@ -190,6 +203,7 @@ export async function openLocalCloud<P extends string>(
     database,
     sent,
     files,
+    s3,
     install,
     allow,
 
@@ -198,6 +212,8 @@ export async function openLocalCloud<P extends string>(
       failing = null;
       sent.length = 0;
       files.reset();
+      s3.reset();
+      s3.answer(files);
       await dropAllUserSchemas(database);
       const { rows } = await database.query<{ r: string }>(
         `SELECT rolname AS r FROM pg_roles WHERE rolname LIKE 'teststack%'`,
@@ -228,9 +244,17 @@ export async function openLocalCloud<P extends string>(
     }),
 
     /** One request of an app's server for a person, past the functions of the client. */
-    async ask(id: P, appId: string, method: string, path: string, body?: unknown): Promise<Answer> {
+    async ask(
+      id: P,
+      appId: string,
+      method: string,
+      path: string,
+      body?: unknown,
+      { appServer = false } = {},
+    ): Promise<Answer> {
       const res = await signedFetch(credsOf(appId), path, {
         method,
+        appServer,
         headers: { "X-Starkeep-User-Token": tokens[id] },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });

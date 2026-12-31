@@ -382,7 +382,12 @@ import {
   type PlainRequest,
 } from "./library-views.js";
 import { answerLibraryViewRoute, libraryViewRouteOf } from "./library-view-routes.js";
-import { setFilesSessionPolicy, setSessionPolicy, viewSessionPolicy } from "./view-session.js";
+import {
+  leftoversSessionPolicy,
+  setFilesSessionPolicy,
+  setSessionPolicy,
+  viewSessionPolicy,
+} from "./view-session.js";
 import { sharedDataOf } from "./app-shared-data.js";
 import { answerSharedDataRequest } from "./group-routes.js";
 import {
@@ -426,14 +431,17 @@ interface AppSessionKey {
 
 /**
  * The library that a session reaches, and whether as its owner, through a view
- * or as a set. The files of a set have a session of their own, without the
- * database (`setFilesSessionPolicy`). A group has none of its own: its requests use
- * the session of the set (`SHARED_ROWS`).
+ * or as a set. The files of a set, and those of each group, have a session of their
+ * own, without the database (`setFilesSessionPolicy`). For its entries, a group uses
+ * the session of the set (`SHARED_ROWS`). The session for leftovers names no owner,
+ * and only deletes (`leftoversSessionPolicy`).
  */
-interface ReachedLibrary {
-  readonly libraryId: LibraryId;
-  readonly reaches: "own" | "view" | "set" | "set-files";
-}
+type ReachedLibrary =
+  | { readonly libraryId: LibraryId; readonly reaches: "own" | "view" | "set" | "set-files" }
+  | typeof LEFTOVERS;
+
+/** The leftovers of shared files, in all sets and groups of an app. */
+const LEFTOVERS = { libraryId: null, reaches: "leftovers" } as const;
 
 /**
  * One app session. The fields change in place when `renewAppCreds` replaces
@@ -1051,7 +1059,9 @@ export function validateAppHmac(
  *
  * The session of a view of another person's library carries the owner's tag and
  * a policy that leaves it reading alone (`view-session.ts`). The sessions of a
- * set carry the set's ID as the tag, one for the rows and one for the files.
+ * set carry the set's ID as the tag, one for the rows and one for the files, and
+ * the session for the files of a group carries the group's ID. The session for
+ * leftovers has no tag.
  */
 async function getAppCreds(
   appId: string,
@@ -1083,7 +1093,9 @@ async function getAppCreds(
       RoleArn: appRoleArn,
       RoleSessionName: `lambda-app-${appId}-${Date.now()}`,
       DurationSeconds: 900,
-      ...(reached !== null ? { Tags: [{ Key: SESSION_USER_TAG, Value: reached.libraryId }] } : {}),
+      ...(reached !== null && reached.libraryId !== null
+        ? { Tags: [{ Key: SESSION_USER_TAG, Value: reached.libraryId }] }
+        : {}),
       ...(reached?.reaches === "set"
         ? {
             Policy: setSessionPolicy({
@@ -1094,7 +1106,16 @@ async function getAppCreds(
           }
         : {}),
       ...(reached?.reaches === "set-files"
-        ? { Policy: setFilesSessionPolicy({ bucket: requiredEnv("S3_BUCKET"), appId }) }
+        ? {
+            Policy: setFilesSessionPolicy({
+              bucket: requiredEnv("S3_BUCKET"),
+              appId,
+              ownerId: reached.libraryId,
+            }),
+          }
+        : {}),
+      ...(reached?.reaches === "leftovers"
+        ? { Policy: leftoversSessionPolicy({ bucket: requiredEnv("S3_BUCKET"), appId }) }
         : {}),
       ...(reached?.reaches === "view"
         ? {
@@ -1123,10 +1144,18 @@ async function getAppCreds(
   };
   credentialCache.set(cacheKey, creds);
   if (reached?.reaches === "set") {
-    // The session for the files of the set opens no database, so nothing refuses
-    // one of a role that a reinstall deleted. It therefore never outlives the
-    // session for the entries, which each request about a file opens first.
-    credentialCache.delete(credentialCacheKey(appId, { ...reached, reaches: "set-files" }));
+    // A session for shared files opens no database, so nothing refuses one of a
+    // role that a reinstall deleted. Those of the set, of each group and of the
+    // leftovers therefore never outlive the session for the entries, which each
+    // request about a file opens first. Ended sessions go, too, because every
+    // group adds one.
+    for (const [key, { session, expiresAt }] of credentialCache) {
+      const kind = session.reached?.reaches;
+      const ofFiles = kind === "set-files" || kind === "leftovers";
+      if ((ofFiles && session.appId === appId) || expiresAt <= Date.now()) {
+        credentialCache.delete(key);
+      }
+    }
   }
   return creds;
 }
@@ -4807,13 +4836,9 @@ async function handleEvent(
           },
           openPlatform: () => platformClient(accountId, toClose),
           clock: (client) => makeSetClock(client, set),
-          openFiles: async () =>
-            makeStorage(
-              await getAppCreds(appId, accountId, {
-                ...SHARED_ROWS,
-                reaches: "set-files",
-              }),
-            ),
+          openFiles: async ({ libraryId }) =>
+            makeStorage(await getAppCreds(appId, accountId, { libraryId, reaches: "set-files" })),
+          openLeftovers: async () => makeStorage(await getAppCreds(appId, accountId, LEFTOVERS)),
         },
       );
     }

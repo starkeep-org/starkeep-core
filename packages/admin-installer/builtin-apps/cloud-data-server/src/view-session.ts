@@ -1,5 +1,3 @@
-import { EVERYONE_SET_ID } from "@starkeep/protocol-primitives";
-
 /** What every session policy names. */
 interface SessionPlace {
   region: string;
@@ -26,17 +24,45 @@ export function setSessionPolicy(place: SessionPlace): string {
 
 /**
  * The AWS session for the bytes of an app's shared files (STA-463). It reaches
- * the files of this app's set alone, and no database. Every link to a shared
- * file ends with it.
+ * the files of one owner alone, which is the set of all users or one group, and no
+ * database. Every link to a shared file ends with it.
  */
-export function setFilesSessionPolicy({ bucket, appId }: { bucket: string; appId: string }) {
+export function setFilesSessionPolicy({
+  bucket,
+  appId,
+  ownerId,
+}: {
+  bucket: string;
+  appId: string;
+  /** The ID of the set or of the group. */
+  ownerId: string;
+}) {
   return JSON.stringify({
     Version: "2012-10-17",
     Statement: [
       {
         Effect: "Allow",
         Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
-        Resource: `arn:aws:s3:::${bucket}/apps/${appId}/${EVERYONE_SET_ID}/syncable/*`,
+        Resource: `arn:aws:s3:::${bucket}/apps/${appId}/${ownerId}/syncable/*`,
+      },
+    ],
+  });
+}
+
+/**
+ * The AWS session of the cleanup of shared files (STA-625). One cleanup can meet
+ * the leftovers of many groups, so this session names no owner. It deletes files of
+ * the app's sets and groups, and it reads, stores and signs nothing. The ID of a
+ * person never starts with `set-`, so no personal file stands below the prefix.
+ */
+export function leftoversSessionPolicy({ bucket, appId }: { bucket: string; appId: string }) {
+  return JSON.stringify({
+    Version: "2012-10-17",
+    Statement: [
+      {
+        Effect: "Allow",
+        Action: "s3:DeleteObject",
+        Resource: `arn:aws:s3:::${bucket}/apps/${appId}/set-*/syncable/*`,
       },
     ],
   });

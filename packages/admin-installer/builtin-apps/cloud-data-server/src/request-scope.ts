@@ -106,9 +106,9 @@ export type SetScope = DecidedScope & {
 };
 
 /**
- * The person reads the entries of one group, and changes them with the right to
- * write. The type differs from {@link SetScope}, so code for the files and the
- * names of all users refuses a group.
+ * The person reads the entries and the files of one group, and changes them with
+ * the right to write. The type differs from {@link SetScope}, so code for the
+ * addresses of all users refuses a group.
  */
 export type GroupScope = DecidedScope & {
   readonly reaches: "group";

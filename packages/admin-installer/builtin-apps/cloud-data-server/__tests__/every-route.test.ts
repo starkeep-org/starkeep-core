@@ -339,8 +339,8 @@ function actAs(name: AccountName): void {
     .on(/"app_data"\."planner___starkeep_(set_tasks|node_watermarks)"/, []);
   // One file of the set, whose bytes have arrived.
   db.on(/^select "shared_files_enabled" from/, [{ shared_files_enabled: true }])
-    .on(/^select coalesce\(sum/, [{ bytes: "7" }])
-    .on(/^select "id" from "app_data"\."planner___starkeep_shared_files"/, [])
+    .on(/^select "user_id", sum\(/, [{ user_id: "set-everyone", bytes: "7" }])
+    .on(/^select "user_id", "id" from "app_data"\."planner___starkeep_shared_files"/, [])
     .on(/^(select|insert into|update) .*"app_data"\."planner___starkeep_shared_files"/, [
       { id: FILE_ID, mime_type: "image/png", size_bytes: "7", content_hash: FILE_HASH },
     ]);
@@ -1697,7 +1697,17 @@ const GROUP_REQUESTS = [
   ["POST", `${SETS}/${GROUP}/db/tasks`, { row: { id: "t1" } }],
   ["PATCH", `${SETS}/${GROUP}/db/tasks`, { where: { id: "t1" }, patch: { title: "x" } }],
   ["DELETE", `${SETS}/${GROUP}/db/tasks`, { where: { id: "t1" } }],
+  [
+    "POST",
+    `${SETS}/${GROUP}/files`,
+    { mimeType: "image/png", sizeBytes: 7, contentHash: FILE_HASH },
+  ],
+  ["POST", `${SETS}/${GROUP}/files/${FILE_ID}/keep`],
+  ["POST", `${SETS}/${GROUP}/files/links`, { files: [{ id: FILE_ID, name: "sketch.png" }] }],
+  ["DELETE", `${SETS}/${GROUP}/files/${FILE_ID}`],
 ] as const;
+/** The requests of a group about its files. */
+const GROUP_FILE_REQUESTS = GROUP_REQUESTS.filter(([, subPath]) => subPath.includes("/files"));
 
 describe("a group of an app", () => {
   it("answers no door but the app's server, also with the mark (ACCESS-635)", async () => {
@@ -1732,6 +1742,79 @@ describe("a group of an app", () => {
         });
         expect(res.statusCode, label).toBe(account.app.status);
         expectNothingReached(label, []);
+      }
+    }
+  });
+});
+
+describe("the files of a group", () => {
+  /** One request of the app's server for the owner of the group. */
+  const askOwner = async (
+    [method, subPath, body]: (typeof GROUP_FILE_REQUESTS)[number],
+    { appServer = true, registry = { group_files_enabled: true as boolean | null } } = {},
+  ) => {
+    actAs("member");
+    db.on(/^select .*"platform"\."app_groups"/s, ({ values }) => [
+      { owner_user_id: values[0], can: null },
+    ])
+      .on(/^select "group_tables_json" from/, [{ group_tables_json: SHARED_TABLES }])
+      .on(/^select "group_files_enabled" from/, [registry]);
+    return DOORS["the app's server"].send({
+      method,
+      subPath,
+      body: body && JSON.stringify(body),
+      appServer,
+    });
+  };
+
+  it("open through a session and keys of the group alone", async () => {
+    expect(GROUP_FILE_REQUESTS).toHaveLength(4);
+    for (const request of GROUP_FILE_REQUESTS) {
+      const label = request.join(" ");
+      const res = await askOwner(request);
+      expect(res.statusCode, `${label}: ${res.body}`).toBe(200);
+      const folder = `apps/planner/${GROUP}/syncable/`;
+      const keys = s3Mock.calls().map(({ args }) => (args[0].input as { Key: string }).Key);
+      const links = [...res.body.matchAll(/https:\/\/[^/"]+\/([^?"]+)\?/g)].map(([, key]) => key!);
+      expect(
+        [...keys, ...links].filter((key) => !key.startsWith(folder)),
+        label,
+      ).toEqual([]);
+      const ofFiles = stsMock
+        .commandCalls(AssumeRoleCommand)
+        .map(({ args }) => args[0].input)
+        .filter(({ Policy }) => Policy?.includes("s3:"));
+      for (const { Tags, Policy } of ofFiles) {
+        expect(Tags, label).toEqual([{ Key: "starkeep:userId", Value: GROUP }]);
+        const { Statement } = JSON.parse(Policy!) as { Statement: { Resource: string }[] };
+        expect(
+          Statement.map((s) => s.Resource),
+          label,
+        ).toEqual([`arn:aws:s3:::fake-bucket/${folder}*`]);
+      }
+    }
+  });
+
+  // The pass above shows that the same requests succeed with the mark.
+  it("stay shut without the mark of the app's server (APP-DATA-765)", async () => {
+    for (const request of GROUP_FILE_REQUESTS) {
+      const label = request.join(" ");
+      const res = await askOwner(request, { appServer: false });
+      expect(res.statusCode, label).toBe(403);
+      expect(JSON.parse(res.body), label).toMatchObject({ code: "app-server-only" });
+      expect(db.calls(/_starkeep_shared_files"/), label).toEqual([]);
+      expect(s3Mock.calls(), label).toHaveLength(0);
+    }
+  });
+
+  it("do not exist in an app that keeps none in groups, whatever else it keeps", async () => {
+    for (const request of GROUP_FILE_REQUESTS) {
+      for (const group_files_enabled of [false, null]) {
+        const res = await askOwner(request, { registry: { group_files_enabled } });
+        expect(res.statusCode, request.join(" ")).toBe(404);
+        expect(JSON.parse(res.body)).toEqual({ error: "Not found" });
+        expect(db.calls(/_starkeep_shared_files"/)).toEqual([]);
+        expect(s3Mock.calls()).toHaveLength(0);
       }
     }
   });

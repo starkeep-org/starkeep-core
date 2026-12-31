@@ -1,18 +1,22 @@
 /**
- * Shared files (STA-463): the files that all users of an app keep together. The
- * addresses stand below `/apps/<app>/app-data/sets/<set>/files`:
+ * Shared files: the files that all users of an app keep together (STA-463), and
+ * those of the app's groups (STA-625). The addresses stand below
+ * `/apps/<app>/app-data/sets/<set or group>/files`:
  *
  * - `POST /` starts an upload and answers an ID and a link that takes the bytes.
  * - `POST /<id>/keep` confirms the file once the bytes are there.
  * - `POST /links` answers links that open confirmed files.
  * - `DELETE /<id>` removes a file.
  *
- * The app decides which of its users opens, adds and removes a file, so only the
- * app's own server code gets here. Starkeep decides everything else: the ID, the
- * limits, and the headers under which a browser gets a file.
+ * Only the app's own server code gets here. For a file of all users, the app
+ * decides who opens, adds and removes it. For a file of a group, the scope says
+ * what the person may do, from the group's list. Starkeep decides everything else:
+ * the ID, the limits, and the headers under which a browser gets a file.
  *
- * **No request here touches another file.** Every key comes from
- * {@link sharedFileKey}, and {@link SharedFileBytes} takes no other text.
+ * **No request here touches a file of another set or group.** Every key comes from
+ * {@link sharedFileKey}, and {@link SharedFileBytes} takes no other text. The one
+ * exception is {@link deleteLeftovers}, which has keys and a session of its own and
+ * can only delete.
  */
 import { randomUUID } from "node:crypto";
 import { sharedFileHeaders } from "@starkeep/app-client/content-disposition";
@@ -22,6 +26,8 @@ import {
   FILE_NOT_ARRIVED,
   NO_SUCH_FILE,
   FILE_TOO_LARGE,
+  GROUP_ID_PATTERN,
+  READ_ONLY,
   SHARED_FILES_MAX_BYTES,
   SHARED_FILE_LINK_SECONDS,
   SHARED_FILE_MAX_BYTES,
@@ -34,12 +40,15 @@ import {
   type SignedUrlOptions,
 } from "@starkeep/storage-adapter";
 import {
+  DsqlFileRoom,
   DsqlSharedFiles,
+  ReadOnly,
   type AnnouncedSharedFile,
   type DatabaseClient,
+  type StoredFile,
 } from "@starkeep/storage-aurora-dsql";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
-import type { SetScope } from "./request-scope.js";
+import type { GroupScope, SetScope } from "./request-scope.js";
 
 /** The most files that one request asks links for. */
 const MAX_LINKS = 100;
@@ -54,12 +63,31 @@ export type SharedFileKey = string & { readonly [keyBrand]: true };
 
 const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** The storage key of the file `id` of the app's set, or null for an ID that Starkeep never gives. */
-export function sharedFileKey(scope: SetScope, id: string): SharedFileKey | null {
-  if (scope.reaches !== "set" || scope.libraryId !== EVERYONE_SET_ID || !FILE_ID.test(id)) {
-    return null;
-  }
+/** Whose files a request reaches: those of all users of the app, or of one group. */
+export type FileScope = SetScope | GroupScope;
+
+/**
+ * The storage key of the file `id` of the scope's set or group, or null for an ID
+ * that Starkeep never gives.
+ */
+export function sharedFileKey(scope: FileScope, id: string): SharedFileKey | null {
+  const isOwner =
+    scope.reaches === "group"
+      ? GROUP_ID_PATTERN.test(scope.libraryId)
+      : scope.reaches === "set" && scope.libraryId === EVERYONE_SET_ID;
+  if (!isOwner || !FILE_ID.test(id)) return null;
   return `${appSyncableObjectPrefix(scope.appId, scope.libraryId)}${id}` as SharedFileKey;
+}
+
+declare const leftoverBrand: unique symbol;
+/** The storage key of a leftover, which no function signs. Only {@link leftoverKey} makes one. */
+export type LeftoverKey = string & { readonly [leftoverBrand]: true };
+
+/** The storage key of a leftover of any set or group of the app. */
+function leftoverKey(appId: string, { ownerId, id }: StoredFile): LeftoverKey | null {
+  const isOwner = ownerId === EVERYONE_SET_ID || GROUP_ID_PATTERN.test(ownerId);
+  if (!isOwner || !FILE_ID.test(id)) return null;
+  return `${appSyncableObjectPrefix(appId, ownerId)}${id}` as LeftoverKey;
 }
 
 /** What a request about shared files does with the storage. */
@@ -68,6 +96,11 @@ export interface SharedFileBytes {
   getSignedUrl(key: SharedFileKey, options: SignedUrlOptions): Promise<string>;
   stat(key: SharedFileKey): Promise<ObjectFacts | null>;
   delete(key: SharedFileKey): Promise<void>;
+}
+
+/** What the cleanup does with the storage. It opens nothing and stores nothing. */
+export interface LeftoverBytes {
+  delete(key: LeftoverKey): Promise<void>;
 }
 
 // ---- The requests ----------------------------------------------------------
@@ -89,20 +122,27 @@ export function fileRequestOf(method: string, path: string): FileRequest | null 
   return null;
 }
 
-interface Connections {
-  readonly client: DatabaseClient;
-  openFiles(): Promise<SharedFileBytes>;
+/** The connections of the answers. Each session of the storage opens on first use. */
+export interface FileConnections {
+  /** The bytes of the scope's files, through a session that reaches no others. */
+  openFiles(scope: FileScope): Promise<SharedFileBytes>;
+  /** The leftovers of the whole app, through a session that only deletes. */
+  openLeftovers(): Promise<LeftoverBytes>;
 }
+type Connections = FileConnections & { readonly client: DatabaseClient };
 
-const rowsOf = ({ appId, libraryId }: SetScope, client: DatabaseClient) =>
+const rowsOf = ({ appId, libraryId }: FileScope, client: DatabaseClient) =>
   new DsqlSharedFiles(client, appId, libraryId);
 
 export async function answerFileRequest(
-  scope: SetScope,
+  scope: FileScope,
   request: FileRequest,
   body: string,
   connections: Connections,
 ): Promise<APIGatewayResponse> {
+  if (request.kind !== "links" && !scope.mayWrite) {
+    return clientErr(new ReadOnly().message, 403, READ_ONLY);
+  }
   switch (request.kind) {
     case "start": {
       const file = announcedFile(body);
@@ -169,19 +209,21 @@ function askedFiles(body: string): readonly AskedFile[] | string {
 // ---- The four calls --------------------------------------------------------
 
 async function startFile(
-  scope: SetScope,
+  scope: FileScope,
   file: AnnouncedSharedFile,
-  { client, openFiles }: Connections,
+  connections: Connections,
 ): Promise<APIGatewayResponse> {
   if (file.sizeBytes > SHARED_FILE_MAX_BYTES) {
     const limit = SHARED_FILE_MAX_BYTES / 1024 ** 2;
     return clientErr(`A shared file may hold at most ${limit} MB`, 400, FILE_TOO_LARGE);
   }
-  const bytes = await openFiles();
-  const rows = rowsOf(scope, client);
-  await deleteLeftovers(scope, rows, bytes);
-  // Two uploads that start together may pass the limit by their own size.
-  if ((await rows.totalBytes()) + file.sizeBytes > SHARED_FILES_MAX_BYTES) {
+  const { client } = connections;
+  const bytes = await connections.openFiles(scope);
+  await deleteLeftovers(scope, connections);
+  // One limit counts over all files of the app, in whichever set or group they
+  // are. Two uploads that start together may pass it by their own size.
+  const taken = await new DsqlFileRoom(client, scope.appId).totalBytes();
+  if (taken + file.sizeBytes > SHARED_FILES_MAX_BYTES) {
     const limit = SHARED_FILES_MAX_BYTES / 1024 ** 3;
     return clientErr(
       `The shared files of an app may hold at most ${limit} GB together. Remove some of them first.`,
@@ -190,7 +232,7 @@ async function startFile(
     );
   }
   const id = randomUUID();
-  await rows.start(id, scope.personId, file);
+  await rowsOf(scope, client).start(id, scope.personId, file);
   const checksumSha256 = sha256HexToBase64(file.contentHash);
   const url = await bytes.getSignedPutUrl(sharedFileKey(scope, id)!, {
     expiresIn: SHARED_FILE_LINK_SECONDS,
@@ -208,7 +250,7 @@ async function startFile(
  * could otherwise attach the file to an own entry and open it again.
  */
 async function keepFile(
-  scope: SetScope,
+  scope: FileScope,
   id: string,
   { client, openFiles }: Connections,
 ): Promise<APIGatewayResponse> {
@@ -218,7 +260,7 @@ async function keepFile(
   const { mimeType, sizeBytes } = file;
   const kept = ok({ id, mimeType, sizeBytes });
   if (file.kept) return kept;
-  const facts = await (await openFiles()).stat(sharedFileKey(scope, id)!);
+  const facts = await (await openFiles(scope)).stat(sharedFileKey(scope, id)!);
   if (
     facts === null ||
     facts.sizeBytes !== sizeBytes ||
@@ -233,14 +275,14 @@ const noFile = () => clientErr("No such file", 404, NO_SUCH_FILE);
 
 /** The links of the confirmed files among `files`. The answer leaves out every other one. */
 async function linksOf(
-  scope: SetScope,
+  scope: FileScope,
   files: readonly AskedFile[],
   { client, openFiles }: Connections,
 ): Promise<APIGatewayResponse> {
   const ids = [...new Set(files.map(({ id }) => id))].filter((id) => FILE_ID.test(id));
   const types = await rowsOf(scope, client).keptTypes(ids);
   if (types.size === 0) return ok({ links: [] });
-  const bytes = await openFiles();
+  const bytes = await openFiles(scope);
   const links = await Promise.all(
     files.flatMap(({ id, name }) => {
       const type = types.get(id);
@@ -264,43 +306,50 @@ async function linksOf(
  * while the row is there, and deletes the bytes again.
  */
 async function removeFile(
-  scope: SetScope,
+  scope: FileScope,
   id: string,
-  { client, openFiles }: Connections,
+  connections: Connections,
 ): Promise<APIGatewayResponse> {
-  const rows = rowsOf(scope, client);
-  if (!(await rows.remove(id))) return noFile();
-  const bytes = await openFiles();
+  if (!(await rowsOf(scope, connections.client).remove(id))) return noFile();
+  const bytes = await connections.openFiles(scope);
   await bytes.delete(sharedFileKey(scope, id)!);
-  await deleteLeftovers(scope, rows, bytes);
+  await deleteLeftovers(scope, connections);
   return ok({ id });
 }
 
 /**
  * Delete some uploads that the app never confirmed, and what is left of removed
- * files. No entry names such a file, because an app confirms a file before it
- * stores the entry. The bytes go first, so no bytes stay without a row. A file
- * that the app may still confirm is younger, by the same clock.
+ * files. They may be in any set or group of the app, because nobody may ever send
+ * another request for the group of a leftover. No entry names such a file, because
+ * an app confirms a file before it stores the entry. The bytes go first, so no
+ * bytes stay without a row. A file that the app may still confirm is younger, by
+ * the same clock.
  *
  * A failure leaves the leftovers for the next request and never fails this one.
  */
 async function deleteLeftovers(
-  scope: SetScope,
-  rows: DsqlSharedFiles,
-  bytes: SharedFileBytes,
+  { appId }: FileScope,
+  { client, openLeftovers }: Connections,
 ): Promise<void> {
   try {
-    const ids = await rows.leftovers(MAX_LEFTOVERS);
+    const room = new DsqlFileRoom(client, appId);
+    const files = await room.leftovers(MAX_LEFTOVERS);
+    if (files.length === 0) return;
+    const bytes = await openLeftovers();
     const deleted = await Promise.allSettled(
-      ids.map((id) => bytes.delete(sharedFileKey(scope, id)!)),
+      files.map(async (file) => {
+        const key = leftoverKey(appId, file);
+        if (key === null) throw new Error("the row names no file of a set or a group");
+        await bytes.delete(key);
+      }),
     );
-    const gone = ids.filter((_id, i) => deleted[i]!.status === "fulfilled");
-    if (gone.length < ids.length) {
+    const gone = files.filter((_file, i) => deleted[i]!.status === "fulfilled");
+    if (gone.length < files.length) {
       console.warn(
-        `[shared-files] ${ids.length - gone.length} leftovers stay for the next request`,
+        `[shared-files] ${files.length - gone.length} leftovers stay for the next request`,
       );
     }
-    await rows.forget(gone);
+    await room.forget(gone);
   } catch (err) {
     console.warn("[shared-files] deleting the leftovers failed:", err);
   }

@@ -14,6 +14,7 @@ import { describe, expect, test } from "vitest";
 import { buildContext } from "../src/contexts";
 import { simulateOne } from "../src/simulate";
 import {
+  leftoversSessionPolicy,
   setFilesSessionPolicy,
   setSessionPolicy,
   viewSessionPolicy,
@@ -29,8 +30,8 @@ const INPUT = {
 // the policy's own `starkeep-files-*`, which would allow every key.
 const BUCKET = "arn:aws:s3:::starkeep-files-000000000000-us-east-2";
 
-function context(name: string, user: string | null) {
-  const ctx = buildContext(name, INPUT);
+function context(name: string, user: string | null, bootstrapVersion?: 1 | 2) {
+  const ctx = buildContext(name, { ...INPUT, ...(bootstrapVersion ? { bootstrapVersion } : {}) });
   const vars = { ...ctx.contextVariables };
   delete vars["aws:PrincipalTag/starkeep:userId"];
   return {
@@ -233,7 +234,11 @@ describe("the files that all users of an app keep together", () => {
   const CLUSTER = `arn:aws:dsql:${INPUT.region}:${INPUT.accountId}:cluster/abc123`;
   const ACTIONS = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"] as const;
   const policies = {
-    files: setFilesSessionPolicy({ bucket: BUCKET.replace("arn:aws:s3:::", ""), appId: "photos" }),
+    files: setFilesSessionPolicy({
+      bucket: BUCKET.replace("arn:aws:s3:::", ""),
+      appId: "photos",
+      ownerId: SET,
+    }),
     entries: setSessionPolicy({
       region: INPUT.region,
       accountId: INPUT.accountId,
@@ -292,5 +297,83 @@ describe("the files that all users of an app keep together", () => {
       expect(await session(action, FILE, "entries"), action).toBe(false);
     }
     expect(await session("dsql:DbConnect", CLUSTER, "entries")).toBe(true);
+  });
+});
+
+// The files of a group have a session of their own, with the group's ID as the tag
+// and in the policy. The cleanup meets the leftovers of many groups, so its session
+// has no tag and a policy that only deletes (STA-625).
+describe.each([1, 2] as const)("the files of a group, under bootstrap version %i", (version) => {
+  const group = (letter: string) => `set-5b7a4d1e-0000-4000-8000-00000000000${letter}`;
+  const [G, OTHER] = [group("a"), group("b")];
+  const file = (owner: string, app = "photos") =>
+    `${BUCKET}/apps/${app}/${owner}/syncable/5b7a4d1e-0000-4000-8000-000000000001`;
+  const place = { bucket: BUCKET.replace("arn:aws:s3:::", ""), appId: "photos" };
+  const CLUSTER = `arn:aws:dsql:${INPUT.region}:${INPUT.accountId}:cluster/abc123`;
+  const allows = async (
+    action: string,
+    resource: string,
+    { tag, policy }: { tag: string | null; policy?: string },
+  ) => {
+    const r = await simulateOne(
+      context("runtime-app", tag, version),
+      INPUT.accountId,
+      action,
+      resource,
+      undefined,
+      policy === undefined ? undefined : (JSON.parse(policy) as unknown),
+    );
+    expect(r.errorMessage).toBeUndefined();
+    return r.verdict === "Allowed";
+  };
+  const ACTIONS = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"] as const;
+  const ofGroup = setFilesSessionPolicy({ ...place, ownerId: G });
+  const cleanup = { tag: null, policy: leftoversSessionPolicy(place) };
+
+  test("open through the session of the group, which reaches no other file", async () => {
+    for (const action of ACTIONS) {
+      expect(await allows(action, file(G), { tag: G, policy: ofGroup }), action).toBe(true);
+      for (const other of [
+        file(OTHER),
+        file("set-everyone"),
+        file("user-a"),
+        file(G, "notes"),
+        `${BUCKET}/common-data/${G}/image/ab/abc`,
+      ]) {
+        const label = `${action} ${other}`;
+        expect(await allows(action, other, { tag: G, policy: ofGroup }), label).toBe(false);
+        // The tag and the policy each hold without the other.
+        expect(await allows(action, other, { tag: G }), label).toBe(
+          other.startsWith(`${BUCKET}/common-data/`),
+        );
+      }
+      expect(await allows(action, file(OTHER), { tag: OTHER, policy: ofGroup }), action).toBe(
+        false,
+      );
+    }
+    expect(await allows("dsql:DbConnect", CLUSTER, { tag: G, policy: ofGroup })).toBe(false);
+  });
+
+  test("are deleted, and never read or stored, by the session of the cleanup", async () => {
+    for (const owner of [G, OTHER, "set-everyone"]) {
+      expect(await allows("s3:DeleteObject", file(owner), cleanup), owner).toBe(true);
+      expect(await allows("s3:GetObject", file(owner), cleanup), owner).toBe(false);
+      expect(await allows("s3:PutObject", file(owner), cleanup), owner).toBe(false);
+    }
+    for (const action of ACTIONS) {
+      for (const other of [
+        file("user-a"),
+        file(G, "notes"),
+        `${BUCKET}/apps/photos/.keep`,
+        `${BUCKET}/common-data/user-a/image/ab/abc`,
+        `${BUCKET}/common-data/${G}/image/ab/abc`,
+      ]) {
+        expect(await allows(action, other, cleanup), `${action} ${other}`).toBe(false);
+      }
+    }
+    // The policy alone keeps the personal files of the app out of reach.
+    expect(await allows("s3:DeleteObject", file("user-a"), { tag: null })).toBe(true);
+    expect(await allows("dsql:DbConnect", CLUSTER, cleanup)).toBe(false);
+    expect(await allows("s3:ListBucket", BUCKET, cleanup)).toBe(false);
   });
 });

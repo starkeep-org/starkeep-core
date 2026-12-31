@@ -16,7 +16,7 @@ import {
   waitUntilFunctionActiveV2,
 } from "@aws-sdk/client-lambda";
 import { build } from "esbuild";
-import type { SessionInput, SessionResult } from "./function.js";
+import type { GroupSessionResult, SessionInput, SessionResult } from "./function.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -40,12 +40,22 @@ export async function bundleSessionFunction(): Promise<Uint8Array> {
   }
 }
 
-/** What the session for shared files may do, by place. */
-export async function trySession(
+/** What the session for the files of all users may do, by place. */
+export const trySession = (stackPrefix: string, accountId: string, input: SessionInput) =>
+  callFunction<SessionResult>(stackPrefix, accountId, input);
+
+/** What the session for the files of a group and the one of the cleanup may do, by place. */
+export const tryGroupSessions = (
+  stackPrefix: string,
+  accountId: string,
+  input: SessionInput & { otherGroup: string },
+) => callFunction<GroupSessionResult>(stackPrefix, accountId, input);
+
+async function callFunction<T>(
   stackPrefix: string,
   accountId: string,
   input: SessionInput,
-): Promise<SessionResult> {
+): Promise<T> {
   const lambda = new LambdaClient({ region: input.region });
   // The role may write the logs of functions with this start of the name.
   const FunctionName = `${stackPrefix}-app-cloud-data-server-files-proof`;
@@ -67,7 +77,7 @@ export async function trySession(
     );
     const text = Buffer.from(answer.Payload ?? []).toString("utf-8");
     if (answer.FunctionError) throw new Error(`The function failed: ${text}`);
-    return JSON.parse(text) as SessionResult;
+    return JSON.parse(text) as T;
   } finally {
     await lambda.send(new DeleteFunctionCommand({ FunctionName })).catch((err: Error) => {
       if (err.name !== "ResourceNotFoundException") throw err;
