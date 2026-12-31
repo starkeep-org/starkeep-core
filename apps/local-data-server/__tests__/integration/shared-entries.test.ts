@@ -18,7 +18,11 @@ import {
   signedInPerson,
 } from "@starkeep/app-client";
 import type { DeclaredSharedTable } from "@starkeep/common-data-api";
-import { serializeHLC, type SharedExchangeRequest } from "@starkeep/protocol-primitives";
+import {
+  EVERYONE_SET_ID,
+  serializeHLC,
+  type SharedExchangeRequest,
+} from "@starkeep/protocol-primitives";
 import {
   startFakeCloud,
   startLocalDataServer,
@@ -311,6 +315,13 @@ describe("the sync of an app with a copy", () => {
     };
     try {
       await addSharedEntry(APP, "todos", { id: "rows2", title: "Figs" }, callerOf(sam));
+      expect(await syncRows()).toEqual(waits);
+      expect(await everywhere()).not.toContain("Figs");
+      // The cloud names the person's set and nothing in it, as while it removes the app.
+      shared.exchange = async () => ({
+        member: [{ id: EVERYONE_SET_ID, kind: "everyone" }],
+        sets: [],
+      });
       expect(await syncRows()).toEqual(waits);
       expect(await everywhere()).not.toContain("Figs");
     } finally {

@@ -24,7 +24,7 @@ type Exchange = SyncExchangeRequest & { shared?: unknown };
 let exchanges: Exchange[];
 /** What the cloud does with each exchange, and with nothing left, it answers both parts. */
 let cloud: (() => unknown)[];
-let outcomes: { moved: boolean; more: boolean }[];
+let outcomes: { moved: boolean; more: boolean; unanswered?: true }[];
 let taken: unknown[];
 let refusals: number;
 let request: () => { request: { sets: never[] }; sent: number } | null;
@@ -145,6 +145,22 @@ describe("a sync", () => {
     request = () => null;
     await one.sync(rounds(one, 1), running);
     expect(one.inStep).toBe(true);
+  });
+
+  it("is not in step when the cloud answers nothing about the shared entries, and asks no more", async () => {
+    const one = transport();
+    await one.sync(rounds(one, 1), running);
+    expect(one.inStep).toBe(true);
+    outcomes = [{ ...REST, unanswered: true }];
+    await one.sync(rounds(one, 1), running);
+    expect(one.inStep).toBe(false);
+    await one.sync(rounds(one, 1), running);
+    expect(one.inStep).toBe(true);
+    // A cloud that knows no shared part.
+    cloud = [() => personal];
+    await one.sync(rounds(one, 1), running);
+    expect(one.inStep).toBe(false);
+    expect(exchanges).toHaveLength(4);
   });
 
   it("sends nothing about shared entries for an app or a person without a copy", async () => {

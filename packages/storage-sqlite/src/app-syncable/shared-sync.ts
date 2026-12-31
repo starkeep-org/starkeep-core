@@ -159,9 +159,16 @@ export interface SharedAnswerOutcome {
    * each keep it going until the app pauses.
    */
   readonly more: boolean;
+  /** Set for an answer that tells this copy nothing, so nobody knows what the copy lacks. */
+  readonly unanswered?: true;
 }
 
-const NOTHING: SharedAnswerOutcome = { changed: false, moved: false, more: false };
+const NOTHING: SharedAnswerOutcome = {
+  changed: false,
+  moved: false,
+  more: false,
+  unanswered: true,
+};
 /** The next request goes on from what the other answer brought. */
 const OVERTAKEN: SharedAnswerOutcome = { changed: false, moved: true, more: true };
 
