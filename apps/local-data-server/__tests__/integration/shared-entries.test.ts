@@ -18,7 +18,7 @@ import {
   signedInPerson,
 } from "@starkeep/app-client";
 import type { DeclaredSharedTable } from "@starkeep/common-data-api";
-import { serializeHLC } from "@starkeep/protocol-primitives";
+import { serializeHLC, type SharedExchangeRequest } from "@starkeep/protocol-primitives";
 import {
   startFakeCloud,
   startLocalDataServer,
@@ -276,6 +276,49 @@ describe("the sync of an app with a copy", () => {
       sam.cloud.latency.exchangeDelayMs = 0;
     }
   }, 60_000);
+
+  it("counts the shared entries in the answer to a sync of the rows alone", async () => {
+    const syncRows = async () => {
+      const answer = await ask(sam, "/sync/now?rows_only=1", post());
+      const { perApp } = (await answer.json()) as {
+        perApp: { appId: string; rowsComplete: boolean }[];
+      };
+      return Object.fromEntries(perApp.map((one) => [one.appId, one.rowsComplete]));
+    };
+    const inStep = { "starkeep-drive": true, [APP]: true };
+    const waits = { "starkeep-drive": true, [APP]: false };
+    const everywhere = async () => (await online("kim").list("todos")).map((row) => row["title"]);
+
+    await online("kim").add("todos", { id: "rows1", title: "Plums" });
+    expect(await syncRows()).toEqual(inStep);
+    expect(titles(sam)).toContain("Plums");
+
+    shared.failures.shared = true;
+    expect(await syncRows()).toEqual(waits);
+    shared.failures.shared = false;
+
+    // The cloud answers for the change of this computer that it goes on waiting.
+    const { exchange } = shared;
+    shared.exchange = async (appId, writer, request, roomBytes) => {
+      const { sets } = request as SharedExchangeRequest;
+      const none = { sets: sets.map((set) => ({ ...set, changes: [] })) };
+      const answer = await exchange(appId, writer, none, roomBytes);
+      if ("error" in answer) return answer;
+      const later = sets.flatMap(({ changes }) =>
+        changes.map(({ table, key }) => ({ table, key, result: "later" as const })),
+      );
+      return { ...answer, sets: answer.sets.map((set) => ({ ...set, answers: later })) };
+    };
+    try {
+      await addSharedEntry(APP, "todos", { id: "rows2", title: "Figs" }, callerOf(sam));
+      expect(await syncRows()).toEqual(waits);
+      expect(await everywhere()).not.toContain("Figs");
+    } finally {
+      shared.exchange = exchange;
+    }
+    expect(await syncRows()).toEqual(inStep);
+    expect(await everywhere()).toContain("Figs");
+  });
 
   it("takes the copy away with the app, and keeps the personal rows (ACCESS-995)", async () => {
     await syncNow(kim);
