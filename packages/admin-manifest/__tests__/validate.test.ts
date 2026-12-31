@@ -246,7 +246,7 @@ describe("id-bound privilege flags", () => {
       validateManifest(
         minimal({
           targets: ["cloud"],
-          protocolMinVersion: "1.7.0",
+          protocolMinVersion: "1.8.0",
           infraRequirements: {
             publicSharing: true,
             publicLinkPage: "assets/index.html",
@@ -282,8 +282,8 @@ describe("id-bound privilege flags", () => {
       [
         "for an older platform",
         {},
-        { protocolMinVersion: "1.6.0" },
-        'needs protocolMinVersion "1.7.0" or later (got "1.6.0")',
+        { protocolMinVersion: "1.7.0" },
+        'needs protocolMinVersion "1.8.0" or later (got "1.7.0")',
       ],
       ["outside the bundle", { publicLinkPage: "../index.html" }, {}, "must be a relative file"],
     ])("is refused %s", (_case, infra, over, reason) => {

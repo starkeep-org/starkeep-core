@@ -1932,7 +1932,7 @@ file in the manifest, and the cloud writes the link's title and picture into its
 head for chat apps:
 
 ```json
-"protocolMinVersion": "1.7.0",
+"protocolMinVersion": "1.8.0",
 "infraRequirements": {
   "publicSharing": true,
   "publicLinkPage": "assets/index.html"

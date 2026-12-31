@@ -4,7 +4,7 @@ import { publicPathCovers, type AppManifest } from "./schema.js";
 const WHERE = "infraRequirements.publicLinkPage";
 
 /** The first protocol version with the page of a public link. */
-const FIRST_PROTOCOL = "1.7.0";
+const FIRST_PROTOCOL = "1.8.0";
 
 /** Why the manifest's page for public links is not sound, one line each. Empty without a page. */
 export function publicLinkPageProblems(manifest: AppManifest): string[] {
