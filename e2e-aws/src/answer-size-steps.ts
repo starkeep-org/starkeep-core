@@ -570,6 +570,15 @@ async function oldAndNewComputer(cloud: Cloud, released: string): Promise<void> 
 /** Against a cloud of main: only the computer needs the update. */
 export async function stepsSendBefore(cloud: Cloud, released: string): Promise<void> {
   await oldAndNewComputer(cloud, released);
+  // The steps above pass on an updated cloud as well.
+  await step("the cloud has no limit of answers, because an answer above 6 MB fails", async () => {
+    // One writer alone, as in `before`: a second one would halve the rows of an answer.
+    await clear(cloud);
+    await plant(cloud, writer("e2e-phone"), 1_000, LONG);
+    const desktop = await computer(cloud, "e2e-send-old-cloud", released);
+    await assert.rejects(desktop.engine.sync());
+    expectFunctionFailed(desktop.answers);
+  });
 }
 
 export async function stepsSendAfter(
@@ -611,6 +620,7 @@ export async function stepsSendAfter(
       assert.equal(holding(desktop, prefix, text), count);
     }
     const units = await measures.units(from, to);
+    assert.ok(units > 0, "CloudWatch names no units of the import");
     return `${largestSent(laptop.answers)}, Max Memory Used: ${Math.max(...used)} MB, ${units.toFixed(1)} units`;
   });
 
