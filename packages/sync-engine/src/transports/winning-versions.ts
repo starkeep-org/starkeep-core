@@ -61,9 +61,9 @@ export function claimedBy(positions: Watermarks): (at: HLCTimestamp) => boolean 
 
 /**
  * Adds the versions that won over `lost` to `page`, whose rows take `used`
- * bytes, as far as the answer has room. Answers, per writer of the pushed rows, the time of the first one whose
- * version found no place. The version comes when the caller pushes that row
- * again.
+ * bytes, as far as the answer has room. Answers, per writer of the pushed rows,
+ * the time of the first one whose version found no place. The version comes when
+ * the caller pushes that row again.
  *
  * Every version comes from the scoped reads of the scan, so the caller gets
  * nothing here that an empty request would not return. A read that fails leaves
