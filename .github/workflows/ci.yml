@@ -159,6 +159,41 @@ jobs:
           path: specs/exchange-round/traces/
           retention-days: 14
 
+  # The TLA+ model of the offline copy of shared entries (specs/shared-copy). It
+  # has a job of its own, because the job above already takes most of its time.
+  # Advisory; branch protection requires the two Tier 1 jobs only.
+  shared-copy-model:
+    name: Shared-copy model (TLC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      # The same release as in exchange-round-model above.
+      TLA2TOOLS_VERSION: v1.7.4
+      TLA2TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Download tla2tools.jar
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" \
+            "https://github.com/tlaplus/tlaplus/releases/download/$TLA2TOOLS_VERSION/tla2tools.jar"
+          echo "$TLA2TOOLS_SHA256  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+      - run: ./check-all.sh
+        working-directory: specs/shared-copy
+        env:
+          QUICK: 1
+          TLA2TOOLS: ${{ runner.temp }}/tla2tools.jar
+          SECONDS_PER_MODEL: 180
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-copy-traces
+          path: specs/shared-copy/traces/
+          retention-days: 14
+
   # Integration: suites under each package's `__tests__/integration/`, which boot
   # a process, a socket or a database engine (the local data server as a child
   # process, the fake cloud on loopback, PGlite). Split in two jobs that run
