@@ -314,6 +314,8 @@ Every role may touch `platform.sign_in_handoffs`, because DSQL has no row-level 
 
 An app's pages answer only through CloudFront. CloudFront adds a secret header (`x-starkeep-origin`) to every request it forwards to the gateway and replaces any viewer-supplied header of that name. The session authorizer refuses a request without the header, and an origin authorizer that reads only the header sits on every route a `session` handler's `publicPaths` derive. On the gateway's execute-api hostname no app page or script loads, because that hostname belongs to the consent pages (see "An outside client's delegation"). The `Host` header cannot tell the two paths apart, because CloudFront forwards the gateway's own hostname. The broker's data plane under `/apps/<appId>/{data,files,sync,app-data}` stays reachable on the execute-api hostname, because app Lambdas call it there.
 
+The edge answers 404 to an address that holds a step up (`..`), in any spelling, on every way from the distribution to the gateway. The rule stands in the viewer-request functions (`STEP_UP_SOURCE` in `edge-functions.ts`), and a behavior that leads to the gateway needs a function with the rule, or one that passes exact addresses alone, as the pages of public links have.
+
 ### A device's credential
 
 A desktop that syncs — a computer running the local data server — presents one credential: an ID token from the device client, and nothing else. Phones no longer use the device client; see "A mobile app's credential".

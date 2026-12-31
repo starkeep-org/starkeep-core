@@ -1128,6 +1128,13 @@ Your app's pages answer only through the deployment's CloudFront address. On
 the API Gateway's own `execute-api` hostname the gateway refuses them, because
 that hostname serves the platform's consent pages (§7b).
 
+The CloudFront address answers 404 to a path that holds a step up, which is a
+segment `..`. The rule covers every spelling: percent-encoded once or several
+times, after a backslash, or with a space or a control character inside. A name
+such as `a..b.js`, `100%.jpg` or `AC\DC.jpg` passes once `encodeURIComponent`
+has encoded it. Put a value that may hold `/../`, such as a file's path, into
+the query, which the rule does not read.
+
 A route entry may also take the object form, `{ "route": "POST /mcp", "auth":
 "delegated" }`, to override the handler's `auth` on one path. API Gateway
 prefers a more specific route over `{proxy+}`, so the override governs that
@@ -2035,7 +2042,7 @@ public lands on sign-in too. The function leaves four kinds of request alone:
 - `/p/*`, the public-share viewer every app reserves, because a visitor
   holding a link has no session (§7h).
 
-The function is an optimization, not a gate: it keeps signed-out traffic off
+The redirect is an optimization, not a gate: it keeps signed-out traffic off
 your Lambda, and the gateway origin stays directly reachable (§10).
 
 The platform checks the page twice. Install refuses a manifest with a

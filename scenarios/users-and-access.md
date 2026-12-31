@@ -1700,6 +1700,85 @@ Scenario: [ACCESS-247] An app developer's page cannot show another app's pages i
   And "dice" opens as usual when the member visits it directly
 ```
 
+### Addresses that hold a step up
+
+A step up is a segment `..` in the path of an address, which programs read as "the folder above". A cloud's addresses hold none.
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1170] A visitor who asks for an address that holds a step up finds nothing
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > answers 404 in every spelling, on every host (ACCESS-1170, ACCESS-1171)"
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "every way from the edge to the gateway > answers 404 to an address that holds a step up (ACCESS-1170)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the edge answers 404 to an address that holds a step up, and passes every other name (ACCESS-1170)"
+  # Note: Browsers resolve a plain step up before they send an address, so a person who types one lands on the resolved address.
+  Given a cloud with an installed app
+  When a visitor sends a request for one of the app's addresses with a step up in it, written <spelling>
+  Then the visitor gets the status 404 with the text "Not found"
+
+  Examples:
+    | spelling                                       |
+    | as two dots                                    |
+    | with its dots or slashes percent-encoded       |
+    | with its dots or slashes encoded several times |
+    | with a backslash in place of a slash           |
+    | with a space or a control character inside     |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1171] A visitor finds nothing at an address that holds a step up, on every address of the cloud
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > answers 404 in every spelling, on every host (ACCESS-1170, ACCESS-1171)"
+  # Coverage: partial. No test sends such an address to an app's own address on a real cloud.
+  Given a cloud answers on the custom domain "cloud.example.com", and "dice" has its own address
+  When a visitor sends a request for <address> with a step up in it
+  Then the visitor gets the status 404 with the text "Not found"
+
+  Examples:
+    | address                                             |
+    | an app's page on the cloud's main address           |
+    | an app's page on the cloud's cloudfront.net address |
+    | a page of "dice" on its own address                 |
+    | a public link's file                                |
+    | the start of a sign-in                              |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1172] A member opens an app's page whose address holds the name <name>
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > is no name that only holds dots, percent signs, backslashes or other scripts (ACCESS-1172)"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > is told apart from an address that programs encoded four times, and from a long one"
+  # Coverage: partial. The tests show that the edge passes the address on unchanged. No test opens such a page in an app.
+  Given a member is signed in to a cloud app that writes a file's name into the address of the file's page
+  And the member has a file named "<name>"
+  When the member opens the file's page
+  Then the app shows the file
+
+  Examples:
+    | name           |
+    | a..b.js        |
+    | wait...        |
+    | 100%.jpg       |
+    | 100%25.jpg     |
+    | AC\\DC.jpg      |
+    | a+b c.txt      |
+    | 夏の写真..jpg  |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1173] An app developer's server receives no address that holds a step up
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "every way from the edge to the gateway > answers 404 to an address that holds a step up (ACCESS-1170)"
+  # Note: The rule stands in the cloud and needs no code in the app.
+  Given an app developer's app is installed in a cloud
+  When a visitor or another app's page sends a request for one of the app's addresses with a step up in it
+  Then the sender gets the status 404
+  And the app's server receives no request
+```
+
 ### Guarding an app's own routes (app developer)
 
 ```gherkin

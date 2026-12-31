@@ -35,6 +35,13 @@
 // - Every other host is a main address: the custom domain and the
 //   cloudfront.net name.
 //
+// ## Addresses that hold a step up
+//
+// The edge answers 404 to an address that holds a step up (`..`), on every way
+// to the gateway and before any other rule. `STEP_UP_SOURCE` holds the rule. The
+// pages of public links need no copy, because their function passes one exact
+// spelling and answers 404 to every other one.
+//
 // ## Rules on an own address
 //
 // The address serves the app's `/apps/<appId>/*` and the platform's
@@ -276,6 +283,32 @@ function domainLiteral(domain: string): string {
 }
 
 /**
+ * `stepsUp(uri)`: whether an address holds a step up, a segment `..`. A function
+ * on a behavior that leads to the gateway asks it first, unless the function
+ * passes exact addresses alone. `cloudfront-distribution.test.ts` checks each
+ * such behavior.
+ *
+ * The rule covers every spelling. It undoes percent encoding until nothing
+ * changes, takes a backslash for a slash, ignores control characters and
+ * spaces, and ends the path at an encoded `?` or `#`. A `%` that encodes no
+ * ASCII character stays as it is, so a name such as `100%.jpg` or one in
+ * another script never throws.
+ *
+ * Each round costs one pass over the address, which CloudFront caps at 8 KB. A
+ * repeated `%25` counts as one, so an address that programs encoded several
+ * times over takes three rounds. The function answers 404 to an address that
+ * still changes in the fifth, which bounds the cost of a request.
+ */
+const STEP_UP_SOURCE = String.raw`function stepsUp(s) {
+  for (var i = 0; i < 5; i++) {
+    var t = decodeURIComponent(s.replace(/%(25)+/g, "%25").replace(/%(?![0-7][0-9a-f])/gi, "%25")).replace(/[\x00-\x20]+/g, "");
+    if (t === s) return /(^|[\/\\])\.\.([\/\\?#]|$)/.test(s);
+    s = t;
+  }
+  return true;
+}`;
+
+/**
  * Shared helpers for the two functions that read the address map, which is
  * their first line. `ownApp(host)` resolves a host to the app whose own
  * address it is, `undefined` for a main address, and `null` for a name under
@@ -367,11 +400,13 @@ ${retiredAddressSource()}`;
 }
 
 /**
- * The default behavior's function: the headers the origin trusts, the host
- * rules, and the signed-out redirect. See the module comment.
+ * The default behavior's function: the refusal of a step up, the headers the
+ * origin trusts, the host rules, and the signed-out redirect. See the module
+ * comment.
  */
 export function edgeRouterFunctionCode(map: AddressMap, opts: EdgeFunctionOptions): string {
   return `${mapPrelude(map, opts)}
+${STEP_UP_SOURCE}
 function scrub(cookies) {
   for (var n in cookies) {
     var at = n.indexOf("${OWN_HOST_COOKIE_PREFIX}");
@@ -380,6 +415,7 @@ function scrub(cookies) {
 }
 async function handler(event) {
   var request = event.request;
+  if (stepsUp(request.uri)) return notFound();
   var headers = request.headers;
   var host = hostOf(request);
   var uri = request.uri;
@@ -485,13 +521,15 @@ var NOT_FOUND = {
  * version, ending or query a visitor asks for, so the edge keeps one copy of it
  * and the cloud reads the picture once a minute. Any address but those of a
  * link's items, file and picture answers 404 here, because the cache takes
- * each other spelling, such as `%70review`, for a page of its own.
+ * each other spelling, such as `%70review`, for a page of its own. The behavior
+ * leads to the gateway, so the function refuses a step up too.
  */
 export function mainAddressOnlyFunctionCode(opts: EdgeFunctionOptions): string {
   return `${refuseOwnAddresses(opts)}
+${STEP_UP_SOURCE}
 function handler(event) {
   var request = event.request;
-  if (underDomain(request)) return NOT_FOUND;
+  if (underDomain(request) || stepsUp(request.uri)) return NOT_FOUND;
   var m = request.uri.match(/^(\\/public-shares\\/[A-Za-z0-9_-]+\\/)(items|file\\/[^/]+|preview\\/[^/]+)$/);
   if (!m) return NOT_FOUND;
   if (m[2].indexOf("preview/") === 0) {

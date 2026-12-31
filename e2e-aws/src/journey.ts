@@ -97,6 +97,7 @@ import {
   type TestStackConfig,
   type AdminCredentials,
 } from "./run-state.js";
+import { STEP_UPS } from "../../packages/admin-installer/__tests__/helpers/step-up-addresses.js";
 import type { JourneyApp, JourneyContext, JourneyCommonDataFile } from "./journey-app.js";
 import { defineMemberSteps } from "./member-steps.js";
 import { defineSiteSteps } from "./site-steps.js";
@@ -355,12 +356,20 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
   }
 
   /** GET a path exactly as spelled. `fetch` would resolve its dot segments first. */
-  function rawGet(base: string, path: string): Promise<{ status: number; csp: string | null }> {
+  function rawGet(
+    base: string,
+    path: string,
+  ): Promise<{ status: number; csp: string | null; body: string }> {
     return new Promise((done, fail) => {
       const req = httpsRequest({ host: new URL(base).host, path, method: "GET" }, (res) => {
-        res.resume();
         const csp = res.headers["content-security-policy"];
-        done({ status: res.statusCode ?? 0, csp: typeof csp === "string" ? csp : null });
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => (body += chunk));
+        res.on("error", fail);
+        res.on("end", () =>
+          done({ status: res.statusCode ?? 0, csp: typeof csp === "string" ? csp : null, body }),
+        );
       });
       req.on("error", fail);
       req.end();
@@ -1878,6 +1887,29 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // change is deliberate and visible rather than silent.
         const withSlash = await fetch(`${config.apiGatewayUrl}/apps/${app.appId}/`);
         expect(withSlash.status).toBe(401);
+      });
+
+      it("the edge answers 404 to an address that holds a step up, and passes every other name (ACCESS-1170)", async () => {
+        const base = config.publicBaseUrl!;
+        const albums = `/apps/${app.appId}/albums`;
+        const wrong: string[] = [];
+        for (const step of STEP_UPS) {
+          for (const path of [
+            `${albums}/${step}/x`,
+            `${albums}/${step}`,
+            `/public-shares/x/file/${step}`,
+          ]) {
+            const { status, body } = await rawGet(base, path);
+            if (status !== 404 || body !== "Not found") wrong.push(`${path} -> ${status} ${body}`);
+          }
+        }
+        expect(wrong).toEqual([]);
+
+        // The gateway answers a visitor who is not signed in.
+        for (const name of ["x", "a..b.js", "100%.jpg", "AC\\DC.jpg", "夏の写真..jpg"]) {
+          const { status } = await rawGet(base, `${albums}/${encodeURIComponent(name)}`);
+          expect([401, 403], name).toContain(status);
+        }
       });
 
       it(`${app.appId} data plane works through the cloud-served /api/local-data proxy`, async () => {

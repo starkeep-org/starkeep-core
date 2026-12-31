@@ -38,6 +38,7 @@ import {
   type CfRequest,
   type CfResponse,
 } from "./helpers/cf-function";
+import { ENCODED_OVER_AND_OVER, ORDINARY_NAMES, STEP_UPS } from "./helpers/step-up-addresses";
 
 const DOMAIN = "cloud.example.com";
 const DICE = "dice.cloud.example.com";
@@ -594,6 +595,83 @@ describe("the page of a public link", () => {
   });
 });
 
+describe("an address that holds a step up", () => {
+  /** Each function on a way to the gateway, with a place for a segment on every host it serves. */
+  const places: { fn: typeof router; host: string; at: (segment: string) => string }[] = [
+    ...[DOMAIN, CF_NAME].flatMap((host) => [
+      { fn: router, host, at: (s: string) => `/apps/photos/albums/${s}` },
+      { fn: router, host, at: (s: string) => `/apps/photos/${s}/albums` },
+      { fn: router, host, at: (s: string) => `/auth/${s}` },
+      { fn: router, host, at: (s: string) => `/${s}/health` },
+      { fn: mainOnly, host, at: (s: string) => `/public-shares/x/file/${s}` },
+    ]),
+    { fn: router, host: DICE, at: (s) => `/apps/dice/scores/${s}` },
+    { fn: router, host: DICE, at: (s) => `/auth/${s}/x` },
+  ];
+
+  it("answers 404 in every spelling, on every host (ACCESS-1170, ACCESS-1171)", async () => {
+    for (const { fn, host, at } of places) {
+      for (const segment of STEP_UPS) {
+        for (const request of [
+          cfRequest(at(segment), { host }),
+          cfRequest(at(segment), { host, method: "POST", mode: "cors", dest: "empty" }),
+          cfRequest(at(segment), { host, ...navigate }),
+        ]) {
+          const result = await fn({ request });
+          expect(outcome(result), `${host}${at(segment)}`).toBe(404);
+          expect((result as CfResponse).headers!["cache-control"]!.value).toBe("no-store");
+        }
+      }
+    }
+  });
+
+  it("answers 404 before the address route and the forward of a moved app", async () => {
+    for (const uri of ["/apps/%2e%2e/_starkeep/address", "/apps/dice/%2e%2e/scores"]) {
+      const request = cfRequest(uri, { host: DOMAIN, ...navigate });
+      expect(outcome(await router({ request })), uri).toBe(404);
+    }
+  });
+
+  it("is no name that only holds dots, percent signs, backslashes or other scripts (ACCESS-1172)", async () => {
+    for (const { fn, host, at } of places) {
+      for (const name of ORDINARY_NAMES) {
+        const request = cfRequest(at(name), { host });
+        expect(await fn({ request }), `${host}${at(name)}`).toBe(request);
+        expect(request.uri).toBe(at(name));
+      }
+    }
+  });
+
+  it("is judged by the path alone, so a query keeps what it holds", async () => {
+    const query = { return: "/apps/photos/../x", file: "..%2f.." };
+    for (const [fn, uri] of [
+      [router, "/apps/photos/api/items"],
+      [router, "/auth/complete"],
+      [mainOnly, "/public-shares/x/items"],
+    ] as const) {
+      const request = cfRequest(uri, { host: DOMAIN, query });
+      expect(await fn({ request }), uri).toBe(request);
+    }
+  });
+
+  it("gets the same answer as an address that is encoded over and over, whose cost has a bound", async () => {
+    expect(ENCODED_OVER_AND_OVER.length).toBeGreaterThan(8000);
+    for (const fn of [router, mainOnly]) {
+      const request = cfRequest(ENCODED_OVER_AND_OVER, { host: DOMAIN });
+      expect(outcome(await fn({ request }))).toBe(404);
+    }
+  });
+
+  it("is told apart from an address that programs encoded four times, and from a long one", async () => {
+    let nested = "https://example.com/a b/100%.jpg?c=%20";
+    for (let i = 0; i < 4; i++) nested = encodeURIComponent(nested);
+    for (const rest of [nested, encodeURIComponent("夏".repeat(900)), "%25".repeat(2700)]) {
+      const request = cfRequest(`/apps/photos/${rest}`, { host: DOMAIN });
+      expect(await router({ request }), rest.slice(0, 40)).toBe(request);
+    }
+  });
+});
+
 describe("the public-share pages", () => {
   it("answer 404 on an own address, since they are pages", async () => {
     const r = cfRequest("/public-shares/x/items", { host: DICE });
@@ -630,11 +708,9 @@ describe("the public-share pages", () => {
   it("leave a spelling that only the gateway decodes to the default behavior, which names the host", async () => {
     // The cloud data server gives no picture to a request with this header,
     // because no edge keeps a copy of the answer (`cameThroughEdgeCache`).
-    for (const uri of ["/public-shares%2Fx%2Fpreview", "/apps/%2e%2e/public-shares/x/preview"]) {
-      const r = cfRequest(uri, { host: DOMAIN });
-      expect(await router({ request: r }), uri).toBe(r);
-      expect(r.headers[VIEWER_HOST_HEADER]!.value).toBe(DOMAIN);
-    }
+    const r = cfRequest("/public-shares%2Fx%2Fpreview", { host: DOMAIN });
+    expect(await router({ request: r })).toBe(r);
+    expect(r.headers[VIEWER_HOST_HEADER]!.value).toBe(DOMAIN);
     const kept = cfRequest("/public-shares/x/preview/1.jpg", { host: DOMAIN });
     expect(((await mainOnly({ request: kept })) as typeof kept).headers).not.toHaveProperty(
       VIEWER_HOST_HEADER,
