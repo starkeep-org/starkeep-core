@@ -15,6 +15,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import { DEFAULT_BUCKET_PREFIX_LENGTH } from "@starkeep/storage-adapter";
 import { SyncRefusedError } from "../src/errors.js";
+import { createHttpSyncTransport } from "../src/transports/http-transport.js";
 import { createInProcessSyncTransport } from "../src/transports/in-process-transport.js";
 import type { CheckNowResult, SyncEngineOptions, SyncExchangeRequest } from "../src/types.js";
 import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
@@ -57,6 +58,12 @@ function withWaits<T extends object>(store: T, wait: () => Promise<void>): T {
   });
 }
 
+/** Answers as a real cloud does in front of its function, through the device's own transport. */
+const tooLargeForFunction = createHttpSyncTransport({
+  baseUrl: "https://cloud.example",
+  fetch: async () => Response.json({ message: "Request Entity Too Large" }, { status: 413 }),
+});
+
 /**
  * A device and the cloud that agree on four rows of each side, one per span.
  * `onWait` runs at every wait of the engine and of the cloud, and `onExchange`
@@ -68,6 +75,8 @@ async function agreed(channel: Channel, spacing: { stepMs: number } = SPACED) {
     onWait: async (): Promise<void> => {},
     onExchange: async (_request: SyncExchangeRequest): Promise<void> => {},
     refuse: (_request: SyncExchangeRequest): boolean => false,
+    /** Whether a request passes the 6 MB that the cloud's function takes. */
+    tooLarge: (_request: SyncExchangeRequest): boolean => false,
     /** Whether the cloud runs a version that keeps newer versions to itself. */
     olderCloud: false,
     /** What the network does to a request. */
@@ -106,6 +115,7 @@ async function agreed(channel: Channel, spacing: { stepMs: number } = SPACED) {
         wire.up += rowsOf(request);
         await wait();
         if (hooks.refuse(request)) throw new SyncRefusedError("/sync/exchange failed: 403");
+        if (hooks.tooLarge(request)) return tooLargeForFunction.exchange(request);
         const fault = hooks.fault(request);
         if (fault === "refused") throw new Error("/sync/exchange failed: 503");
         const read = hooks.olderCloud ? toOlderCloud(request) : request;
@@ -659,6 +669,27 @@ describe("rows that stand still", () => {
       expect(cleared).toMatchObject({ settled: true, missingAtPeer: 0, missingLocally: 0 });
       expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
       expect(await repairs(w)).toEqual({});
+    },
+  );
+
+  it.each(channels)(
+    "[SYNC-1063] hide no loss when they are too large for the cloud's function (%s)",
+    async (channel) => {
+      const { w, engine, hooks, rows, later } = await agreed(channel);
+      const large = await write(channel, w.local);
+      hooks.tooLarge = (request) => carries(request, large);
+      for (let minutes = 0; minutes < 60; minutes += 10) {
+        later(10 * 60_000);
+        await expect(engine.sync()).rejects.toThrow(/413/);
+      }
+      lose(channel, w.cloud, rows["the device"][1]!);
+
+      expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
+      await engine.sync().catch(() => {});
+
+      const { inCloud, here } = await lost(w, channel);
+      expect(inCloud.map((version) => version.startsWith(large))).toEqual([true]);
+      expect(here).toEqual([]);
     },
   );
 

@@ -142,6 +142,7 @@ describe("the request that goes out", () => {
   it.each([
     { answer: "the cloud's rules", status: 403, text: '{"error":"forbidden"}', refused: true },
     { answer: "a fault in the cloud", status: 500, text: '{"error":"fault"}', refused: true },
+    { answer: "the function's limit", status: 413, text: '{"message":"too large"}', refused: true },
     { answer: "a busy cloud", status: 503, text: '{"error":"busy"}', refused: false },
     { answer: "a rate limit", status: 429, text: '{"error":"slow down"}', refused: false },
     { answer: "a gateway", status: 500, text: '{"message":"fault"}', refused: false },
