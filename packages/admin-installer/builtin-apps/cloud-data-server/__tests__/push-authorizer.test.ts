@@ -127,6 +127,18 @@ describe("the notice authorizer admits a valid ticket", () => {
     ]);
   });
 
+  // A client that keeps its session across connections keeps its subscriptions, too.
+  it("denies Receive on Drive's channel to a ticket without it (ACCESS-531)", async () => {
+    const drive = arn(`topic/starkeep/${PREFIX}/lib/${SUB}/ch/starkeep-drive`);
+    const deniedTo = async (ch: string[]) =>
+      statements(await handler(event(encodeNoticeTicket(payload({ ch }), KEY))))
+        .filter((s) => s.Effect === "Deny")
+        .map((s) => [s.Action, s.Resource]);
+    expect(await deniedTo(["notes"])).toEqual([["iot:Receive", drive]]);
+    expect(await deniedTo([])).toEqual([["iot:Receive", drive]]);
+    expect(await deniedTo(["starkeep-drive", "notes"])).toEqual([]);
+  });
+
   it("never grants Publish, a wildcard action or a wildcard resource (ACCESS-417)", async () => {
     const res = await handler(event(encodeNoticeTicket(payload(), KEY)));
     const all = statements(res);
