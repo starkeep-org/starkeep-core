@@ -41,30 +41,15 @@ describe("an app's long entries", () => {
     expect(w.seen.requests.filter(({ refused }) => refused)).toEqual([]);
   };
 
-  // STA-637
-  it.fails(
-    "[SYNC-1060] all leave a computer with 8,000 letters each",
-    async () => {
-      await leave(() => 8_000);
-    },
-    120_000,
-  );
+  it("[SYNC-1060] all leave a computer with 8,000 letters each", async () => {
+    await leave(() => 8_000);
+  }, 120_000);
 
-  // STA-637
-  it.fails(
-    "[SYNC-1060] all leave a computer with 60,000 letters each",
-    async () => {
-      await leave(() => 60_000);
-    },
-    120_000,
-  );
+  it("[SYNC-1060] all leave a computer with 60,000 letters each", async () => {
+    await leave(() => 60_000);
+  }, 120_000);
 
-  // STA-637
-  it.fails(
-    "[SYNC-1060] all leave a computer as short texts and very long ones",
-    async () => {
-      await leave((i) => (i % 100 === 0 ? 900_000 : 40));
-    },
-    120_000,
-  );
+  it("[SYNC-1060] all leave a computer as short texts and very long ones", async () => {
+    await leave((i) => (i % 100 === 0 ? 900_000 : 40));
+  }, 120_000);
 });
