@@ -368,7 +368,7 @@ Scenario: [SYNC-013] A member sees a phone's new video, with its thumbnail, on t
 @local @cloud
 Scenario: [SYNC-014] A member's large library reaches a new computer completely without the member doing anything
   # Intent: confirmed
-  # Note: One sync round carries at most 1000 items and 25 MB of files, a request and an answer each hold at most 3 MB of rows, and the computer runs rounds back to back until nothing is left.
+  # Note: One sync round carries at most 1000 items and 25 MB of files, a request holds at most 2.5 MB of rows and an answer at most 3 MB, and the computer runs rounds back to back until nothing is left.
   Given a member's cloud library holds 50,000 records
   When the member signs a new computer in and leaves the data server running
   Then Drive on the new computer eventually lists all 50,000 records

@@ -138,12 +138,13 @@ The answer now has a limit in bytes beside the one in rows. The cloud measures t
 
 A device cut its request by the number of rows alone. The gateway in front of the cloud's function refuses a request above 6 MB with the status 413, and the cloud stores nothing of it. The device kept its positions and sent the same request at each sync, so nothing left it (`models/finding-request-size.cfg`). `request-size.test.ts` in `packages/storage-aurora-dsql/__tests__/integration/` replays it on the real engine.
 
-The request now has the same limit in bytes as the answer. The models `request-*` check its rules:
+The request now has a limit in bytes as well, below the one of the answer. The models `request-*` check its rules:
 
 - A time that is larger than the limit travels by itself (`request-mutant-first`).
 - A record counts with its metadata (`request-mutant-metadata`).
 - A time never travels in parts (`request-mutant-time`).
 - A refused request moves no position (`request-mutant-sent`).
+- A row between the two limits travels by itself to the cloud, and an answer can hold it beside other rows (`request-answer`, `request-witness-beside`).
 
 **A row that is too large for every request** still waits. The models say which changes wait with it (`AllButBehindArrive`):
 
@@ -263,7 +264,8 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | request-crash                    | as request-size, 2 crashes                                                  | pass                | 421,400         | 28    |
 | request-writers                  | as request-size, 2 writers                                                  | pass                | 742,392         | 30    |
 | request-one-time                 | batches of 2 sharing an HLC, larger than the limit                          | pass                | 10,689          | 22    |
-| request-answer                   | a limit for the request and for the answer; a record and an app row         | pass                | 107,561         | 44    |
+| request-answer                   | a lower limit for the request than for the answer; a record and an app row  | pass                | 102,564         | 44    |
+| request-answer-writers           | as above, 2 writers                                                         | pass                | 1,266,620       | 47    |
 | request-huge                     | a row that is too large for every request, 1 crash: only later rows wait    | pass                | 27,384          | 23    |
 | request-huge-writers             | as above, 2 writers                                                         | pass                | 31,573          | 28    |
 | request-mutant-first             | a first time above the limit does not go                                    | EveryRowArrives     | 4,676           | -     |
@@ -273,6 +275,7 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | request-mutant-time              | the cut takes a part of a time                                              | CloudNoLoss         | about 76        | 7     |
 | request-witness-older            | older rows left, and a later one waits behind a large row                   | reached             | about 780       | 9     |
 | request-witness-shortened        | a shorter version of the large row ended the wait                           | reached             | about 780       | 10    |
+| request-witness-beside           | a large row had its own request, and an answer holds it beside another time | reached             | about 80,000    | 11    |
 | request-witness-refused          | the cloud refuses a request for its size                                    | reached             | about 26        | 4     |
 | mutant-nocap                     | deferred coverage without the scan cap                                      | DeviceNoGap         | 170             | 11    |
 | mutant-notrim                    | `collectSince` without the HLC-boundary trim                                | CloudNoLoss         | about 145       | 8     |

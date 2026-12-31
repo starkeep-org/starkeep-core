@@ -15,10 +15,11 @@
 export const MAX_ANSWER_BYTES = 3_000_000;
 
 /**
- * The bytes that the rows of a request may take together. The answer brings
- * these rows back, so a larger request would need a larger answer.
+ * The bytes that the rows of a request may take together. The function holds
+ * the request and the answer that brings these rows back, so a request takes
+ * less than an answer. With 3,000,000 bytes, the function used 241 of its 256 MB.
  */
-export const MAX_REQUEST_BYTES = MAX_ANSWER_BYTES;
+export const MAX_REQUEST_BYTES = 2_500_000;
 
 /**
  * The bytes of `rows` in the function's reply, which holds the answer's JSON as

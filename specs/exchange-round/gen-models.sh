@@ -165,7 +165,11 @@ mk request-mixed          "$SAFE" $REQUEST NumRec=1 NumLab=1 NumApp=1 Limit=3 $L
 mk request-crash          "$SAFE" $REQUEST MaxCrashes=2 $LIVE
 mk request-writers        "$SAFE" $REQUEST "Writers={1,2}" $LIVE
 mk request-one-time       "$SAFE" $REQUEST NumRec=3 MaxTime=2 MaxWrites=2 BatchMax=2 "BigTimes={}" Limit=3 SendRoom=1 $LIVE
-mk request-answer         "$SAFE" $REQUEST NumRec=1 NumApp=1 CloudScan=\"measured\" ReplyMax=3 $LIVE
+# The limit of a request lies below the one of an answer. A large row travels by
+# itself to the cloud, and comes back beside other rows.
+LOWER="NumRec=1 NumApp=1 CloudScan=\"measured\" Room=4 SendMax=4 ReplyMax=4"
+mk request-answer         "$SAFE" $REQUEST $LOWER $LIVE
+mk request-answer-writers "$SAFE" $REQUEST $LOWER "Writers={1,2}" $LIVE
 # A row that is too large holds back the later rows of its device alone.
 mk request-huge           "$SAFE" $REQUEST $HUGE NumLab=1 MaxCrashes=1 $BEHIND
 mk request-huge-writers   "$SAFE" $REQUEST $HUGE "Writers={1,2}" $BEHIND
@@ -179,6 +183,7 @@ mk request-mutant-sent    "CloudNoLoss" $REQUEST $HUGE MutRequest=\"sent\"
 mk request-mutant-time    "CloudNoLoss" $REQUEST MaxTime=1 MaxWrites=1 BatchMax=2 "BigTimes={}" SendRoom=1 MutRequest=\"split\"
 mk request-witness-older  "WitnessOlderLeft" $REQUEST $HUGE
 mk request-witness-shortened "WitnessShortened" $REQUEST "BigTimes={}" "HugeTimes={1}"
+mk request-witness-beside "WitnessLargeBeside" $REQUEST $LOWER "Writers={1,2}"
 mk request-witness-refused "WitnessRefused" $REQUEST $HUGE
 # --- Mutants: each breaks one rule on a shape the fixed protocol passes.
 #     mutant-notrim and mutant-split lose a row on both ways, so they break
