@@ -168,7 +168,7 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | fixed-relay                      | 2 writers, batches, Limit 2, 1 crash                                        | pass                | 11,432,190      | 33    |
 | deferred-crash                   | guarded, merged, deferred coverage; 1 crash                                 | pass                | 582             | 17    |
 | deferred-concurrent              | as above, 2 devices                                                         | pass                | 1,657           | 24    |
-| deferred-batch-crash             | batch of 2, 1 crash                                                         | pass                | 120             | 14    |
+| deferred-batch-crash             | batch of 2, 1 crash                                                         | pass                | 120             | 12    |
 | deferred-batch-concurrent        | batch of 2, 2 devices                                                       | pass                | 246             | 19    |
 | deferred-batches                 | 3 records, batches of 2, 1 crash                                            | pass                | 315,125         | 27    |
 | deferred-labelbatch              | 2 devices, label batch, Limit 1, 1 crash                                    | pass                | 56,814          | 29    |
