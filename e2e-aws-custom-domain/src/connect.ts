@@ -168,17 +168,30 @@ export function plantedHeaders(name: string, value: string): Record<string, stri
 /** The status and the target of one GET, without following a redirect. */
 export type Look = (url: string) => Promise<{ status: number; location: string | null }>;
 
+/** How long a look waits before it looks up a name again that this computer did not find. */
+const LOOKUP_AGAIN_MS = 1_000;
+
 export const look: Look = async (url) => {
-  const res = await fetch(url, {
-    redirect: "manual",
-    headers: { connection: "close" },
-    signal: AbortSignal.timeout(10_000),
-  }).catch((err: Error) => {
-    // Node's own message is "fetch failed" for a missing name and a dead host alike.
-    const cause = err.cause as { code?: string; message?: string } | undefined;
-    const why = cause?.code ?? cause?.message ?? err.message;
-    throw new Error(`${new URL(url).host} did not answer: ${why}`, { cause: err });
-  });
+  const ask = () =>
+    fetch(url, {
+      redirect: "manual",
+      headers: { connection: "close" },
+      signal: AbortSignal.timeout(10_000),
+    });
+  const causeOf = (err: Error) => err.cause as { code?: string; message?: string } | undefined;
+  const res = await ask()
+    .catch(async (err: Error) => {
+      // One failed lookup of this computer says nothing about a record. A
+      // deleted record stays away for longer than the wait.
+      if (causeOf(err)?.code !== "ENOTFOUND") throw err;
+      await wait(LOOKUP_AGAIN_MS);
+      return ask();
+    })
+    .catch((err: Error) => {
+      // Node's own message is "fetch failed" for a missing name and a dead host alike.
+      const why = causeOf(err)?.code ?? causeOf(err)?.message ?? err.message;
+      throw new Error(`${new URL(url).host} did not answer: ${why}`, { cause: err });
+    });
   await res.body?.cancel();
   return { status: res.status, location: res.headers.get("location") };
 };
