@@ -3151,7 +3151,7 @@ Scenario Outline: [SHARED-1120] A visitor still opens a link when <case>
   # Intent: unclear
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the page that a public link opens > is left to the app when the last install brought no page"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the page that a public link opens > opens without its preview when the cloud cannot read the link, and the edge keeps no copy"
-  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the page of a public link > comes from the cloud data server first, and from the app when that has none or fails"
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the page of a public link > comes from the cloud data server first, and from the app when that has none"
   # Coverage: partial. No test turns from the cloud to the app at a real edge.
   Given a member made a public link in an app
   And <case>

@@ -7,9 +7,9 @@
  * page itself reads the link's items from the browser, as before.
  *
  * CloudFront asks at {@link LINK_PAGES_PREFIX} first and keeps the answer for a
- * minute. After {@link NO_PAGE} or a failure, CloudFront asks the app itself at
- * the link's address (`linkPageOriginGroupId` in cloud-data-server-program.ts),
- * so an app without a stored page keeps its own.
+ * minute. After {@link NO_PAGE}, CloudFront asks the app itself at the link's
+ * address (`linkPageOriginGroupId` in cloud-data-server-program.ts), so an app
+ * without a stored page keeps its own. A failure ends at the visitor.
  * Every link that shows nothing gets the page unchanged with status 200, so a
  * visitor learns nothing about it from this answer.
  */
