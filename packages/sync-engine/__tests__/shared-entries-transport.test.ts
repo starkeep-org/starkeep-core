@@ -88,7 +88,7 @@ describe("a sync", () => {
     ]);
     await one.sync(rounds(one, 1), running);
     expect(carried().slice(4)).toEqual([true]);
-    // The check of the engine compares personal rows alone.
+    // A request outside a sync goes alone, such as the check that a person asks for.
     await one.exchange({ watermarks: {}, requestDigest: true });
     expect(carried().at(-1)).toBe(false);
   });
@@ -214,6 +214,20 @@ describe("a fault", () => {
     // No exchange of the engine carried the part, so one follows for it alone.
     expect(carried()).toEqual([false, false, true]);
     expect(taken).toHaveLength(1);
+  });
+
+  it("of the last request, which the engine survives, lets one follow for the shared part alone", async () => {
+    // The engine's own check is such a request: its failure ends no sync.
+    cloud = [() => ({ ...personal, shared: answer }), fails(new SyncError("offline"))];
+    const one = transport();
+    const checking = async () => {
+      await rounds(one, 1)();
+      await one.exchange({ watermarks: {}, requestDigest: true }).catch(() => {});
+    };
+    await one.sync(checking, running);
+    expect(carried()).toEqual([true, true, true]);
+    expect(exchanges[2]).toMatchObject({ watermarks: {}, limit: 0 });
+    expect(taken).toHaveLength(2);
   });
 });
 
