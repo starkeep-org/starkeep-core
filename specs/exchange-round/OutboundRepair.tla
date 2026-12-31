@@ -20,7 +20,9 @@
 (* A new row can be too large for every request. The gateway in front of   *)
 (* the cloud refuses the request whole (413), at each sync. The rows       *)
 (* before the large one leave, the later ones wait, and a check judges     *)
-(* beside them. A proxy can answer 413 as well, for a while.               *)
+(* beside them. After some refusals the large row stands still, and a      *)
+(* round with a repair leaves it out. A proxy can answer 413 as well, for  *)
+(* a while.                                                                *)
 (*                                                                         *)
 (* Modelled: rows with and without files, uploads that may fail for ever,  *)
 (* whole syncs and single rounds with their separate saves, a stop between *)
@@ -30,9 +32,10 @@
 (*                                                                         *)
 (* Not modelled: several authors, halted authors, a new row that the       *)
 (* cloud's own code refuses, the tries before a check judges beside a      *)
-(* large row, a large row that gets shorter (ExchangeRound.tla), a file    *)
-(* lost alone (no check sees it), files kept out of the cloud, and    *)
-(* discovery in pages.                                                     *)
+(* large row, the minute between two tries, a device that restarts before  *)
+(* every sync and so forgets its tries, a large row that gets shorter      *)
+(* (ExchangeRound.tla), a file lost alone (no check sees it), files kept   *)
+(* out of the cloud, and discovery in pages.                               *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
@@ -63,8 +66,11 @@ CONSTANTS
   Large,      \* the rows that are too large for every request
   BySize,     \* the cut leaves a large row for a request of its own (today)
   Proxy,      \* "away" means a proxy that answers 413 to every push with rows
-  Status413   \* what a 413 is for the device. "refused": the cloud's answer to
+  Status413,  \* what a 413 is for the device. "refused": the cloud's answer to
               \* the push (today). "outage": as if no answer came
+  Tries,      \* TRIES_BEFORE_STILL: the refusals after which a round with a
+              \* repair leaves the new rows out. 0: never
+  KeepsTries  \* a restart keeps the count, as a computer does (selfCheck)
 
 VARIABLES
   top,        \* the device holds rows 1..top and their files
@@ -78,13 +84,14 @@ VARIABLES
   seenLost,   \* lost rows that a check has seen, or that its spans cover
   bad,        \* rows that the cloud never takes
   away, aways, \* whether the cloud answers nothing now
+  tries,      \* refusals of the first new row, without an answer in between
   stops, losses
 
 cloud == <<crow, cfile, cbytes>>
 saves == <<prow, pbytes, floor, end, offered, refusals>>
 upl   == <<queue, cursor, seen, rescan>>
 proc  == <<pc, push, high, more, aside>>
-env   == <<bad, away, aways>>
+env   == <<bad, away, aways, tries>>
 lost  == <<known, seenLost, env>>
 vars  == <<top, cloud, saves, upl, proc, lost, stops, losses>>
 
@@ -104,6 +111,16 @@ Page(S) ==
       ELSE IF Min(page) \in Large THEN {Min(page)} ELSE {t \in page : t < Min(big)}
 Owed == {t \in 1..top : t > Lowered(prow)}
 New  == {t \in 1..top : t > prow}
+\* What a round may send: leftOut in exchangeRound(). A round without a repair
+\* offers the rows that stand still again. The round after a failed repair does
+\* not. (The code also keeps the rows up to the device's own mark.)
+Still == Tries > 0 /\ tries = Tries
+Offered == IF aside # "no" THEN New
+           ELSE IF floor # None /\ Still THEN {t \in Owed : t <= prow} ELSE Owed
+Second  == IF Still THEN {} ELSE New
+OneMoreTry == tries' = (IF Status413 = "refused" THEN Min2(tries + 1, Tries) ELSE tries)
+\* An answer to new rows moves the position, and the count starts again.
+Answered(sent) == tries' = (IF sent \cap New # {} THEN 0 ELSE tries)
 
 \* walkFrom in in-process-transport.ts: over file rows, up to the first
 \* missing file, from the stored mark lowered to the rows mark.
@@ -118,7 +135,7 @@ Init ==
   /\ prow = 0 /\ pbytes = 0 /\ floor = None /\ end = None /\ offered = FALSE /\ refusals = 0
   /\ queue = {} /\ cursor = 0 /\ seen = 0 /\ rescan = None
   /\ pc = "idle" /\ push = FALSE /\ high = 0 /\ more = FALSE
-  /\ aside = "no" /\ known = {} /\ seenLost = {} /\ bad = {} /\ away = FALSE /\ aways = 0 /\ stops = 0 /\ losses = 0
+  /\ aside = "no" /\ known = {} /\ seenLost = {} /\ bad = {} /\ away = FALSE /\ aways = 0 /\ tries = 0 /\ stops = 0 /\ losses = 0
 
 Write ==
   /\ top < MaxTime /\ top' = top + 1
@@ -167,35 +184,35 @@ Land(sent, owed) ==
   LET rows == crow \cup sent
   IN  /\ crow' = rows /\ cbytes' = Walk(rows)
       /\ high' = Max(sent) /\ more' = (push /\ sent # owed)
-Rest == <<top, cfile, saves, upl, lost, stops, losses>>
+Rest == <<top, cfile, saves, upl, known, seenLost, bad, away, aways, stops, losses>>
 Answers == ~away \/ Proxy
 TooLarge(sent) == sent \cap Large # {} \/ (away /\ Proxy /\ sent # {})
 Exchange ==
   /\ pc = "send" /\ Answers
-  /\ LET owed == IF aside = "no" THEN Owed ELSE New
-         sent == IF push THEN Page(owed) ELSE {}
-     IN  /\ sent \cap bad = {} /\ ~TooLarge(sent) /\ Land(sent, owed)
+  /\ LET sent == IF push THEN Page(Offered) ELSE {}
+     IN  /\ sent \cap bad = {} /\ ~TooLarge(sent) /\ Land(sent, Offered) /\ Answered(sent)
   /\ pc' = "bytes" /\ UNCHANGED <<push, aside, Rest>>
 
 \* The cloud refuses a row of the repair. It keeps the rows before that row.
 \* No new row is bad, so only a push of the repair fails here.
 Refuse ==
   /\ pc = "send" /\ Answers /\ push /\ aside = "no"
-  /\ ~TooLarge(Page(Owed))
-  /\ LET sent == Page(Owed)
+  /\ ~TooLarge(Page(Offered))
+  /\ LET sent == Page(Offered)
          kept == {t \in sent : \A b \in sent \cap bad : t < b}
      IN  /\ sent \cap bad # {} /\ crow' = crow \cup kept
          /\ cbytes' = Walk(crow \cup kept)
   /\ aside' = "refused" /\ pc' = "again"
-  /\ UNCHANGED <<push, high, more, Rest>>
+  /\ UNCHANGED <<push, high, more, tries, Rest>>
 \* The request is too large (413), so the cloud stores nothing. With a repair in
 \* it, the round runs again without the repair. Otherwise the sync ends.
 Reject ==
   /\ pc = "send" /\ Answers /\ push
-  /\ TooLarge(Page(IF aside = "no" THEN Owed ELSE New))
+  /\ TooLarge(Page(Offered))
   /\ IF floor # None /\ aside = "no"
-     THEN pc' = "again" /\ aside' = IF Status413 = "refused" THEN "refused" ELSE "away"
-     ELSE pc' = "idle" /\ UNCHANGED aside
+     THEN /\ pc' = "again" /\ UNCHANGED tries
+          /\ aside' = (IF Status413 = "refused" THEN "refused" ELSE "away")
+     ELSE /\ pc' = "idle" /\ OneMoreTry /\ UNCHANGED aside
   /\ UNCHANGED <<crow, cbytes, push, high, more, Rest>>
 \* No answer. A round without a repair in it ends the sync.
 Silent ==
@@ -211,9 +228,10 @@ Silent ==
 \* The same round once more, without the repair.
 Again ==
   /\ pc = "again"
-  /\ IF ~Answers \/ TooLarge(Page(New))
-     THEN pc' = "idle" /\ UNCHANGED <<crow, cbytes, high, more>>
-     ELSE pc' = "bytes" /\ Land(Page(New), New)
+  /\ IF ~Answers \/ TooLarge(Page(Second))
+     THEN /\ pc' = "idle" /\ UNCHANGED <<crow, cbytes, high, more>>
+          /\ IF Answers THEN OneMoreTry ELSE UNCHANGED tries
+     ELSE pc' = "bytes" /\ Land(Page(Second), Second) /\ Answered(Page(Second))
   /\ UNCHANGED <<push, aside, Rest>>
 
 SaveBytes ==
@@ -282,7 +300,8 @@ Stop ==
   /\ stops < MaxStops /\ pc # "idle"
   /\ stops' = stops + 1 /\ pc' = "idle"
   /\ push' = FALSE /\ high' = 0 /\ more' = FALSE /\ aside' = "no"
-  /\ UNCHANGED <<top, cloud, saves, upl, lost, losses>>
+  /\ tries' = IF KeepsTries THEN tries ELSE 0
+  /\ UNCHANGED <<top, cloud, saves, upl, known, seenLost, bad, away, aways, losses>>
 
 \* The cloud loses a row, alone or with its file. A repair whose files are not
 \* offered yet covers a row of its spans that is lost after its check. Its last
@@ -298,7 +317,7 @@ Lose ==
        /\ bad' \in IF Refuses /\ t < Max(crow) THEN {{t}} ELSE {bad}
        /\ \/ cfile' = cfile
           \/ t \in cfile \ queue /\ cfile' = cfile \ {t}
-  /\ UNCHANGED <<top, cbytes, saves, upl, proc, away, aways, stops>>
+  /\ UNCHANGED <<top, cbytes, saves, upl, proc, away, aways, tries, stops>>
 
 \* verify(): judges only when the device owes nothing, or when the first row that
 \* it owes stands still because the cloud refuses it. A span of the check
@@ -321,7 +340,7 @@ Check ==
 \* The cloud goes away, or comes back.
 Turn ==
   /\ aways < MaxAways /\ aways' = aways + 1 /\ away' = ~away
-  /\ UNCHANGED <<top, cloud, saves, upl, proc, known, seenLost, bad, stops, losses>>
+  /\ UNCHANGED <<top, cloud, saves, upl, proc, known, seenLost, bad, tries, stops, losses>>
 
 Round == \/ Start \/ Tell \/ StoreFlag \/ FirstLook \/ Exchange \/ Refuse \/ Reject \/ Silent \/ Again
          \/ SaveBytes \/ SaveRows \/ SaveFloor \/ Look
@@ -339,7 +358,7 @@ TypeOK ==
   /\ top \in 0..MaxTime /\ crow \subseteq 1..top /\ cfile \subseteq Files
   /\ prow \in 0..MaxTime /\ pbytes \in 0..MaxTime /\ cbytes \in 0..MaxTime
   /\ end \in None..MaxTime /\ offered \in BOOLEAN /\ refusals \in 0..MaxRefusals
-  /\ floor \in None..MaxTime /\ rescan \in None..MaxTime
+  /\ tries \in 0..Tries /\ floor \in None..MaxTime /\ rescan \in None..MaxTime
   /\ queue \subseteq 1..top /\ cursor \in 0..MaxTime
 
 \* A lost row that a check has seen is in the cloud, or a later round sends it.
