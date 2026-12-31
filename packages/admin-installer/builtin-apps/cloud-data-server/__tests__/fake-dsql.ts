@@ -110,6 +110,9 @@ export class FakeDsql implements DatabaseClientFactory {
   }
 }
 
+/** The read of the stored row before an app's own write to any of its tables. */
+export const READ_BEFORE_WRITE = /from \(select 1\) as "one" left join "app_data"/;
+
 /**
  * A fake pre-scripted with the queries every authenticated request makes: the
  * caller's access_grants rows and the cloud-clock seed reads.

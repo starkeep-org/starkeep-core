@@ -22,7 +22,13 @@ import { resetKeySetCache } from "../src/verify-user-token.js";
 import type { DelegationRow } from "../src/delegation-store.js";
 import type { JobRow } from "../src/job-store.js";
 import { DatabaseNotReached } from "../src/database-connection.js";
-import { ACCOUNT_APPS, FakeDsql, fakeDsqlWithGrants, onlyApps } from "./fake-dsql.js";
+import {
+  READ_BEFORE_WRITE,
+  ACCOUNT_APPS,
+  FakeDsql,
+  fakeDsqlWithGrants,
+  onlyApps,
+} from "./fake-dsql.js";
 import { NS_SELECT, PUSH_ENV, notesNamespace, recordPublishes } from "./notice-harness.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import { installUserTokenFixture, mintTestUserToken, TEST_USER_ID } from "./user-token.js";
@@ -684,6 +690,7 @@ describe("the job channel", () => {
         .on(/from "delegation"\."jobs"/, [jobRow({ mode: "readwrite" })])
         .on(/update "delegation"\."jobs"/, [])
         .on(NS_SELECT, [notesNamespace(APP)])
+        .on(READ_BEFORE_WRITE, [])
         .on(/insert into "app_data"\."probe__notes"/, [{ written: 1 }]);
       setDbFactory(db);
       setKey(key);

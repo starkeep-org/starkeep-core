@@ -29,6 +29,7 @@ import { CLOUD_MIGRATION_CATALOG } from "../../../src/dsql-migrations/catalog";
 import { dataRecordObjectKey, serializeHLC } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import {
+  READ_BEFORE_WRITE,
   CHILDREN_OF,
   NO_CLOUD_LABELS,
   STAND_INS_OF_PAGE,
@@ -2068,8 +2069,6 @@ describe("sync exchange request validation", () => {
 
 describe("/app-data routes", () => {
   const NS_SELECT = /from "platform"\."app_syncable_namespaces"/;
-  /** The stored row, whose size counts for the app's write. */
-  const READ_BEFORE_WRITE = /left join "app_data"\."appdata1__notes"/;
   const notesNamespace = {
     app_id: "appdata1",
     tables_json: JSON.stringify([
