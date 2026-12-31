@@ -69,6 +69,8 @@ export interface SentSharedRequest {
   /** What the request said that the copy has. */
   readonly mark: string | null;
   readonly changes: readonly SharedChange[];
+  /** Whether more changes waited than the request holds. */
+  readonly rest: boolean;
 }
 
 /**
@@ -96,10 +98,10 @@ export function buildSharedRequest(
   }
   if (copy.personId !== personId) return null;
   const { mark, copyId } = copy;
-  const changes = waitingChanges(db, owner, tables);
+  const { changes, rest } = waitingChanges(db, owner, tables);
   return {
     request: { sets: [{ id: setId, mark, changes }] },
-    sent: { copyId, mark, changes },
+    sent: { copyId, mark, changes, rest },
   };
 }
 
@@ -108,7 +110,7 @@ function waitingChanges(
   db: RawDatabase,
   { appId, setId }: SharedCopyOwner,
   tables: readonly AppSyncableTableInfo[],
-): SharedChange[] {
+): Pick<SentSharedRequest, "changes" | "rest"> {
   const waiting = tables.flatMap((table) => {
     const query = qb
       .selectFrom(sharedCopyTableName(appId, table.name))
@@ -137,7 +139,7 @@ function waitingChanges(
     if (bytes > MAX_CHANGE_BYTES && changes.length > 0) break;
     changes.push(change);
   }
-  return changes;
+  return { changes, rest: changes.length < waiting.length };
 }
 
 export interface SharedAnswerOutcome {
@@ -145,7 +147,11 @@ export interface SharedAnswerOutcome {
   readonly changed: boolean;
   /** Whether the answer judged a change or brought an entry, or a later answer overtook it. */
   readonly moved: boolean;
-  /** Whether another request has something to send or to fetch. */
+  /**
+   * Whether another request sends or fetches some of what waited when this one
+   * was built. A later change starts a sync of its own, so an app that writes
+   * without a pause keeps no sync going.
+   */
   readonly more: boolean;
 }
 
@@ -209,11 +215,10 @@ export function takeSharedAnswer(
       // An app shows what has arrived, and hears of the rest.
       loaded: names,
     });
-    const waits = waitingChanges(db, owner, [...tables.values()]).length > 0;
     return {
       changed: take.changed || names.length !== copy.loaded.length || copy.notAllowed,
       moved: take.moved || part.news.length > 0,
-      more: part.more || waits,
+      more: part.more || sent.rest || take.putOff,
     };
   });
 }
@@ -232,6 +237,8 @@ const keyText = (table: AppSyncableTableInfo, key: Readonly<Record<string, unkno
 class AnswerTaker {
   changed = false;
   moved = false;
+  /** Whether a change of the request goes on waiting. */
+  putOff = false;
 
   constructor(
     private readonly db: RawDatabase,
@@ -254,11 +261,14 @@ class AnswerTaker {
     // An earlier answer ended the change, so this one tells nothing new.
     if (!Object.keys(change.fields).some(waited)) return;
     if (answer.result === "clock" && typeof answer.now === "number") {
-      this.moved = true;
+      this.moved = this.putOff = true;
       return this.giveTimes(table, change, held, answer.now);
     }
     // `later`, and a result that this version does not know, leave the change waiting.
-    if (answer.result !== "kept" && answer.result !== "refused") return;
+    if (answer.result !== "kept" && answer.result !== "refused") {
+      this.putOff = true;
+      return;
+    }
 
     const sentAt = (field: string) =>
       Object.hasOwn(change.fields, field) ? change.fields[field]!.at : "";

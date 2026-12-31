@@ -1,9 +1,12 @@
 /**
  * Carries the shared entries of an app beside its personal rows (STA-463).
  *
- * The engine knows nothing of them. The first exchange of a sync takes the
- * shared part along, so an app at rest sends no request more. While changes wait
- * or the cloud has more, further exchanges follow that ask for no personal row.
+ * The engine knows nothing of them. Each exchange of a sync that pushes no
+ * personal row takes the shared part along. An app at rest thus sends no request
+ * more, and a long sync of personal rows and files holds no shared entry back.
+ * While the last answer leaves some of what waited, further exchanges follow that
+ * ask for no personal row. A change made after the last question starts a sync of
+ * its own.
  */
 import {
   APP_NOT_ALLOWED,
@@ -44,9 +47,8 @@ export function createSharedEntriesTransport<Sent>(
   inner: SyncTransport,
   part: SharedEntriesPart<Sent>,
 ): SharedEntriesTransport {
-  /** Whether the next exchange takes the part along. */
-  let due = false;
-  /** What the part's exchange brought, or null while no answer has arrived. */
+  let syncing = false;
+  /** What the part's last exchange brought, or null when no answer arrived. */
   let outcome: Outcome | null = null;
   let failure: string | null = null;
 
@@ -61,9 +63,10 @@ export function createSharedEntriesTransport<Sent>(
   }
 
   async function exchange(request: SyncExchangeRequest): Promise<SyncExchangeResponse> {
-    const carries = due;
-    // Once for each sync: when this exchange fails, the engine's next one goes alone.
-    due = false;
+    // A row that the cloud refuses, or that makes the request large, holds no shared entry back.
+    const pushes = (request.appSyncableRows?.length ?? 0) > 0;
+    const carries = syncing && failure === null && !pushes;
+    if (carries) outcome = null;
     const built = carries ? guarded(() => part.request()) : null;
     const whole: WithShared<SyncExchangeRequest, SharedExchangeRequest> = built
       ? { ...request, shared: built.request }
@@ -92,25 +95,26 @@ export function createSharedEntriesTransport<Sent>(
   return {
     exchange,
     async sync(personal, signal) {
-      due = true;
+      syncing = true;
       outcome = null;
       failure = null;
-      const result = await personal().finally(() => {
-        due = false;
-      });
-      // The first exchange may have failed, or its answer was full of personal rows.
-      let last = arrived();
-      let again = last === null || last.more;
-      while (again && failure === null && !signal.aborted) {
-        due = true;
-        // With a limit of 0, the cloud reads no personal row, whatever the position says.
-        await exchange({ watermarks: {}, limit: 0 });
-        last = arrived();
-        again = last !== null && last.more && last.moved;
+      try {
+        const result = await personal();
+        // The last exchange may have failed, or its answer was full of personal rows.
+        let last = arrived();
+        let again = last === null || last.more;
+        while (again && failure === null && !signal.aborted) {
+          // With a limit of 0, the cloud reads no personal row, whatever the position says.
+          await exchange({ watermarks: {}, limit: 0 });
+          last = arrived();
+          again = last !== null && last.more && last.moved;
+        }
+        if (failure !== null)
+          throw new SyncError(`The app's shared entries did not sync: ${failure}`);
+        return result;
+      } finally {
+        syncing = false;
       }
-      if (failure !== null)
-        throw new SyncError(`The app's shared entries did not sync: ${failure}`);
-      return result;
     },
   };
 }

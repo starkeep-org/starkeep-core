@@ -199,7 +199,20 @@ describe("an answer", () => {
     expect(changes).toBe(1);
   });
 
-  it("keeps the changes that came while the request was under way", async () => {
+  it("asks for another request while changes wait that the request did not hold", async () => {
+    take(answerWith());
+    for (let i = 0; i < SHARED_EXCHANGE_MAX_CHANGES; i += 1) {
+      await anna.insertRow("todos", { id: `n${i}`, title: "x" });
+    }
+    expect(take(answerWith()).more).toBe(false);
+    await anna.insertRow("todos", { id: "one more", title: "x" });
+    expect(take(answerWith()).more).toBe(true);
+    // The cloud puts one of them off, so it goes again.
+    const { sent } = request();
+    expect(take(answerTo({ result: "later" }, "n0"), { ...sent, rest: false }).more).toBe(true);
+  });
+
+  it("keeps the changes that came while the request was under way, for a sync of their own", async () => {
     take(answerWith({ news: [cloudEntry("1", "Milk")] }));
     await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
     const { sent } = request();
@@ -207,7 +220,7 @@ describe("an answer", () => {
     await anna.updateRow("todos", { id: "1" }, { done: true });
     const { title } = sent.changes[0]!.fields;
     const entry = cloudEntry("1", "Bread", { at: cloudTime(9000), times: { title: title!.at } });
-    expect(take(answerTo({ result: "kept", entry }), sent).more).toBe(true);
+    expect(take(answerTo({ result: "kept", entry }), sent).more).toBe(false);
     expect(storedRow(db, "todos", "1")).toMatchObject({ title: "Salt", done: 1 });
     expect(Object.keys(waits()[0]!.fields).sort()).toEqual(["done", "title"]);
     // News of another member lies below them, too.

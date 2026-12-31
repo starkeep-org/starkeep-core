@@ -2214,10 +2214,22 @@ Scenario: [SYNC-1016] A member's own rows and an app's shared entries reach the 
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the sync of an app with a copy > brings shared entries both ways beside 1,000 long personal rows on a new computer (SYNC-1016)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the sync of a signed-in computer > holds personal rows and shared entries below one limit, and brings both (SYNC-1016)"
   # Coverage: partial. The first test uses a stand-in for the cloud, which refuses an answer above 6 MB. No test runs against the limits of the real cloud.
-  # Note: One answer of the cloud holds at most 3,000,000 bytes of rows and entries. The member's own rows come first, and the shared entries take what they leave. When nothing is left, the computer asks for the shared entries alone.
+  # Note: One answer of the cloud holds at most 3,000,000 bytes of rows and entries. The member's own rows come first, and the shared entries take what they leave. When nothing is left, the shared entries come with a later request.
   Given the cloud holds 1,000 of the member's own rows and 200 shared entries of an app, and one answer cannot hold both
   When the member signs in on a new computer
   Then the app on the computer shows the member's own rows and every shared entry, without a step by the member
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1019] Shared entries of an app cross in both directions while a member's computer still loads the member's own files of the app
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the sync of an app with a copy > brings shared entries both ways while the app's own files still load (SYNC-1019)"
+  # Coverage: partial. The test uses a stand-in for the cloud with a delay of 300 ms for each request. No test loads files from the real cloud.
+  # Note: Each request that sends none of the member's own rows asks for shared entries and sends the member's waiting changes.
+  Given a member's computer still loads many of the member's own files of an app
+  When another member adds a shared entry, and the member adds one on the computer
+  Then the app on the computer shows the other member's entry, and the other member sees the member's entry, before the last file has arrived
 ```
 
 ```gherkin
