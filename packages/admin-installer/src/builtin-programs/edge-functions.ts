@@ -39,8 +39,8 @@
 //
 // The edge answers 404 to an address that holds a step up (`..`), on every way
 // to the gateway and before any other rule. `STEP_UP_SOURCE` holds the rule. The
-// pages of public links need no copy, because their function passes one exact
-// spelling and answers 404 to every other one.
+// build files share a function with the pages of public links, so they follow the
+// rule too.
 //
 // ## Rules on an own address
 //
@@ -284,8 +284,8 @@ function domainLiteral(domain: string): string {
 
 /**
  * `stepsUp(uri)`: whether the edge refuses an address because it holds a step
- * up, a segment `..`. A function on a behavior that leads to the gateway asks it
- * first, unless the function passes exact addresses alone.
+ * up, a segment `..`. Each function on a behavior that leads to the gateway asks
+ * it first.
  * `cloudfront-distribution.test.ts` checks each such behavior.
  *
  * The rule covers every spelling. It undoes the percent encoding once, takes a
@@ -500,15 +500,23 @@ async function handler(event) {
  * drops the query, which chat apps extend, and answers 404 to any other
  * spelling, such as `/apps/%70hotos/p/…`. It also answers 404 to OPTIONS, which
  * the behavior must admit for its origin group.
+ *
+ * The function asks the step-up rule first on every address, a build file's too,
+ * because the pages of public links lead to the gateway.
+ *
+ * `built` scans for the folder's name alone. An expression that starts with
+ * `.*` stopped at an address of 2,500 characters ("Regex match limit exceeded").
  */
 export function appAssetHostFunctionCode(map: AddressMap, opts: EdgeFunctionOptions): string {
-  return `${mapPrelude(map, opts)}
+  return withoutIndentation(`${mapPrelude(map, opts)}
+${STEP_UP_SOURCE}
 async function handler(event) {
   var request = event.request;
   if (request.uri === "${MAP_VERSION_PATHS.assets}") return { statusCode: 200, headers: { "cache-control": { value: "no-store" } }, body: { encoding: "text", data: JSON.stringify({ map: mapV() }) } };
   var host = hostOf(request);
   var m = request.uri.match(/^\\/apps\\/([^/]+)\\//);
-  var built = /^\\/apps\\/.*\\/_(immutable|static)\\//.test(request.uri);
+  if (stepsUp(request.uri)) return notFound();
+  var built = request.uri.indexOf("/apps/") === 0 && /\\/_(immutable|static)\\//.test(request.uri.slice(6));
   if (!built && (request.method === "OPTIONS" || !/^\\/apps\\/[a-z0-9][a-z0-9._-]*\\/p\\/[A-Za-z0-9_-]{22}$/.test(request.uri))) return notFound();
   var own = await ownApp(host);
   if (own === null) return back(request, host);
@@ -519,7 +527,7 @@ async function handler(event) {
   }
   if (!built) request.querystring = {};
   return request;
-}`;
+}`);
 }
 
 /**
