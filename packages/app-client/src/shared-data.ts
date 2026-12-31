@@ -33,7 +33,10 @@ import { signedFetch, USER_TOKEN_HEADER } from "./sign";
 export interface SharedDataCaller {
   userToken: string | null;
   creds?: AppCredentials;
-  /** The ID of the group that the call is about. Leave it out for the entries of all users. */
+  /**
+   * The ID of the group that the call is about. Leave it out for the entries and the
+   * files of all users.
+   */
   group?: string;
 }
 
@@ -124,7 +127,9 @@ type Key = Readonly<Record<string, unknown>>;
 export const SET = `/app-data/sets/${EVERYONE_SET_ID}`;
 /** The address of a group. */
 export const groupPath = (group: string) => `/app-data/sets/${encodeURIComponent(group)}`;
-const setPath = ({ group }: SharedDataCaller) => (group === undefined ? SET : groupPath(group));
+/** The address of what the caller names: a group, or all users of the app. */
+export const setPath = ({ group }: SharedDataCaller) =>
+  group === undefined ? SET : groupPath(group);
 const tablePath = (table: string, caller: SharedDataCaller) =>
   `${setPath(caller)}/db/${encodeURIComponent(table)}`;
 
@@ -161,10 +166,11 @@ export async function ask(
  * another address: `groups` stands for all groups of the person, and
  * `set-everyone` for the entries of all users.
  */
-const namesNoGroup = ({ group }: SharedDataCaller) => group !== undefined && !isGroupId(group);
+export const namesNoGroup = ({ group }: SharedDataCaller) =>
+  group !== undefined && !isGroupId(group);
 
 /** The answer about a group that is not there for the person. */
-const NO_GROUP = {
+export const NO_GROUP = {
   ok: false,
   cloudRequired: false,
   reason: "no-group",

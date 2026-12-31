@@ -1855,6 +1855,7 @@ Scenario: [APP-DATA-1189] A member who can write in a project removes a file tha
 Scenario Outline: [APP-DATA-1194] An app developer's app that keeps files in groups alone stores and opens no file for all users
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "an app that keeps files in groups alone > stores and opens no file for all users (APP-DATA-1194)"
+  # Test: packages/app-client/__tests__/groups.test.ts › "the calls about files > go to the group that the caller names, and to all users without one (APP-DATA-1194)"
   # Note: A forgotten group in one call therefore never puts the file of a private project where every user of the app could open it.
   Given an app developer's manifest declares files in groups alone
   When the app <request> and names no group

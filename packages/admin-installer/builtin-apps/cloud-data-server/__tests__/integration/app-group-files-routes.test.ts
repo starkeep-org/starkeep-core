@@ -7,6 +7,12 @@
 import { randomUUID } from "node:crypto";
 import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  keepSharedFile,
+  removeSharedFile,
+  sharedFileLinks,
+  startSharedFile,
+} from "@starkeep/app-client";
 import type { AppSharedTable } from "@starkeep/admin-manifest";
 import { EVERYONE_SET_ID, SHARED_FILES_MAX_BYTES } from "@starkeep/protocol-primitives";
 import { DsqlSharedFiles } from "@starkeep/storage-aurora-dsql";
@@ -257,6 +263,33 @@ describe("a file of a group", () => {
       expect(await keep(who, TRIP, halfway.id), who).toEqual(NOT_FOUND);
       expect(await open(who, GARDEN, inGarden), who).toBe(SKETCH);
     }
+  });
+});
+
+describe("the functions of the app client", () => {
+  it("attach, open and remove a file of a group, and name each refusal", async () => {
+    const who = (person: Person, group: string) => ({ ...cloud.caller(person, BOTH!), group });
+    const started = await startSharedFile(BOTH!, announce(), who("will", TRIP));
+    if (!started.ok) throw new Error(JSON.stringify(started));
+    const { id: file, upload: to } = started.value;
+    expect((await upload({ id: file, ...to })).status).toBe(200);
+    expect(await keepSharedFile(BOTH!, file, who("will", TRIP))).toMatchObject({ ok: true });
+    const asked = [{ id: file, name: "sketch.png" }];
+    const links = await sharedFileLinks(BOTH!, asked, who("rita", TRIP));
+    if (!links.ok) throw new Error(JSON.stringify(links));
+    expect(await (await fetch(links.value[file]!)).text()).toBe(SKETCH);
+
+    const refused = (reason: string) => ({ ok: false, cloudRequired: false, reason });
+    expect(await removeSharedFile(BOTH!, file, who("rita", TRIP))).toMatchObject(
+      refused("read-only"),
+    );
+    expect(await sharedFileLinks(BOTH!, asked, who("nora", TRIP))).toMatchObject(
+      refused("no-group"),
+    );
+    expect(await removeSharedFile(BOTH!, file, who("olga", GARDEN))).toMatchObject(
+      refused("missing"),
+    );
+    expect(await removeSharedFile(BOTH!, file, who("olga", TRIP))).toMatchObject({ ok: true });
   });
 });
 
