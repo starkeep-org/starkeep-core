@@ -209,19 +209,22 @@ describe("the registry's surfaces", () => {
   it("stores the page of an app's public links with an install, and keeps it when an install brings none", async () => {
     const page = async () =>
       (
-        await state.pg.query<{ public_link_page: string | null }>(
-          "SELECT public_link_page FROM platform.app_registry WHERE app_id = 'photos'",
+        await state.pg.query<{ page: string }>(
+          "SELECT page FROM platform.public_link_pages WHERE app_id = 'photos'",
         )
-      ).rows[0]!.public_link_page;
+      ).rows[0]?.page;
     const install = (...html: string[]) =>
       registry.registerApp(photos, "photos", ["web"], null, null, ...html);
     await install();
-    expect(await page()).toBeNull();
+    expect(await page()).toBeUndefined();
     await install("<title>1</title>");
     await install("<title>2</title>");
     expect(await page()).toBe("<title>2</title>");
     await registry.registerApp(photos, "photos", ["mobile"]);
     expect(await page()).toBe("<title>2</title>");
+    // An older installer deletes the app's row alone.
+    await state.pg.exec("DELETE FROM platform.app_registry WHERE app_id = 'photos'");
+    expect(await page()).toBeUndefined();
   });
 
   // Admin compares the commit with the app folder's to tell whether the cloud

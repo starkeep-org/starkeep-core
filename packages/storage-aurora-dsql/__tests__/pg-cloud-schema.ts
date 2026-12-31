@@ -18,8 +18,8 @@ import { CATEGORIES, hasMetadataTable, pgMetadataDdl } from "@starkeep/protocol-
  * The cloud's schemas as the code reads them: the baseline, then
  * `0002_common_data`'s renames, the tables of `0005_account_apps` and
  * `0007_library_views`, the columns of `0008_record_live_since`,
- * `0009_account_names` and `0010_app_shared_data`, and the table of
- * `0011_public_share_previews`.
+ * `0009_account_names` and `0010_app_shared_data`, and the tables of
+ * `0011_public_share_previews` and `0012_public_link_page`.
  */
 export async function createCloudSchema(pg: PGlite): Promise<void> {
   await createReleaseOneSchema(pg);
@@ -32,7 +32,11 @@ export async function createCloudSchema(pg: PGlite): Promise<void> {
     ALTER TABLE common_data.app_label_keys SET SCHEMA platform;
     ALTER TABLE common_data.app_mobile_identities SET SCHEMA platform;
     ALTER TABLE common_data.app_registry SET SCHEMA platform;
-    ALTER TABLE platform.app_registry ADD COLUMN public_link_page text;
+    CREATE TABLE platform.public_link_pages (
+      app_id text NOT NULL PRIMARY KEY
+        REFERENCES platform.app_registry (app_id) ON DELETE CASCADE,
+      page text NOT NULL
+    );
     ALTER TABLE common_data.app_syncable_namespaces SET SCHEMA platform;
     ALTER TABLE platform.app_syncable_namespaces ADD COLUMN shared_tables_json text;
     ALTER TABLE platform.app_syncable_namespaces ADD COLUMN shared_files_enabled boolean;
@@ -65,6 +69,11 @@ export async function createCloudSchema(pg: PGlite): Promise<void> {
       format text NOT NULL CHECK (format IN ('jpeg', 'png')),
       width integer NOT NULL,
       height integer NOT NULL,
+      version text NOT NULL
+    );
+    CREATE TABLE public_sharing.public_share_preview_bytes (
+      share_id text NOT NULL PRIMARY KEY
+        REFERENCES public_sharing.public_shares (id) ON DELETE CASCADE,
       version text NOT NULL,
       bytes bytea NOT NULL
     );
