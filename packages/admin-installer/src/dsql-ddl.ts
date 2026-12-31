@@ -1021,8 +1021,11 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
       }
       // The lists of the groups go after the last entry. A group without its record
       // would open its entries to anybody who creates a group with its ID. A cloud
-      // that awaits upgrade 0013_app_groups has no lists.
-      if (await platformTableExists(db, CLOUD_TABLES.appGroups)) await deleteGroups(db, appId);
+      // that awaits upgrade 0013_app_groups has no lists. The upgrade makes the table
+      // of the people last.
+      if (await platformTableExists(db, CLOUD_TABLES.appGroupMembers)) {
+        await deleteGroups(db, appId);
+      }
       // DROP ROLE fails while any AWS IAM GRANT still references the role.
       await revokeMapping(db, opts, appId);
       // DSQL doesn't support DO blocks — same pattern as install: probe then act.

@@ -546,28 +546,75 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
       expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
     });
 
-    it("keep their lists for as long as a stopped deletion leaves entries (APP-LIFE-963)", async () => {
-      await withGroups();
-      await addGroup();
-      await addTask("1");
-      const before = await lists();
-      await uninstall("league");
+    /** Deletes the kept data, and stops before the change with this number. Answers the number of changes. */
+    const deleteUntil = async (stopAt: number) => {
       const query = state.pg.query.bind(state.pg);
-      const stopped = vi.spyOn(state.pg, "query").mockImplementation((async (
+      let changes = 0;
+      const watched = vi.spyOn(state.pg, "query").mockImplementation((async (
         text: string,
         values?: unknown[],
       ) => {
-        if (text.includes("DROP TABLE")) throw new Error("The deletion stopped");
+        if (!/^\s*select/i.test(text) && ++changes === stopAt) throw new Error("It stopped");
         return query(text, values);
       }) as typeof state.pg.query);
-      await expect(runAppDataDeleteDdl(opts, "league")).rejects.toThrow("The deletion stopped");
-      stopped.mockRestore();
-      // Without the group's record, its ID would name a new group of anybody, with the old entries.
-      expect(await tables()).toContain("league___starkeep_group_tasks");
-      expect(await lists()).toEqual(before);
-      await runAppDataDeleteDdl(opts, "league");
-      expect(await lists()).toEqual([]);
-      expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
+      try {
+        await runAppDataDeleteDdl(opts, "league");
+      } finally {
+        watched.mockRestore();
+      }
+      return changes;
+    };
+    /** The groups with an entry and without a record. Their IDs would name a new group of anybody. */
+    const openToAnybody = async () =>
+      (await tables()).includes("league___starkeep_group_tasks")
+        ? (
+            await state.pg.query(
+              `SELECT user_id FROM ${TASKS} WHERE user_id NOT IN (SELECT id FROM platform.app_groups)`,
+            )
+          ).rows
+        : [];
+
+    it("open to nobody else after a deletion stopped anywhere, also when the app comes back (APP-LIFE-963)", async () => {
+      const league = async () => {
+        await withGroups();
+        await addGroup();
+        await addTask("1");
+        await uninstall("league");
+      };
+      await league();
+      const changes = await deleteUntil(Infinity);
+      expect(changes).toBeGreaterThan(5);
+      for (let stopAt = 1; stopAt <= changes; stopAt += 1) {
+        await league();
+        await expect(deleteUntil(stopAt), `change ${stopAt}`).rejects.toThrow("It stopped");
+        expect(await openToAnybody(), `change ${stopAt}`).toEqual([]);
+        await withGroups();
+        expect(await openToAnybody(), `change ${stopAt}, installed again`).toEqual([]);
+        await uninstall("league");
+        await runAppDataDeleteDdl(opts, "league");
+        expect(await lists(), `change ${stopAt}`).toEqual([]);
+        expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
+        expect(await row("retained_app_data")).toBeUndefined();
+      }
+    });
+
+    it("block no app without groups while upgrade 0013_app_groups waits halfway", async () => {
+      // The states after each of its changes, from the last one back to the first.
+      for (const undo of [
+        "ALTER TABLE platform.app_syncable_namespaces DROP COLUMN group_tables_json",
+        "ALTER TABLE platform.retained_app_data DROP COLUMN group_tables_json",
+        "DROP TABLE platform.app_group_members",
+        "DROP TABLE platform.app_groups",
+      ]) {
+        await state.pg.exec(undo);
+        await install("planner", [table("notes")], true, [shared("todos", "everyone")]);
+        await uninstall("planner");
+        await runAppDataDeleteDdl(opts, "planner");
+        expect(
+          (await tables()).filter((t) => t.startsWith("planner__")),
+          undo,
+        ).toEqual([]);
+      }
     });
 
     it("end with the app's data also when the lists hold more rows than one transaction may change", async () => {
