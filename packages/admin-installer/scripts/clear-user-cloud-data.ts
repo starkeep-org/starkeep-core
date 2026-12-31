@@ -16,6 +16,9 @@
  * another person's, ends with the data (STA-461). `platform.library_views` names
  * two people per row, so it has its own statement.
  *
+ * The user leaves the list of every group of every app (STA-625). The groups that
+ * the user owns stay with their entries, because other people work in them.
+ *
  * It runs as the AWS account's administrator, because no Starkeep identity may
  * delete a user's data: the admin role has no common-data access, and every
  * data role is scoped to one user.
@@ -168,6 +171,20 @@ async function countViews(client: pg.Client): Promise<number> {
   }
 }
 
+/** The places of the user on the lists of other people's groups. */
+const PLACES = `FROM ${CLOUD_TABLES.appGroupMembers} WHERE user_id = $1`;
+
+async function countPlaces(client: pg.Client): Promise<number> {
+  try {
+    return (await client.query(`SELECT count(*)::int AS n ${PLACES}`, [userId])).rows[0]
+      ?.n as number;
+  } catch (err) {
+    // A cloud from before the groups has none.
+    if ((err as { code?: unknown }).code === "42P01") return 0;
+    throw err;
+  }
+}
+
 /** Whether an admin typed a name for the user's person. */
 async function hasName(client: pg.Client): Promise<boolean> {
   try {
@@ -225,6 +242,7 @@ async function main(): Promise<void> {
 
   const tables: { table: string; rows: number }[] = [];
   let views = 0;
+  let places = 0;
   let named = false;
   const client = await connect();
   try {
@@ -250,9 +268,12 @@ async function main(): Promise<void> {
       for (const { table, rows } of tables) console.log(`DSQL ${table}: ${rows} rows`);
       views = await countViews(client);
       if (views > 0) console.log(`DSQL ${CLOUD_TABLES.libraryViews}: ${views} rows`);
+      places = await countPlaces(client);
+      if (places > 0) console.log(`DSQL ${CLOUD_TABLES.appGroupMembers}: ${places} rows`);
       named = await hasName(client);
       if (named) console.log(`DSQL ${CLOUD_TABLES.accounts}: the name`);
-      const tooBig = tables.find((t) => t.rows > DSQL_ROW_LIMIT);
+      const lists = { table: CLOUD_TABLES.appGroupMembers, rows: places };
+      const tooBig = [...tables, lists].find((t) => t.rows > DSQL_ROW_LIMIT);
       if (tooBig)
         throw new Error(
           `${tooBig.table} holds ${tooBig.rows} rows, above DSQL's ${DSQL_ROW_LIMIT} per transaction`,
@@ -268,6 +289,10 @@ async function main(): Promise<void> {
     if (views > 0) {
       const out = await client.query(`DELETE ${VIEWS}`, [userId]);
       console.log(`deleted ${out.rowCount} rows from ${CLOUD_TABLES.libraryViews}`);
+    }
+    if (places > 0) {
+      const out = await client.query(`DELETE ${PLACES}`, [userId]);
+      console.log(`deleted ${out.rowCount} rows from ${CLOUD_TABLES.appGroupMembers}`);
     }
     for (const { table } of tables) {
       const out = await client.query(`DELETE FROM ${quoted(table)} WHERE user_id = $1`, [userId]);
