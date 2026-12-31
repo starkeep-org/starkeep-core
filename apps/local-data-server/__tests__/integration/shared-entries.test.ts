@@ -112,15 +112,17 @@ const errorOf = async (computer: Computer): Promise<string | null> => {
   };
   return perApp.find(({ appId }) => appId === APP)!.lastError;
 };
-/** What stands in the copy, past every route. */
-function copyOf({ server }: Computer, table = "todos"): Record<string, unknown>[] {
+/** What stands in a table of the computer, past every route. */
+function rowsOf({ server }: Computer, table: string): Record<string, unknown>[] {
   const db = new DatabaseSync(join(server.starkeepDir, "data.db"), { readOnly: true });
   try {
-    return db.prepare(`SELECT * FROM "league_syncable__starkeep_set_${table}"`).all();
+    return db.prepare(`SELECT * FROM "${table}"`).all();
   } finally {
     db.close();
   }
 }
+const copyOf = (computer: Computer, table = "todos") =>
+  rowsOf(computer, `league_syncable__starkeep_set_${table}`);
 const titles = (computer: Computer) => copyOf(computer).map((row) => row["title"]);
 const online = (personId: string) => shared.as(APP, { personId, mayDeleteAny: false });
 
@@ -151,6 +153,39 @@ describe("the sync of an app with a copy", () => {
     await syncNow(sam);
     expect(titles(sam)).toContain("Salt");
     expect(await errorOf(sam)).toBeNull();
+  });
+
+  it("brings shared entries both ways beside 1,000 long personal rows on a new computer (SYNC-1016)", async () => {
+    // Together the rows take 8 MB, and one answer of the cloud holds 3 MB.
+    const cloud = await startFakeCloud({ person: { id: "sam" }, sharedEntries: shared });
+    cloud.installApp(MANIFEST);
+    cloud.db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+         INSERT INTO "league_syncable_drafts" (id, title, updated_at, node_id)
+         SELECT 'long' || i, printf('%.*c', 8000, 'x'), printf('%012x:0000:older', i), 'older' FROM n`,
+      )
+      .run();
+    await online("kim").add("todos", { id: "long1", title: "Pears" });
+    const server = await startLocalDataServer({
+      config: { apiGatewayUrl: cloud.url, pullIntervalMs: 600_000, pushDebounceMs: 50 },
+    });
+    const app = await installApp(server, MANIFEST);
+    const fresh = { personId: "sam", cloud, server, app };
+    try {
+      await syncNow(fresh);
+      expect(await errorOf(fresh)).toBeNull();
+      expect(rowsOf(fresh, "league_syncable_drafts")).toHaveLength(1000);
+      expect(titles(fresh)).toContain("Pears");
+      await addSharedEntry(APP, "todos", { id: "long2", title: "Quince" }, callerOf(fresh));
+      await syncNow(fresh);
+      const everywhere = (await online("kim").list("todos")).map((row) => row["title"]);
+      expect(everywhere).toContain("Quince");
+      expect(await errorOf(fresh)).toBeNull();
+    } finally {
+      await server.stop();
+      await cloud.close();
+    }
   });
 
   it("takes the copy away with the app, and keeps the personal rows (ACCESS-995)", async () => {

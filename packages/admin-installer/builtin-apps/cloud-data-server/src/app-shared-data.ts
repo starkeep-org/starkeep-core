@@ -163,9 +163,6 @@ export async function answerSetRequest(
   }
 }
 
-/** How many bytes both parts of a sync answer take in the function's reply, which ends at 6 MB. */
-const SYNC_ANSWER_MAX_BYTES = 5 * 1024 * 1024;
-
 /**
  * The shared part of a sync, for a signed-in computer. The apps of the person
  * are asked again, because the personal part can take a while. A failure becomes
@@ -173,7 +170,7 @@ const SYNC_ANSWER_MAX_BYTES = 5 * 1024 * 1024;
  */
 export async function answerSharedPart(
   request: unknown,
-  personalBytes: number,
+  roomBytes: number,
   deps: {
     decide(): Promise<Decision>;
     clock(scope: SetScope): Promise<HLCClock>;
@@ -192,7 +189,7 @@ export async function answerSharedPart(
       writer: scope,
       client: deps.client,
       clock: await deps.clock(scope),
-      roomBytes: SYNC_ANSWER_MAX_BYTES - personalBytes,
+      roomBytes,
     });
   } catch (err) {
     console.error("[app-shared-data] the shared part of a sync failed:", err);

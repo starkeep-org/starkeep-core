@@ -733,16 +733,25 @@ describe("the sync of a signed-in computer", () => {
   const part = (...changes: unknown[]) => ({
     sets: [{ id: EVERYONE_SET_ID, mark: null, changes }],
   });
-  type Answer = SharedExchangeAnswer & { error?: string; sets?: { news: { row: object }[] }[] };
+  type Answer = SharedExchangeAnswer & {
+    error?: string;
+    sets?: { answers: unknown[]; news: { row: object }[] }[];
+  };
 
   /** One exchange, as a computer sends it, unless `headers` name another door. */
   async function sync(
     id: PersonName,
     sent: unknown,
-    { headers = null as Record<string, string> | null, appId = APP, rows = [] as unknown[] } = {},
+    {
+      headers = null as Record<string, string> | null,
+      appId = APP,
+      rows = [] as unknown[],
+      limit = 1000,
+    } = {},
   ) {
     const body = JSON.stringify({
       watermarks: {},
+      limit,
       appSyncableWatermarks: {},
       appSyncableRows: rows,
       ...(sent === undefined ? {} : { shared: sent }),
@@ -752,7 +761,10 @@ describe("the sync of a signed-in computer", () => {
       headers: headers ?? { "X-Starkeep-User-Token": await deviceToken(id) },
       body,
     });
-    const answer = (await res.json()) as Record<string, unknown> & { shared?: Answer };
+    const answer = (await res.json()) as Record<string, unknown> & {
+      appSyncableRows?: unknown[];
+      shared?: Answer;
+    };
     return { status: res.status, ...answer };
   }
   const logged = () =>
@@ -907,26 +919,56 @@ describe("the sync of a signed-in computer", () => {
     expect(await sync("sam", part())).toMatchObject({ status: 403, code: "APP_NOT_ALLOWED" });
   });
 
-  it("ends an answer below the limit of the function, also with many quotation marks (SYNC-1016)", async () => {
-    // Text such as JSON holds many quotation marks, and each one takes four bytes in the reply.
-    for (const [letter, megabytes] of [
-      ["x", 3],
-      ['"', 5.8],
-    ] as const) {
-      await state.pg.exec("DELETE FROM app_data.league___starkeep_set_todos");
-      await state.pg.query(
-        `INSERT INTO app_data.league___starkeep_set_todos (user_id, id, title, created_by, updated_at, node_id)
-         SELECT $1, n::text, repeat($2, 16000), 'kim', lpad(to_hex(n), 12, '0') || ':0000:c', 'c'
-         FROM generate_series(1, 200) n`,
-        [EVERYONE_SET_ID, letter],
-      );
-      const changes = Array.from({ length: 100 }, (_, i) =>
-        change("todos", String(i + 1), { place: "here" }),
-      );
-      const answer = await sync("sam", part(...changes));
-      expect(answer).toMatchObject({ shared: { sets: [{ more: true }] } });
-      const reply = JSON.stringify(JSON.stringify(answer));
-      expect(reply.length).toBeLessThan(megabytes * 1024 * 1024);
+  it("holds personal rows and shared entries below one limit, and brings both (SYNC-1016)", async () => {
+    // An entry has at most 16 KiB. Text such as JSON holds many quotation marks,
+    // and each one takes four bytes in the reply.
+    const limit = 3_000_000;
+    const largestEntry = 70_000;
+    for (const letter of ["x", '"']) {
+      for (const drafts of [0, 100, 300]) {
+        await state.pg.exec("DELETE FROM app_data.league___starkeep_set_todos");
+        await state.pg.exec("DELETE FROM app_data.league__drafts");
+        await state.pg.query(
+          `INSERT INTO app_data.league___starkeep_set_todos (user_id, id, title, created_by, updated_at, node_id)
+           SELECT $1, n::text, repeat($2, 16000), 'kim', lpad(to_hex(n), 12, '0') || ':0000:c', 'c'
+           FROM generate_series(1, 200) n`,
+          [EVERYONE_SET_ID, letter],
+        );
+        await state.pg.query(
+          `INSERT INTO app_data.league__drafts (user_id, id, title, updated_at, node_id)
+           SELECT 'sam', n::text, repeat('x', 16000), lpad(to_hex(n), 12, '0') || ':0000:c', 'c'
+           FROM generate_series(1, $1::int) n`,
+          [drafts],
+        );
+        await state.pg.query(
+          `INSERT INTO app_data.league___starkeep_node_watermarks (user_id, table_name, node_id, updated_at)
+           VALUES ('sam', 'drafts', 'c', $1) ON CONFLICT DO NOTHING`,
+          [`${(300).toString(16).padStart(12, "0")}:0000:c`],
+        );
+        const what = `${drafts} drafts beside entries of ${letter}`;
+        const changes = Array.from({ length: 100 }, (_, i) =>
+          change("todos", String(i + 1), { place: "here" }),
+        );
+        const both = await sync("sam", part(...changes));
+        const rows = both.appSyncableRows!;
+        const answered = both.shared!.sets![0]!.answers.length;
+        const replySize = (value: unknown) => JSON.stringify(JSON.stringify(value)).length;
+        expect(replySize(both), what).toBeLessThan(limit + largestEntry);
+        if (drafts < 300) {
+          expect(rows.length, what).toBe(drafts);
+          expect(answered, what).toBeGreaterThan(15);
+        } else {
+          // The personal rows leave room for one shared entry at most.
+          expect(rows.length, what).toBeGreaterThan(150);
+          expect(answered, what).toBeLessThan(2);
+          expect(both.shared, what).toMatchObject({ sets: [{ news: [], more: true }] });
+        }
+        // The computer then asks for the shared entries alone.
+        const alone = await sync("sam", part(...changes), { limit: 0 });
+        expect(alone.appSyncableRows, what).toEqual([]);
+        expect(alone.shared?.sets?.[0]?.answers.length, what).toBeGreaterThan(40);
+        expect(replySize(alone), what).toBeLessThan(limit + largestEntry);
+      }
     }
   });
 });

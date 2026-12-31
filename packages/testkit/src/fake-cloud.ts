@@ -78,6 +78,7 @@ import { FsObjectStorageAdapter } from "@starkeep/storage-fs";
 import {
   createInProcessSyncTransport,
   createLibrarySettings,
+  roomBeside,
   type SyncTransport,
   type SyncExchangeRequest,
 } from "@starkeep/sync-engine";
@@ -97,6 +98,9 @@ import {
 } from "@starkeep/protocol-primitives";
 import type { FakeNoticeBroker } from "./fake-notice-broker.js";
 import { getFreePort } from "./local-data-server.js";
+
+/** The largest reply that the function of the real cloud sends. */
+const FUNCTION_REPLY_MAX_BYTES = 6 * 1024 * 1024;
 
 export interface FakeCloudExchangeLogEntry {
   readonly appId: string;
@@ -843,6 +847,7 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
                 appId,
                 { personId: person.id, mayDeleteAny: person.admin === true },
                 shared,
+                roomBeside(response.appSyncableRows ?? []),
               )
             : undefined;
         exchangeLog.push({
@@ -854,7 +859,14 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
           outAppRows: response.appSyncableRows?.length ?? 0,
           inSharedChanges: shared?.sets?.[0]?.changes?.length ?? null,
         });
-        sendJson(res, 200, sharedAnswer ? { ...response, shared: sharedAnswer } : response);
+        const answer = sharedAnswer ? { ...response, shared: sharedAnswer } : response;
+        // The real reply holds the answer's JSON as a string inside JSON.
+        const reply = JSON.stringify({ body: JSON.stringify(answer) });
+        if (Buffer.byteLength(reply) > FUNCTION_REPLY_MAX_BYTES) {
+          sendJson(res, 502, { error: "the reply is too large for the function" });
+          return;
+        }
+        sendJson(res, 200, answer);
         // A rows notice after the answer, as the cloud data server sends one
         // after the exchange's rows committed. The fake counts the rows the
         // request carried; its origin is their one author.
