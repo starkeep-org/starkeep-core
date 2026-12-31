@@ -14,6 +14,7 @@
     "library-view-proof": "tsx src/library-view-proof/run.ts",
     "library-view-steps": "tsx src/library-view-steps.ts",
     "shared-data-steps": "tsx src/shared-data-steps.ts",
+    "group-steps": "tsx src/group-steps.ts",
     "answer-size-steps": "tsx src/answer-size-steps.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/"

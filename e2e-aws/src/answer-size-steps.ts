@@ -919,7 +919,7 @@ async function cloudOf(
   };
 }
 
-function measuresOf(config: TestStackConfig): Measures {
+export function measuresOf(config: TestStackConfig): Measures {
   const minute = 60_000;
   const pause = () => new Promise((done) => setTimeout(done, 5_000));
   return {

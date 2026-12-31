@@ -150,6 +150,21 @@ The steps create the accounts Sam and Kim on the first run and keep them. Their
 passwords are in `shared-data-accounts.json` in the run state of the prefix, for
 a try by hand. The steps delete the entries that they add.
 
+## Groups in app shared data (`src/group-steps.ts`)
+
+Two members create, share and leave groups at the same moment on real AWS, and
+the steps measure what the check of a group's list costs. The test cloud needs the
+fixture app Huddle, and nobody else may use the cloud during the measurement:
+
+```bash
+export STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95
+pnpm --filter @starkeep/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir fixtures/huddle
+pnpm --filter @starkeep/e2e-aws group-steps
+```
+
+The run takes about ten minutes, mostly for the numbers of CloudWatch. The groups
+go at the end, also when a step fails.
+
 ## An app's long entries (`src/answer-size-steps.ts`)
 
 A device gets an app's long entries from a real cloud, in answers that the
