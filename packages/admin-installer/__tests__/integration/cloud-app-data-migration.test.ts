@@ -53,12 +53,13 @@ const run = (options: CloudMigrateOptions = {}, { db } = cluster) =>
     ...options,
   });
 
-/** A cloud with 0002_common_data and `apps`, without the tables that 0003_app_data never reads. */
+/** A cloud with 0002_common_data and `apps`, without the tables that no later migration reads. */
 async function cloudWith(apps: readonly OldApp[], database = pg): Promise<void> {
   await dropAllUserSchemas(database);
   await database.exec(`
     CREATE SCHEMA common_data; CREATE SCHEMA platform;
     CREATE SCHEMA public_sharing; CREATE SCHEMA delegation;
+    CREATE TABLE public_sharing.public_shares (id text NOT NULL PRIMARY KEY);
     CREATE TABLE platform.schema_migrations (id text PRIMARY KEY, kind text NOT NULL,
       started_at text NOT NULL, finished_at text, build text NOT NULL);
     INSERT INTO platform.schema_migrations VALUES
