@@ -2,7 +2,8 @@
  * Round sizing: the byte budget, the item cap, and concurrent blob transfer.
  *
  * Rows travel ahead of their files, so no row spends the byte budget for files.
- * The item cap bounds them, and an answer's own limit (`answer-size.ts`).
+ * The item cap bounds them, and the limit of a request and of an answer
+ * (`answer-size.ts`).
  * Uploads are not part of a round at all: the uploader moves them beside it,
  * in its own lanes. These tests pin the consequences:
  *

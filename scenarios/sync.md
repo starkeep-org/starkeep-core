@@ -368,7 +368,7 @@ Scenario: [SYNC-013] A member sees a phone's new video, with its thumbnail, on t
 @local @cloud
 Scenario: [SYNC-014] A member's large library reaches a new computer completely without the member doing anything
   # Intent: confirmed
-  # Note: One sync round carries at most 1000 items and 25 MB of files, an answer of the cloud holds at most 3 MB of rows, and the computer runs rounds back to back until nothing is left.
+  # Note: One sync round carries at most 1000 items and 25 MB of files, a request and an answer each hold at most 3 MB of rows, and the computer runs rounds back to back until nothing is left.
   Given a member's cloud library holds 50,000 records
   When the member signs a new computer in and leaves the data server running
   Then Drive on the new computer eventually lists all 50,000 records
@@ -486,6 +486,10 @@ Scenario: [SYNC-1054] A member's computer with an earlier Starkeep version recei
 @local @cloud
 Scenario Outline: [SYNC-1060] A member's entries from an import reach the member's other computer, although the entries hold <texts>
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an app's long entries > [SYNC-1060] all leave a computer with 8,000 letters each"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an app's long entries > [SYNC-1060] all leave a computer with 60,000 letters each"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an app's long entries > [SYNC-1060] all leave a computer as short texts and very long ones"
+  # Coverage: partial. The tests run the sync engine against the cloud's store on Postgres in one process, without an app's window or a real cloud. The steps of e2e-aws/src/answer-size-steps.ts cover a real cloud by hand.
   Given an app on a member's computer imported 1,000 entries with <texts>
   When both of the member's computers sync
   Then the app on the other computer shows all 1,000 entries with their whole texts
@@ -502,6 +506,9 @@ Scenario Outline: [SYNC-1060] A member's entries from an import reach the member
 @local @cloud
 Scenario: [SYNC-1061] A member's imported entries all reach the cloud, although the connection breaks several times on the way
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an app's long entries > [SYNC-1061] all leave a computer although two answers get lost"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an app's long entries > [SYNC-1061] all leave a computer although the cloud stops halfway twice"
+  # Coverage: partial. The tests run in one process, without an app's window or a real connection.
   Given a member's computer has sent a part of 1,000 imported entries with texts of 8,000 letters each
   And the connection broke before the cloud's answer arrived
   When the computer is online again and syncs
@@ -513,6 +520,8 @@ Scenario: [SYNC-1061] A member's imported entries all reach the cloud, although 
 @local @cloud
 Scenario: [SYNC-1062] A member's updated computer sends long entries to a cloud that nobody has updated
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/request-size-histories.test.ts › "[SYNC-1062] long entries leave a computer for a cloud of an earlier release"
+  # Coverage: partial. The test takes the limit of answers out of today's cloud and uses small limits. The steps of e2e-aws/src/answer-size-steps.ts run against a real cloud of an earlier version by hand.
   Given a cloud with an earlier Starkeep version
   And 1,000 entries of an app with texts of 8,000 letters each never left a member's computer
   When the local operator updates the computer
@@ -523,6 +532,8 @@ Scenario: [SYNC-1062] A member's updated computer sends long entries to a cloud 
 @local @cloud
 Scenario: [SYNC-1063] A member's photo that the cloud lost comes back, although one change of the computer is too large for the cloud
   # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/settled-check.test.ts › "rows that stand still > [SYNC-1063] hide no lost photo when they are too large for the cloud's function"
+  # Coverage: partial. The test uses stores in memory, a cloud that answers 413 for one photo, and the engine's check, not the button in Admin.
   # Note: The cloud's function takes at most 6 MB in one request. A step that sets about 10,000 of the longest labels needs more, and a step never travels in parts.
   Given the cloud has refused one change of a member's computer for its size at each sync for an hour
   And the cloud lost a photo that the computer had sent earlier
@@ -534,13 +545,27 @@ Scenario: [SYNC-1063] A member's photo that the cloud lost comes back, although 
 @local @cloud
 Scenario: [SYNC-1064] A member's older entries reach the cloud although one entry is too large, and the newer ones follow once the member shortens it
   # Intent: unclear
+  # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an entry that is too large for every request > [SYNC-1064] lets the older entries leave, and the newer ones once it is short"
+  # Coverage: partial. The test runs in one process, without an app's window or a real cloud.
   # Note: The cloud stores at most 1 MiB in one text and 2 MiB in one entry. A computer stores far more.
   Given a member's computer is offline
   And the member adds 20 entries to an app, then one entry with a text of 7 million letters, and then 20 more entries
   When the computer is online again and syncs
   Then the app on the member's other computer shows the first 20 entries
   And the app on the first computer still shows the large entry with its whole text
-  And the other 20 entries reach the other computer after the member shortens or deletes the large entry
+  And the other 20 entries reach the other computer after the member shortens the large entry
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1065] A member deletes an entry that is too large for the cloud, and the entries that the member adds afterwards reach the cloud
+  # Intent: unclear
+  # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an entry that is too large for every request > [SYNC-1065] holds back no entry that the member adds after its deletion"
+  # Coverage: partial. The test runs in one process, without an app's window or a real cloud.
+  Given an entry of an app with a text of 7 million letters never reached the cloud
+  When the member deletes the entry on the computer that holds it
+  And the member adds another entry there
+  Then the new entry reaches the member's other computer
 ```
 
 ### Change notices

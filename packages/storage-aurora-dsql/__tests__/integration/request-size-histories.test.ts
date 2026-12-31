@@ -71,16 +71,20 @@ const met = {
 };
 const FAULT = /the connection broke|the cloud refused|413/;
 
+/** Makes the cloud of `w` load and send whole tables, as a release before the limit of answers. */
+const makeEarlier = (w: World) => {
+  cloud.earlier = true;
+  w.changeApplier((applier) =>
+    Object.assign(applier, { measureSince: undefined, readThrough: undefined }),
+  );
+};
+
 async function history(seed: number): Promise<string[]> {
   const random = seeded(seed);
   const pick = (n: number) => Math.floor(random() * n);
-  cloud.earlier = seed % 3 === 0;
+  cloud.earlier = false;
   const w: World = await createWorld(pg);
-  if (cloud.earlier) {
-    w.changeApplier((applier) =>
-      Object.assign(applier, { measureSince: undefined, readThrough: undefined }),
-    );
-  }
+  if (seed % 3 === 0) makeEarlier(w);
   const phone = w.clockOf("phone");
   const shortOnly = seed % 2 === 0;
   const text = () => {
@@ -270,6 +274,18 @@ async function history(seed: number): Promise<string[]> {
   }
   return faults;
 }
+
+it("[SYNC-1062] long entries leave a computer for a cloud of an earlier release", async () => {
+  const w = await createWorld(pg);
+  makeEarlier(w);
+  const laptop = await w.createDevice("laptop", { functionLimit: FUNCTION_LIMIT });
+  for (let i = 0; i < 100; i += 1) await laptop.add(`row-${i}`, "x".repeat(8_000));
+
+  expect(await laptop.engine.sync()).toMatchObject({ complete: true });
+
+  expect(await w.cloudRows("albums")).toEqual(laptop.rows("albums"));
+  expect(w.seen.requests.some(({ refused }) => refused)).toBe(false);
+});
 
 it("no row counts as sent before the cloud has it, and each reaches the cloud", async () => {
   const faults: string[] = [];

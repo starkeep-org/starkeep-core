@@ -74,56 +74,47 @@ describe("an app's long entries", () => {
     await leave((i) => (i % 100 === 0 ? 900_000 : 40));
   }, 120_000);
 
-  const broken: [string, () => DeviceOptions][] = [
-    [
-      "the answer gets lost",
-      () => {
-        let sent = 0;
-        return {
-          answer(_answer, { appSyncableRows }) {
-            if (appSyncableRows && ++sent <= 2) throw new Error("the connection broke");
-          },
-        };
-      },
-    ],
-    [
-      "the cloud stops halfway",
-      () => {
-        let sent = 0;
-        return {
-          request: (request) =>
-            request.appSyncableRows && ++sent <= 2
-              ? { ...request, appSyncableRows: request.appSyncableRows.slice(0, 100) }
-              : request,
-          answer(_answer, { appSyncableRows }) {
-            if (appSyncableRows && sent <= 2) throw new Error("the connection broke");
-          },
-        };
-      },
-    ],
-  ];
-  it.each(broken)(
-    "[SYNC-1061] all leave a computer although %s",
-    async (_name, options) => {
-      const laptop = await w.createDevice("laptop", options());
-      await addMany(laptop, 1_000, LONG);
-      for (let i = 0; i < 2; i += 1) {
-        await expect(laptop.engine.sync()).rejects.toThrow("the connection broke");
-        const stored = (await w.cloudRows("albums")).length;
-        expect(stored).toBeGreaterThan(0);
-        expect(stored).toBeLessThan(1_000);
-      }
+  /** 1,000 entries reach another computer, although the first two requests with entries fail. */
+  const leaveAlthough = async (options: DeviceOptions): Promise<void> => {
+    const laptop = await w.createDevice("laptop", options);
+    await addMany(laptop, 1_000, LONG);
+    for (let i = 0; i < 2; i += 1) {
+      await expect(laptop.engine.sync()).rejects.toThrow("the connection broke");
+      const stored = (await w.cloudRows("albums")).length;
+      expect(stored).toBeGreaterThan(0);
+      expect(stored).toBeLessThan(1_000);
+    }
 
-      expect(await laptop.engine.sync()).toMatchObject({ complete: true });
+    expect(await laptop.engine.sync()).toMatchObject({ complete: true });
 
-      const desktop = await w.createDevice("desktop");
-      await desktop.engine.sync();
-      expect(desktop.rows("albums")).toHaveLength(1_000);
-      expectSameRows(laptop, desktop);
-      expectWithinLimit();
-    },
-    120_000,
-  );
+    const desktop = await w.createDevice("desktop");
+    await desktop.engine.sync();
+    expect(desktop.rows("albums")).toHaveLength(1_000);
+    expectSameRows(laptop, desktop);
+    expectWithinLimit();
+  };
+
+  it("[SYNC-1061] all leave a computer although two answers get lost", async () => {
+    let sent = 0;
+    await leaveAlthough({
+      answer(_answer, { appSyncableRows }) {
+        if (appSyncableRows && ++sent <= 2) throw new Error("the connection broke");
+      },
+    });
+  }, 120_000);
+
+  it("[SYNC-1061] all leave a computer although the cloud stops halfway twice", async () => {
+    let sent = 0;
+    await leaveAlthough({
+      request: (request) =>
+        request.appSyncableRows && ++sent <= 2
+          ? { ...request, appSyncableRows: request.appSyncableRows.slice(0, 100) }
+          : request,
+      answer(_answer, { appSyncableRows }) {
+        if (appSyncableRows && sent <= 2) throw new Error("the connection broke");
+      },
+    });
+  }, 120_000);
 
   it("count as rows to upload in a check, not as missing, while they leave", async () => {
     const laptop = await w.createDevice("laptop");
