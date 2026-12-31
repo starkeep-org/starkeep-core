@@ -2,6 +2,7 @@ import {
   AUTHOR_COLUMN,
   GROUP_COLUMN,
   OWNER_COLUMN,
+  keepsFilesFor,
   protocolSatisfies,
 } from "@starkeep/protocol-primitives";
 import type { AppManifest } from "./schema.js";
@@ -14,6 +15,8 @@ const FIRST_PROTOCOL = "1.4.0";
 const FIRST_PROTOCOL_WITH_FILES = "1.6.0";
 /** The first protocol version with shared tables whose entries belong to groups. */
 const FIRST_PROTOCOL_WITH_GROUPS = "1.9.0";
+/** The first protocol version with files that belong to groups. */
+const FIRST_PROTOCOL_WITH_GROUP_FILES = "1.10.0";
 
 /** Columns that a cloud install creates beside the declared ones, and that no other rule refuses. */
 const CLOUD_COLUMNS: readonly string[] = [OWNER_COLUMN, "node_id"];
@@ -37,21 +40,29 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
     );
   }
   const grouped = shared.tables.find((table) => table.in === "groups");
-  const [field, first] = grouped
-    ? [`${WHERE}.tables["${grouped.name}"].in`, FIRST_PROTOCOL_WITH_GROUPS]
-    : shared.files === "everyone"
-      ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_FILES]
-      : [WHERE, FIRST_PROTOCOL];
+  const groupFiles = keepsFilesFor(shared.files, "groups");
+  const [field, first] = groupFiles
+    ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_GROUP_FILES]
+    : grouped
+      ? [`${WHERE}.tables["${grouped.name}"].in`, FIRST_PROTOCOL_WITH_GROUPS]
+      : keepsFilesFor(shared.files, "everyone")
+        ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_FILES]
+        : [WHERE, FIRST_PROTOCOL];
   if (!protocolSatisfies(first, manifest.protocolMinVersion)) {
     problems.push(
       `${field} needs protocolMinVersion "${first}" or later (got ` +
         `"${manifest.protocolMinVersion}"), so an older platform refuses the app by its version`,
     );
   }
-  if (shared.files === "everyone" && shared.tables.length === 0) {
+  if (shared.files !== false && shared.tables.length === 0) {
     problems.push(
       `${WHERE}.files needs a table under ${WHERE}.tables. An app finds a shared file only by ` +
         `the ID that one of its shared entries holds`,
+    );
+  } else if (groupFiles && !grouped) {
+    problems.push(
+      `${WHERE}.files names "groups", so a table under ${WHERE}.tables needs "in": "groups". ` +
+        `Without one, the app has no groups`,
     );
   }
 

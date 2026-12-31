@@ -21,6 +21,7 @@ import {
 import {
   ACCOUNT_NAMES_MIGRATION_ID,
   APP_GROUPS_MIGRATION_ID,
+  APP_GROUP_FILES_MIGRATION_ID,
   APP_SHARED_DATA_MIGRATION_ID,
   FIELD_HLCS_MIGRATION_ID,
 } from "./dsql-migrations/catalog";
@@ -166,10 +167,13 @@ const UPGRADES_FOR_SHARED_TABLES = [
 /** What tables with groups need beside {@link UPGRADES_FOR_SHARED_TABLES}. */
 const UPGRADES_FOR_GROUPS = [APP_GROUPS_MIGRATION_ID];
 
+/** What files in groups need beside {@link UPGRADES_FOR_GROUPS}. */
+const UPGRADES_FOR_GROUP_FILES = [APP_GROUP_FILES_MIGRATION_ID];
+
 /**
  * Every table that the install creates for an app with these personal tables,
- * beside the shared tables that the app declares. `sharedFiles` says whether all
- * users of the app keep files together.
+ * beside the shared tables that the app declares. `sharedFiles` says whether the
+ * app keeps files for all its users or in groups. One table holds both kinds.
  */
 export function tablesOfApp(
   syncable: { tables: ReadonlyArray<{ name: string }>; files: boolean },
@@ -205,6 +209,8 @@ export function appTablesRefusal(
     shared: readonly string[];
     /** The names of the shared tables whose entries belong to groups. */
     groups?: readonly string[];
+    /** Whether the app keeps files in groups. */
+    groupFiles?: boolean;
   },
   state: CloudTableState,
 ): string | null {
@@ -212,6 +218,7 @@ export function appTablesRefusal(
   const missing = [
     ...(app.shared.length + groups.length > 0 ? UPGRADES_FOR_SHARED_TABLES : []),
     ...(groups.length > 0 ? UPGRADES_FOR_GROUPS : []),
+    ...(app.groupFiles ? UPGRADES_FOR_GROUP_FILES : []),
   ].filter((id) => !state.upgrades.includes(id));
   if (missing.length > 0)
     return (

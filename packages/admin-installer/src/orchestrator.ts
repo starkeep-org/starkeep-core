@@ -25,6 +25,7 @@ import {
   type AppManifest,
   type AppSharedTable,
 } from "@starkeep/admin-manifest";
+import { keepsFilesFor, type SharedFileKeeper } from "@starkeep/protocol-primitives";
 import { roleChain, type AwsCredentials } from "./session";
 import { sourceFingerprint } from "./app-discovery";
 import { sourceCommitOf } from "./deployed-source";
@@ -383,13 +384,15 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   const database = await registry.cloudTables();
   const sharedNames = (keep: (table: AppSharedTable) => boolean) =>
     (ir.appSharedData?.tables ?? []).filter(keep).map((table) => table.name);
+  const filesFor = (keeper: SharedFileKeeper) => keepsFilesFor(ir.appSharedData?.files, keeper);
   const refusal = appTablesRefusal(
     {
       appId,
       stackPrefix: config.stackPrefix,
-      personal: tablesOfApp(ir.appSpecificSyncable, ir.appSharedData?.files === "everyone"),
+      personal: tablesOfApp(ir.appSpecificSyncable, filesFor("everyone") || filesFor("groups")),
       shared: sharedNames((table) => table.in !== "groups"),
       groups: sharedNames((table) => table.in === "groups"),
+      groupFiles: filesFor("groups"),
     },
     database,
   );
@@ -551,7 +554,8 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
         ir.labelKeys,
         ir.publicSharing,
         ir.appSharedData?.tables,
-        ir.appSharedData?.files === "everyone",
+        filesFor("everyone"),
+        filesFor("groups"),
       );
       // In this step, because binding the role again needs the DDL rights that
       // the next step takes away.

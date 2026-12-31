@@ -13,7 +13,13 @@ const state = (over: Partial<CloudTableState> = {}): CloudTableState => ({
   tableCount: 40,
   appTables: [],
   appIds: [],
-  upgrades: ["0006_field_hlcs", "0009_account_names", "0010_app_shared_data", "0013_app_groups"],
+  upgrades: [
+    "0006_field_hlcs",
+    "0009_account_names",
+    "0010_app_shared_data",
+    "0013_app_groups",
+    "0014_app_group_files",
+  ],
   ...over,
 });
 const refusal = (personal: string[], over?: Partial<CloudTableState>, appId = "planner") =>
@@ -125,6 +131,17 @@ describe("an install with tables that all users of the app keep together (STA-46
     });
     expect(appTablesRefusal(app([], [], ["tasks"]), behind)).toContain("(0013_app_groups)");
     expect(appTablesRefusal(app([], ["labels"]), behind)).toBeNull();
+  });
+
+  it("names the upgrade that files in groups wait for, and lets an app with groups alone in", () => {
+    const { upgrades } = state({});
+    const behind = state({ upgrades: upgrades.filter((id) => id !== "0014_app_group_files") });
+    const withGroups = app([], [], ["tasks"]);
+    expect(appTablesRefusal({ ...withGroups, groupFiles: true }, behind)).toContain(
+      "(0014_app_group_files)",
+    );
+    expect(appTablesRefusal(withGroups, behind)).toBeNull();
+    expect(appTablesRefusal({ ...withGroups, groupFiles: true }, state({}))).toBeNull();
   });
 
   it("counts a table that an install left without its rights, and no table of another app", () => {

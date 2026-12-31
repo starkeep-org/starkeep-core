@@ -406,6 +406,7 @@ export async function runAppInstallDdl(
   publicSharing: boolean = false,
   sharedTables: AppSharedTable[] = [],
   sharedFiles: boolean = false,
+  groupFiles: boolean = false,
 ): Promise<void> {
   const pgRole = appPgRole(opts.stackPrefix, appId);
   // Every statement below is idempotent (IF [NOT] EXISTS, probe-then-act,
@@ -735,12 +736,13 @@ export async function runAppInstallDdl(
         );
       }
 
-      // Framework-owned table for the files that all users of the app keep
-      // together. The cloud data server alone reads and writes it, and both
+      // Framework-owned table for the files that all users of the app, or the
+      // people of a group, keep together. The owner column holds the ID of the
+      // set or the group. The cloud data server alone reads and writes it, and both
       // times come from the database's clock. The registry's list of tables
       // leaves it out, so it stays unreachable as a table of entries. A version
       // that declares no files leaves the table, and a later one finds it.
-      if (sharedFiles) {
+      if (sharedFiles || groupFiles) {
         await db.schema
           .createTable(cloudAppTable(appId, SHARED_FILES_TABLE))
           .ifNotExists()
@@ -794,6 +796,7 @@ export async function runAppInstallDdl(
           shared_tables_json: sharedIn("shared_tables_json"),
           shared_files_enabled: sharedFiles,
           group_tables_json: sharedIn("group_tables_json"),
+          group_files_enabled: groupFiles,
         };
         const shared = Object.fromEntries(
           (await sharedRegistryColumns(db)).map((column) => [column, everyShared[column]]),
@@ -1137,9 +1140,14 @@ async function registerLaterFields(
 
 /**
  * What a registry row holds about shared data. Upgrade 0010_app_shared_data adds
- * the first two columns, and 0013_app_groups the last one.
+ * the first two columns, 0013_app_groups the third, and 0014_app_group_files the last.
  */
-const SHARED_REGISTRY_COLUMNS = ["shared_tables_json", "shared_files_enabled", "group_tables_json"];
+const SHARED_REGISTRY_COLUMNS = [
+  "shared_tables_json",
+  "shared_files_enabled",
+  "group_tables_json",
+  "group_files_enabled",
+];
 
 /**
  * The registry column that names a shared table. Tables with groups have one of

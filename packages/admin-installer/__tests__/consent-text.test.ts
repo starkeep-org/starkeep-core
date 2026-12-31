@@ -5,6 +5,7 @@
  * each, and the offline copy's lines name the shared address's exposure.
  */
 import { describe, expect, it } from "vitest";
+import type { SharedFilesField } from "@starkeep/protocol-primitives";
 import {
   cloudOnlyPermissions,
   consentDiffers,
@@ -365,7 +366,7 @@ describe("the consent to app shared data", () => {
     name: "League",
     infraRequirements: { appSharedData: { tables } },
   });
-  const withFiles = (files: false | "everyone" = "everyone") => ({
+  const withFiles = (files: SharedFilesField = "everyone") => ({
     ...league(TODOS),
     infraRequirements: { appSharedData: { tables: [TODOS], files } },
   });
@@ -430,6 +431,44 @@ describe("the consent to app shared data", () => {
     expect(consentDiffers(withFiles(), withFiles())).toBe(false);
     // An installed version without the entry and one with "files: false" ask for the same.
     expect(consentDiffers(league(TODOS), withFiles(false))).toBe(false);
+    // Another answer to the question who opens the files asks again, too.
+    const answers: SharedFilesField[] = [false, "everyone", "groups", ["everyone", "groups"]];
+    for (const before of answers) {
+      for (const after of answers) {
+        expect(consentDiffers(withFiles(before), withFiles(after))).toBe(before !== after);
+      }
+    }
+    expect(consentDiffers(withFiles("groups"), withFiles(["groups"]))).toBe(false);
+    expect(
+      consentDiffers(withFiles(["groups", "everyone"]), withFiles(["everyone", "groups"])),
+    ).toBe(false);
+  });
+
+  it("says who opens the files of groups, alone and beside files of all users (APP-LIFE-1191)", () => {
+    const TASKS = { name: "tasks", changeBy: "everyone", in: "groups" } as const;
+    const linesOf = (files: SharedFilesField) =>
+      consentLines(
+        { ...league(TASKS), infraRequirements: { appSharedData: { tables: [TASKS], files } } },
+        skip,
+        { target: "cloud" },
+      ).slice(1);
+    const inGroups = [
+      "",
+      "Shared in groups:",
+      "  - Groups keep the entries of: tasks. Any user of League can create a group, and this person chooses who reads and who changes its entries.",
+      "  - tasks: everyone who can write in a group can change and delete its entries.",
+      "  - Groups keep files. Everyone in a group can open its files, and everyone who can write in the group can add and remove them.",
+    ];
+    const users = '  - Accounts with "All apps" are users of League too.';
+    expect(linesOf("groups")).toEqual([...inGroups, users]);
+    expect(linesOf(["everyone", "groups"])).toEqual([
+      "",
+      "Shared by all users:",
+      "  - All users of League keep files together. League decides who can open, add and remove a file.",
+      users,
+      ...inGroups,
+    ]);
+    expect(linesOf("everyone").join()).not.toContain("Groups keep files");
   });
 
   it("says nothing on this computer, and nothing for an app without shared tables", () => {

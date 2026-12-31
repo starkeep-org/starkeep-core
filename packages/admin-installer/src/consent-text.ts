@@ -8,6 +8,11 @@
  * the person approves the same sentence either way. Free of `node:*` imports,
  * because the dialog runs in the browser.
  */
+import {
+  SHARED_FILE_KEEPERS,
+  keepsFilesFor,
+  type SharedFilesField,
+} from "@starkeep/protocol-primitives";
 import { viewedCategories } from "./viewed-categories";
 
 export { updateProblems, type TablesManifest } from "@starkeep/admin-manifest/table-changes";
@@ -24,7 +29,7 @@ export interface ConsentManifest {
     publicSite?: { bundleDir: string; sandbox?: boolean };
     offline?: { replica: boolean };
     libraryViews?: ConsentLibraryViews;
-    appSharedData?: { tables: ReadonlyArray<ConsentSharedTable>; files?: false | "everyone" };
+    appSharedData?: { tables: ReadonlyArray<ConsentSharedTable>; files?: SharedFilesField };
   };
 }
 
@@ -287,7 +292,7 @@ export function sharedDataConsent(manifest: ConsentManifest): string[] {
         ? `${name}: only the person who added an entry can change it. An admin can delete it.`
         : `${name}: every user can change and delete every entry.`,
     ),
-    ...(shared?.files === "everyone"
+    ...(keepsFilesFor(shared?.files, "everyone")
       ? [
           `All users of ${app} keep files together. ${app} decides who can open, add and remove a file.`,
         ]
@@ -298,12 +303,12 @@ export function sharedDataConsent(manifest: ConsentManifest): string[] {
 
 /**
  * What the cloud install's consent says about the tables whose entries belong to
- * groups (APP-LIFE-962). Empty for an app without such tables.
+ * groups (APP-LIFE-962), and about files in groups (APP-LIFE-1191). Empty for an
+ * app without such tables, which keeps no files in groups either.
  */
 export function groupsConsent(manifest: ConsentManifest): string[] {
-  const tables = (manifest.infraRequirements?.appSharedData?.tables ?? []).filter(
-    (t) => t.in === "groups",
-  );
+  const shared = manifest.infraRequirements?.appSharedData;
+  const tables = (shared?.tables ?? []).filter((t) => t.in === "groups");
   if (tables.length === 0) return [];
   const app = nameOf(manifest);
   return [
@@ -313,6 +318,11 @@ export function groupsConsent(manifest: ConsentManifest): string[] {
         ? `${name}: only the person who added an entry can change it. The owner of the group can delete it.`
         : `${name}: everyone who can write in a group can change and delete its entries.`,
     ),
+    ...(keepsFilesFor(shared?.files, "groups")
+      ? [
+          "Groups keep files. Everyone in a group can open its files, and everyone who can write in the group can add and remove them.",
+        ]
+      : []),
     ...(sharedDataConsent(manifest).length === 0 ? [whoCountsAsUser(app)] : []),
   ];
 }
@@ -445,7 +455,7 @@ function categoryNamesOf(types: readonly string[]): string[] {
  * Whether `next` asks for anything the consent dialog shows that `current`
  * does not — different file access, public links, a public website, a public
  * website without its sandbox, an offline copy, another list for views, or
- * other shared tables or rules, or shared files — so
+ * other shared tables or rules, or files that other people keep together — so
  * updating an installed app to it needs the user's approval again.
  */
 export function consentDiffers(current: ConsentManifest, next: ConsentManifest): boolean {
@@ -459,7 +469,9 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
     sharedTables: (m.infraRequirements?.appSharedData?.tables ?? [])
       .map((t) => `${t.name} by ${t.changeBy}${t.in === "groups" ? " in groups" : ""}`)
       .sort(),
-    sharedFiles: m.infraRequirements?.appSharedData?.files === "everyone",
+    sharedFiles: SHARED_FILE_KEEPERS.filter((keeper) =>
+      keepsFilesFor(m.infraRequirements?.appSharedData?.files, keeper),
+    ),
     fileAccess: (m.infraRequirements?.fileAccess ?? [])
       .map((f) => ({
         types: [...f.types].sort(),
