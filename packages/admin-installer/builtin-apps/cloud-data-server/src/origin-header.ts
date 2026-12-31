@@ -44,6 +44,21 @@ export function cameThroughCloudFront(headers: Record<string, string | undefined
   return secretsEqual(got, expected);
 }
 
+/**
+ * The header CloudFront's default behavior sets to the host the viewer asked
+ * for, on every request. MUST match VIEWER_HOST_HEADER in edge-functions.ts.
+ */
+export const VIEWER_HOST_HEADER = "x-starkeep-viewer-host";
+
+/**
+ * Whether the request came through a behavior of CloudFront that keeps copies
+ * of the answers. The default behavior keeps none, and it also gets spellings
+ * of an address that only the gateway decodes, such as `/public-shares%2F…`.
+ */
+export function cameThroughEdgeCache(headers: Record<string, string | undefined>): boolean {
+  return cameThroughCloudFront(headers) && headers[VIEWER_HOST_HEADER] === undefined;
+}
+
 /** Whether the request carries the header at all, whatever its value. */
 export function carriesOriginHeader(headers: Record<string, string | undefined>): boolean {
   return headerValue(headers) !== undefined;

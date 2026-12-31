@@ -283,7 +283,7 @@ import {
   type DelegationSigningKey,
 } from "./delegation-tokens.js";
 import { checkDelegationUser } from "./delegation-user-check.js";
-import { cameThroughCloudFront, carriesOriginHeader } from "./origin-header.js";
+import { VIEWER_HOST_HEADER, cameThroughCloudFront, carriesOriginHeader } from "./origin-header.js";
 import {
   HOST_MODE_HEADER,
   hostModeOf,
@@ -2008,13 +2008,6 @@ interface CloudFrontSigningConfig {
   hosts?: string[];
   privateKey: string;
 }
-
-/**
- * The header CloudFront's viewer-request function sets to the host the viewer
- * asked for. MUST match the header name in the signed-out-redirect function's
- * source in cloud-data-server-program.ts.
- */
-const VIEWER_HOST_HEADER = "x-starkeep-viewer-host";
 
 /**
  * The browser-facing base a request arrived on: the viewer's host when it is
