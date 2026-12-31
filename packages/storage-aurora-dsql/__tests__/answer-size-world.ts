@@ -1,7 +1,7 @@
 /**
  * The cloud's store on Postgres and devices with SQLite, joined by the real
- * sync engine, for the tests of the size of one answer. A refusal stands in for
- * the function, which answers with at most 6 MB.
+ * sync engine, for the tests of the size of one request and one answer. A
+ * refusal stands in for the function, which takes and sends at most 6 MB.
  */
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import { MockObjectStorageAdapter } from "@starkeep/storage-adapter";
 import {
+  createHttpSyncTransport,
   createInProcessSyncTransport,
   createSyncEngine,
   type AppSyncableNamespace,
@@ -39,7 +40,7 @@ import { dropAllUserSchemas } from "./pglite-reset.js";
 export const APP = "app";
 export const TABLES = ["albums", "photos"] as const;
 export type Table = (typeof TABLES)[number];
-/** What the function can send. */
+/** What the function can take and send. */
 export const FUNCTION_LIMIT = 6 * 1024 * 1024;
 
 const COLUMNS = [
@@ -62,8 +63,10 @@ export interface Row {
   readonly updated_at: string;
 }
 
-/** What the statements of the cloud brought and what its answers took. */
+/** What the devices sent, what the statements of the cloud brought, and what its answers took. */
 export interface Seen {
+  /** `bytes` as the function receives the request: its JSON as a text inside JSON. */
+  requests: { bytes: number; rows: AppSyncableRowEntry[]; refused: boolean }[];
   statements: string[];
   /** The bytes of the app's texts that each statement brought, and its rows. */
   loads: { bytes: number; rows: number }[];
@@ -71,7 +74,7 @@ export interface Seen {
 }
 
 export interface DeviceOptions {
-  /** Changes a request before the cloud gets it. */
+  /** Changes a request before the cloud gets it. An error loses the request. */
   readonly request?: (request: SyncExchangeRequest) => SyncExchangeRequest;
   /** Sees an answer before the device gets it. An error loses the answer. */
   readonly answer?: (
@@ -80,9 +83,9 @@ export interface DeviceOptions {
   ) => void | Promise<void>;
 }
 
-/** Bytes of `answer` in the function's reply: the JSON as a text inside JSON. */
-export const replyBytes = (answer: unknown): number =>
-  Buffer.byteLength(JSON.stringify(JSON.stringify(answer)));
+/** Bytes of `message` in the function's event or reply: the JSON as a text inside JSON. */
+export const replyBytes = (message: unknown): number =>
+  Buffer.byteLength(JSON.stringify(JSON.stringify(message)));
 
 export async function createWorld(pg: PGlite) {
   await dropAllUserSchemas(pg);
@@ -100,7 +103,7 @@ export async function createWorld(pg: PGlite) {
   let now = 1_700_000_000_000;
   const clockOf = (nodeId: string) =>
     createHLCClock({ nodeId, wallClockFunction: () => (now += 10) });
-  const seen: Seen = { statements: [], loads: [], answers: [] };
+  const seen: Seen = { requests: [], statements: [], loads: [], answers: [] };
   /** Runs before each statement of the cloud, and may fail it. */
   const hooks = { before: async (_text: string): Promise<void> => {} };
 
@@ -201,14 +204,23 @@ export async function createWorld(pg: PGlite) {
       localDatabaseAdapter: db,
       localObjectStorage: new MockObjectStorageAdapter(),
       remoteObjectStorage: new MockObjectStorageAdapter(),
-      transport: {
-        async exchange(request) {
-          const sent = JSON.parse(JSON.stringify(request)) as SyncExchangeRequest;
-          const response = await answer(options.request?.(sent) ?? sent);
+      transport: createHttpSyncTransport({
+        baseUrl: "https://cloud.example",
+        async fetch(_url, init) {
+          const request = JSON.parse(init!.body as string) as SyncExchangeRequest;
+          const bytes = replyBytes(request);
+          const refused = bytes > FUNCTION_LIMIT;
+          seen.requests.push({ bytes, rows: request.appSyncableRows ?? [], refused });
+          // The words of a real cloud, which come from in front of the function.
+          if (refused) {
+            const statusText = "Request Entity Too Large";
+            return Response.json({ message: statusText }, { status: 413, statusText });
+          }
+          const response = await answer(options.request?.(request) ?? request);
           await options.answer?.(response, request);
-          return response;
+          return Response.json(response);
         },
-      },
+      }),
       clock,
       syncState: createMemorySyncStateStore(),
       syncCommonRecords: false,
