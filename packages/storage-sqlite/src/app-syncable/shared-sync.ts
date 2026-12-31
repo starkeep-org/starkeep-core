@@ -59,7 +59,11 @@ import {
   type SharedCopyOwner,
 } from "./shared-copy.js";
 
-/** How many bytes of changes one request holds at most. One change always fits. */
+/**
+ * How many bytes of changes one request holds at most. One change always fits.
+ * The cloud's function receives at most twice as many, because it escapes
+ * quotation marks, and that stays below `MAX_REQUEST_BYTES` of the sync engine.
+ */
 const MAX_CHANGE_BYTES = 1024 * 1024;
 
 /** What a request sent, which its answer needs again. */

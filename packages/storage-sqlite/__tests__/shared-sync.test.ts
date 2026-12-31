@@ -144,6 +144,18 @@ describe("a request", () => {
     }
   });
 
+  it("stays below the 2,500,000 bytes that a request may hold, also with quotation marks alone", async () => {
+    take(answerWith());
+    for (let i = 0; i < SHARED_EXCHANGE_MAX_CHANGES; i += 1) {
+      await anna.insertRow("todos", { id: `n${i}`, title: '"'.repeat(7_500) });
+    }
+    expect(request().sent.rest).toBe(true);
+    // The cloud's function receives a request as a string inside JSON.
+    const bytes = JSON.stringify(JSON.stringify(request().request)).length;
+    expect(bytes).toBeGreaterThan(2_000_000);
+    expect(bytes).toBeLessThan(2_500_000);
+  });
+
   it("goes for the owner of the copy alone, and for an app with a mark", () => {
     request();
     expect(buildSharedRequest(db, ownerOf("ben"))).toBeNull();
