@@ -3124,6 +3124,7 @@ Scenario: [SHARED-1117] A visitor gets no preview picture once the link ends or 
 Scenario: [SHARED-1118] A visitor's chat app reads the link's title and picture from the page that the link opens
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the page that a public link opens > names the link's title and its picture, at the cloud's main address"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the page that a public link opens > answers HEAD as GET, as do the link's items and its picture"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the page of a public link > has one address on the main hosts, whatever query a chat app adds"
   # Coverage: partial. No test reads the page through a real edge.
   # Note: The owner decided on 2026-12-31 (STA-64) that the platform writes the title into the app's page.
