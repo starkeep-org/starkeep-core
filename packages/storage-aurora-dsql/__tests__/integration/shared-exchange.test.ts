@@ -4,7 +4,7 @@
  * leaves the cloud.
  */
 import type { PGlite } from "@electric-sql/pglite";
-import type { DeclaredSharedTable } from "@starkeep/common-data-api";
+import { sharedTableInfo, type DeclaredSharedTable } from "@starkeep/common-data-api";
 import {
   SHARED_ENTRY_MAX_BYTES,
   createHLCClock,
@@ -113,6 +113,33 @@ async function rowOf(name: string, id: string) {
 }
 
 describe("what leaves the cloud", () => {
+  it("is nothing about a group, whatever a changed program asks for (ACCESS-635)", async () => {
+    const group = "set-00000000-0000-4000-8000-000000000001";
+    // An install stores a table with groups under another name and in another column.
+    await pg.exec(`
+      ALTER TABLE platform.app_syncable_namespaces ADD COLUMN group_tables_json text;
+      CREATE TABLE app_data.app___starkeep_group_tasks (LIKE ${stored("todos")} INCLUDING ALL);
+      INSERT INTO app_data.app___starkeep_group_tasks
+        (user_id, id, title, updated_at, node_id, created_by) VALUES ('${group}', '1', 'secret', '${at()}', 'c', 'ben')`);
+    const tasks = sharedTableInfo({ ...table("tasks", "everyone"), in: "groups" });
+    await pg.query(`UPDATE platform.app_syncable_namespaces SET group_tables_json = $1`, [
+      JSON.stringify([tasks]),
+    ]);
+    const changes = [
+      change("tasks", "1", { title: "mine" }),
+      fresh("tasks", "2", { title: "new" }),
+    ];
+    const mark = JSON.stringify({ v: 1, tables: { tasks: { f: "", n: [] } } });
+    // The group in the place of the set, and its table in the set.
+    expect(await exchange({ sets: [{ id: group, mark, changes }] })).toMatchObject({ sets: [] });
+    const answer = await sync(changes, { mark });
+    expect(answer.tables).toEqual(["results", "todos"]);
+    expect(answer.answers.map((one) => one.result)).toEqual(["refused", "refused"]);
+    expect(JSON.stringify(answer)).not.toContain("secret");
+    const { rows } = await pg.query(`SELECT id, title FROM app_data.app___starkeep_group_tasks`);
+    expect(rows).toEqual([{ id: "1", title: "secret" }]);
+  });
+
   it("is nothing about a table without the mark, not even that it exists (ACCESS-1000)", async () => {
     await pg.exec(`INSERT INTO ${stored("notes")}
       (user_id, id, title, updated_at, node_id, created_by) VALUES ('${SET}', '1', 'secret', '${at()}', 'c', 'anna')`);

@@ -1858,6 +1858,24 @@ describe("app shared data", () => {
         withShared({ tables: [{ ...todos, in: "groups", offline: true }] }, now),
         `${at}["todos"]: leave out "offline" or "in". Computers cannot keep a copy of entries`,
       ],
+      [
+        "a column with the name under which an entry carries its group",
+        withShared(
+          {
+            tables: [
+              // A table of all users may use the name.
+              { ...results, columns: [...results.columns, { name: "group_id", type: "text" }] },
+              {
+                ...todos,
+                in: "groups",
+                columns: [...todos.columns, { name: "group_id", type: "text" }],
+              },
+            ],
+          },
+          now,
+        ),
+        `${at}["todos"]: rename the column "group_id"`,
+      ],
     ];
     for (const [what, raw, message] of rows) {
       const errors = errorsOf(raw);
