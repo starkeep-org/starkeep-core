@@ -16,6 +16,8 @@ export interface TableField {
 
 interface DeclaredTable {
   readonly name: string;
+  /** Set in a shared table whose entries belong to groups. */
+  readonly in?: string;
   readonly columns?: readonly TableField[];
 }
 
@@ -33,8 +35,10 @@ export interface TablesManifest {
 /** A table that exists, with the fields that its app last declared. */
 export interface StoredTable {
   readonly name: string;
-  /** Whether all users of the app keep its entries together. */
+  /** Whether the entries belong to all users of the app, or to groups of them. */
   readonly shared: boolean;
+  /** Whether the entries of a shared table belong to groups. */
+  readonly groups?: boolean;
   readonly columns: readonly TableField[];
   /**
    * The fields that the app no longer declares, with each type that their
@@ -49,7 +53,18 @@ function tablesOf(manifest: TablesManifest): StoredTable[] {
   return [
     ...(appSpecificSyncable?.tables ?? []).map((t) => ({ ...t, shared: false })),
     ...(appSharedData?.tables ?? []).map((t) => ({ ...t, shared: true })),
-  ].map((t) => ({ name: t.name, shared: t.shared, columns: t.columns ?? [] }));
+  ].map((t) => ({
+    name: t.name,
+    shared: t.shared,
+    ...(t.shared && t.in === "groups" ? { groups: true } : {}),
+    columns: t.columns ?? [],
+  }));
+}
+
+/** Whose entries a table holds, as a sentence names it. No update changes it. */
+function kindOf({ shared, groups }: StoredTable): string {
+  if (!shared) return "a personal table";
+  return groups ? "a shared table with groups" : "a shared table of all users";
 }
 
 /** The platform overwrites a value under these names in every row, and nobody hears of it. */
@@ -98,13 +113,13 @@ export function tableChangeProblems(
     next.version !== undefined && installed !== undefined && isLater(next.version, installed);
   return tablesOf(next).flatMap((table) => {
     const at = `"${table.name}"`;
-    const old = stored.find((t) => t.name === table.name && t.shared === table.shared);
+    const old = stored.find((t) => t.name === table.name && kindOf(t) === kindOf(table));
     if (!old) {
       // A table with the other kind of entries, unless the app keeps declaring that one.
-      if (!stored.some((t) => t.name === table.name)) return [];
-      const [from, to] = table.shared ? ["personal", "shared"] : ["shared", "personal"];
+      const other = stored.find((t) => t.name === table.name);
+      if (!other) return [];
       return [
-        `${app} cannot turn ${at} from a ${from} table into a ${to} one. Add a new table instead.`,
+        `${app} cannot turn ${at} from ${kindOf(other)} into ${kindOf(table)}. Add a new table instead.`,
       ];
     }
     if (keyOf(old.columns) !== keyOf(table.columns)) {

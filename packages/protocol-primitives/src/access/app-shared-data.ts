@@ -7,6 +7,43 @@ import { deserializeHLC } from "../hlc/serialize.js";
  */
 export const EVERYONE_SET_ID = "set-everyone";
 
+/**
+ * The ID that stands for every group of a person at once, in the address of the
+ * list of groups and of a read over all of them. No group can have it.
+ */
+export const ALL_GROUPS_ID = "groups";
+
+/** The form of a group's ID, which the app picks. It never meets a person's ID or {@link EVERYONE_SET_ID}. */
+export const GROUP_ID_PATTERN =
+  /^set-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The field that names the group of an entry in a read over all groups. No column of an app has the name. */
+export const GROUP_COLUMN = "group_id";
+
+/** What the owner of a group lets another person do in it. */
+export const GROUP_RIGHTS = ["read", "write"] as const;
+export type GroupRight = (typeof GROUP_RIGHTS)[number];
+
+/** A group as its people see it. */
+export interface AppGroup {
+  readonly id: string;
+  /** What the asking person can do. */
+  readonly can: "owner" | GroupRight;
+  /** The ID of the person who created the group. */
+  readonly owner: string;
+  /** Everybody else in the group, the asking person included. */
+  readonly people: readonly { readonly id: string; readonly can: GroupRight }[];
+}
+
+/** The code of the 403 for a write by a person who can only read the group. */
+export const READ_ONLY = "read-only";
+
+/** The code of the 403 for a change of a group's people, or its deletion, by anybody but its owner. */
+export const NOT_OWNER = "not-owner";
+
+/** The code of the 409 for a new group with an ID that another group has or had. */
+export const GROUP_EXISTS = "group-exists";
+
 /** The column of a shared table in which the platform keeps the ID of the person who added the entry. */
 export const AUTHOR_COLUMN = "created_by";
 

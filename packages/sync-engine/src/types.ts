@@ -92,6 +92,8 @@ export interface AppSyncableTableInfo {
   readonly changeBy?: string;
   /** Set for a shared table of which the computers of the app's users keep a copy. */
   readonly offline?: true;
+  /** Set for a shared table whose entries belong to groups, and missing when they belong to all users. */
+  readonly in?: "groups";
 }
 
 /**

@@ -216,12 +216,12 @@ async function platformTableExists(db: Kysely<DdlDb>, name: string): Promise<boo
 }
 
 /**
- * Whether the registries hold the columns for shared tables, which upgrade
- * 0010_app_shared_data adds. An app without shared tables needs none of them.
+ * Which of {@link SHARED_REGISTRY_COLUMNS} the registries hold. The installer
+ * refuses shared tables, and tables with groups, on a cloud without their columns.
  */
-async function registersSharedTables(db: Kysely<DdlDb>): Promise<boolean> {
+async function sharedRegistryColumns(db: Kysely<DdlDb>): Promise<string[]> {
   const columns = await columnsOf(kyselyRunner(db as never), CLOUD_TABLES.appSyncableNamespaces);
-  return columns.includes("shared_tables_json");
+  return SHARED_REGISTRY_COLUMNS.filter((column) => columns.includes(column));
 }
 
 async function hasNamespace(db: Kysely<DdlDb>, appId: string): Promise<boolean> {
@@ -567,7 +567,7 @@ export async function runAppInstallDdl(
         })),
         ...sharedTables.map((table) => ({
           ...sharedTableToCreate(table),
-          entry: { registry: "shared_tables_json" as const, name: table.name },
+          entry: { registry: registryOf(table), name: table.name },
         })),
         ...(appSyncableFilesEnabled
           ? [{ name: FILE_RECORDS_TABLE, columns: FILE_RECORDS_COLUMNS, indexes: [], entry: null }]
@@ -691,6 +691,16 @@ export async function runAppInstallDdl(
             await sql.raw(`GRANT SELECT ON ${name} TO ${pgRole}`).execute(db);
           }
         }
+        // The same for the lists of groups, which upgrade 0013_app_groups makes. A
+        // deleted group keeps its row, so this role cannot delete one.
+        for (const [name, rights] of [
+          [CLOUD_TABLES.appGroups, "SELECT, INSERT, UPDATE"],
+          [CLOUD_TABLES.appGroupMembers, "SELECT, INSERT, UPDATE, DELETE"],
+        ] as const) {
+          if (await platformTableExists(db, name)) {
+            await sql.raw(`GRANT ${rights} ON ${name} TO ${pgRole}`).execute(db);
+          }
+        }
         // The same for the views of a library, which the cloud data server also
         // makes and ends. Upgrade 0007_library_views makes the table.
         if (await platformTableExists(db, CLOUD_TABLES.libraryViews)) {
@@ -771,21 +781,23 @@ export async function runAppInstallDdl(
         if (appSyncableFilesEnabled) {
           tablesInfo.push(FILE_RECORDS_TABLE_INFO);
         }
-        // The installer refuses shared tables on a cloud without these columns.
-        const shared =
-          sharedTables.length > 0 || (await registersSharedTables(db))
-            ? {
-                shared_tables_json:
-                  sharedTables.length > 0
-                    ? JSON.stringify(
-                        sharedTables.map((table) =>
-                          withLaterFields(sharedTableInfo(table), sharedTableStoredAs(table.name)),
-                        ),
-                      )
-                    : null,
-                shared_files_enabled: sharedFiles,
-              }
-            : {};
+        const sharedIn = (registry: ReturnType<typeof registryOf>) => {
+          const tables = sharedTables.filter((table) => registryOf(table) === registry);
+          if (tables.length === 0) return null;
+          return JSON.stringify(
+            tables.map((table) =>
+              withLaterFields(sharedTableInfo(table), sharedTableStoredAs(table.name, table.in)),
+            ),
+          );
+        };
+        const everyShared: Record<string, unknown> = {
+          shared_tables_json: sharedIn("shared_tables_json"),
+          shared_files_enabled: sharedFiles,
+          group_tables_json: sharedIn("group_tables_json"),
+        };
+        const shared = Object.fromEntries(
+          (await sharedRegistryColumns(db)).map((column) => [column, everyShared[column]]),
+        );
         const entry = {
           tables_json: JSON.stringify(tablesInfo),
           files_enabled: appSyncableFilesEnabled,
@@ -902,11 +914,7 @@ export async function runAppUninstallDdl(
       // The record goes in before the namespace row comes out. A replay after
       // a drop between the two finds no namespace row and the record already
       // written, so no ordering of failures loses the table list.
-      const kept = [
-        "tables_json",
-        "files_enabled",
-        ...((await registersSharedTables(db)) ? SHARED_REGISTRY_COLUMNS : []),
-      ];
+      const kept = ["tables_json", "files_enabled", ...(await sharedRegistryColumns(db))];
       const namespace = await db
         .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
         .select(kept)
@@ -993,8 +1001,9 @@ async function deletePublicShares(db: Kysely<DdlDb>, appId: string): Promise<voi
 }
 
 /**
- * Delete the data a cloud uninstall kept: drop every table of the app, then
- * the PG role, the accounts' choices of the app, and the kept-data record. Only
+ * Delete the data a cloud uninstall kept: end the app's groups, drop every table
+ * of the app, then the PG role, the accounts' choices of the app, and the
+ * kept-data record. Only
  * `cli:delete-app-data` calls it, and only for an app that is not installed.
  *
  * The record goes last, so a failure part-way leaves it and a rerun finishes.
@@ -1006,6 +1015,9 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
   await retryOnTransientDbError(`delete app data ${appId}`, async () => {
     const db = await makeDb(opts);
     try {
+      // The lists of the groups go with their entries. A cloud that awaits upgrade
+      // 0013_app_groups has none.
+      if (await platformTableExists(db, CLOUD_TABLES.appGroups)) await deleteGroups(db, appId);
       for (const { name, writers } of await readAppTables(db)) {
         if (!writers.includes(pgRole)) continue;
         await sql.raw(`DROP TABLE IF EXISTS ${APP_DATA_SCHEMA}."${name}"`).execute(db);
@@ -1032,6 +1044,51 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
   });
 }
 
+/** How many rows one statement deletes. Aurora DSQL changes 3,000 rows at most in one transaction. */
+const LIST_ROWS_PER_DELETE = 1000;
+
+/** Delete every group of an app with its people. The entries go with their tables. */
+async function deleteGroups(db: Kysely<DdlDb>, appId: string): Promise<void> {
+  for (;;) {
+    const people = await db
+      .selectFrom(CLOUD_TABLES.appGroupMembers)
+      .select(["group_id", "user_id"])
+      .where("app_id", "=", appId)
+      .limit(LIST_ROWS_PER_DELETE)
+      .execute();
+    if (people.length === 0) break;
+    await db
+      .deleteFrom(CLOUD_TABLES.appGroupMembers)
+      .where("app_id", "=", appId)
+      .where((eb) =>
+        eb(
+          eb.refTuple("group_id", "user_id"),
+          "in",
+          people.map((one) => eb.tuple(one["group_id"], one["user_id"])),
+        ),
+      )
+      .execute();
+  }
+  for (;;) {
+    const groups = await db
+      .selectFrom(CLOUD_TABLES.appGroups)
+      .select("id")
+      .where("app_id", "=", appId)
+      .limit(LIST_ROWS_PER_DELETE)
+      .execute();
+    if (groups.length === 0) return;
+    await db
+      .deleteFrom(CLOUD_TABLES.appGroups)
+      .where("app_id", "=", appId)
+      .where(
+        "id",
+        "in",
+        groups.map((group) => group["id"]),
+      )
+      .execute();
+  }
+}
+
 /**
  * Say in the app's registry entry which fields a table gains, before it gains
  * them. An exchange that runs meanwhile read an entry without the field. It
@@ -1046,7 +1103,7 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
 async function registerLaterFields(
   db: Kysely<DdlDb>,
   appId: string,
-  { registry, name }: { registry: "tables_json" | "shared_tables_json"; name: string },
+  { registry, name }: { registry: "tables_json" | ReturnType<typeof registryOf>; name: string },
   added: readonly string[],
 ): Promise<void> {
   for (;;) {
@@ -1074,8 +1131,19 @@ async function registerLaterFields(
   }
 }
 
-/** What a registry row holds about shared tables, on a cloud with upgrade 0010_app_shared_data. */
-const SHARED_REGISTRY_COLUMNS = ["shared_tables_json", "shared_files_enabled"];
+/**
+ * What a registry row holds about shared data. Upgrade 0010_app_shared_data adds
+ * the first two columns, and 0013_app_groups the last one.
+ */
+const SHARED_REGISTRY_COLUMNS = ["shared_tables_json", "shared_files_enabled", "group_tables_json"];
+
+/**
+ * The registry column that names a shared table. Tables with groups have one of
+ * their own, so code that serves the entries of all users never learns of them.
+ */
+function registryOf(table: Pick<AppSharedTable, "in">): "shared_tables_json" | "group_tables_json" {
+  return table.in === "groups" ? "group_tables_json" : "shared_tables_json";
+}
 
 /** A cloud uninstall's kept data, as `platform.retained_app_data` records it. */
 export interface RetainedAppDataDsql {
@@ -1093,7 +1161,7 @@ export interface AppDataCountsDsql {
    * Rows not soft-deleted, every user together: the tables of the record, and
    * every other table that the deletion drops.
    */
-  tables: Array<{ name: string; rowCount: number; shared?: true }>;
+  tables: Array<{ name: string; rowCount: number; shared?: true; groups?: true }>;
   totalRows: number;
   /** From the reserved file-records table. Null when the app keeps no files. */
   files: { count: number; totalBytes: number } | null;
@@ -1151,6 +1219,7 @@ export async function countRetainedAppDataDsql(
       const pgRole = appPgRole(opts.stackPrefix, appId);
       const ofApp = cloudAppTableName(appId, "").length;
       const setPrefix = sharedTableStoredAs("");
+      const groupPrefix = sharedTableStoredAs("", "groups");
       const declared = new Set(retained.tables.map((t) => t.name));
       for (const { name, writers } of appTables) {
         const stored = name.slice(ofApp);
@@ -1158,6 +1227,9 @@ export async function countRetainedAppDataDsql(
         if (stored.startsWith(setPrefix)) {
           const shared = stored.slice(setPrefix.length);
           tables.push({ name: shared, rowCount: await rowsOf(stored), shared: true });
+        } else if (stored.startsWith(groupPrefix)) {
+          const grouped = stored.slice(groupPrefix.length);
+          tables.push({ name: grouped, rowCount: await rowsOf(stored), groups: true });
         } else if (!stored.startsWith("_starkeep_")) {
           tables.push({ name: stored, rowCount: await rowsOf(stored) });
         }

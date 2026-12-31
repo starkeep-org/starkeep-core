@@ -47,6 +47,7 @@ export function storedTables(
       return {
         name: info.name,
         shared,
+        ...(info.in === "groups" ? { groups: true } : {}),
         // The entry ends with the platform's columns. Before them, an older app
         // may have declared a name that the platform uses too.
         columns: info.columns.filter(

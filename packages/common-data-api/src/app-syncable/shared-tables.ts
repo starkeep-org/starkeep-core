@@ -6,12 +6,13 @@ import {
 import { appSyncableTableInfo, type DeclaredColumn } from "./columns.js";
 import type { AppSyncableTableInfo } from "./types.js";
 
-/** A table that all users of an app keep together, as a manifest declares it. */
+/** A table of an app's shared data, of all users or of groups, as a manifest declares it. */
 export interface DeclaredSharedTable<C extends DeclaredColumn = DeclaredColumn> {
   readonly name: string;
   readonly columns: readonly C[];
   readonly changeBy: string;
   readonly offline?: boolean | undefined;
+  readonly in?: "groups" | undefined;
 }
 
 /** The author's column, as an installer creates it beside the declared ones. */
@@ -29,7 +30,7 @@ export function sharedTableToCreate<T extends DeclaredSharedTable>(
 ): Omit<T, "columns"> & { columns: (T["columns"][number] | typeof AUTHOR | typeof HLCS)[] } {
   return {
     ...table,
-    name: sharedTableStoredAs(table.name),
+    name: sharedTableStoredAs(table.name, table.in),
     columns: [...table.columns, AUTHOR, HLCS],
   };
 }
@@ -44,5 +45,6 @@ export function sharedTableInfo(table: DeclaredSharedTable): AppSyncableTableInf
     fieldHlcs: true,
     changeBy: table.changeBy,
     ...(table.offline === true ? { offline: true as const } : {}),
+    ...(table.in === "groups" ? { in: table.in } : {}),
   };
 }

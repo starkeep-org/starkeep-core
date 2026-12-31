@@ -39,7 +39,7 @@ export interface DeleteAppDataResult {
   appId: string;
   outcome: "deleted" | "previewed" | "cancelled";
   counts?: {
-    tables: Array<{ name: string; rowCount: number; shared?: true }>;
+    tables: Array<{ name: string; rowCount: number; shared?: true; groups?: true }>;
     totalRows: number;
     files?: { count: number; totalBytes: number };
     /** The files that all users of the app keep together. */
@@ -52,7 +52,11 @@ export function deletionSummary(counts: AppDataCountsDsql): string {
   const rows = `${counts.totalRows.toLocaleString()} row${counts.totalRows === 1 ? "" : "s"}`;
   const lines = [`The cloud keeps ${counts.retained.name}'s data from an uninstall:`];
   for (const t of counts.tables) {
-    const whose = t.shared ? " (shared by all users of the app)" : "";
+    const whose = t.groups
+      ? " (in groups of the app's users)"
+      : t.shared
+        ? " (shared by all users of the app)"
+        : "";
     lines.push(`  ${t.name}${whose}: ${t.rowCount.toLocaleString()} rows`);
   }
   for (const [what, files] of [

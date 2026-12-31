@@ -35,6 +35,24 @@ describe("what a table can follow", () => {
     expect(change(table("tasks", byTitle), table("tasks"))).toEqual([key]);
   });
 
+  it("[APP-LIFE-640] keeps whose entries a table holds: one person's, all users' or a group's", () => {
+    const tasks = table("tasks", TITLE);
+    const kinds = {
+      "a personal table": app([tasks]),
+      "a shared table of all users": app([], [tasks]),
+      "a shared table with groups": app([], [{ ...tasks, in: "groups" }]),
+    };
+    for (const [from, before] of Object.entries(kinds)) {
+      for (const [to, after] of Object.entries(kinds)) {
+        expect(updateProblems(before, after), `${from} into ${to}`).toEqual(
+          from === to
+            ? []
+            : [`Todo cannot turn "tasks" from ${from} into ${to}. Add a new table instead.`],
+        );
+      }
+    }
+  });
+
   it("reads one key in another order as the same key", () => {
     const by = { name: "list", type: "text", notNull: true, primaryKey: true };
     expect(
@@ -101,10 +119,10 @@ describe("what a table can follow", () => {
   it("refuses a table that turns from personal to shared or back", () => {
     const tasks = table("tasks", TITLE);
     expect(updateProblems(app([tasks]), app([], [tasks]))).toEqual([
-      'Todo cannot turn "tasks" from a personal table into a shared one. Add a new table instead.',
+      'Todo cannot turn "tasks" from a personal table into a shared table of all users. Add a new table instead.',
     ]);
     expect(updateProblems(app([], [tasks]), app([tasks]))).toEqual([
-      'Todo cannot turn "tasks" from a shared table into a personal one. Add a new table instead.',
+      'Todo cannot turn "tasks" from a shared table of all users into a personal table. Add a new table instead.',
     ]);
   });
 

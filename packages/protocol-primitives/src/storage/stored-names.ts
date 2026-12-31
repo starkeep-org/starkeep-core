@@ -26,6 +26,8 @@ export const CLOUD_TABLES = {
   appEntitlements: "platform.app_entitlements",
   libraryViews: "platform.library_views",
   publicLinkPages: "platform.public_link_pages",
+  appGroups: "platform.app_groups",
+  appGroupMembers: "platform.app_group_members",
 } as const;
 
 /** The cloud schema that holds every app's own tables. */
@@ -58,9 +60,13 @@ export function cloudAppTable(appId: string, table: string): string {
  * `league___starkeep_set_todos`. No manifest may name a table this way, so a
  * personal table never takes the place of a shared one, whatever the app's
  * earlier versions declared.
+ *
+ * A table whose entries belong to groups has a prefix of its own. A request for
+ * the entries of all users therefore never meets such a table, also when it
+ * reads the registry wrongly.
  */
-export function sharedTableStoredAs(table: string): string {
-  return `_starkeep_set_${table}`;
+export function sharedTableStoredAs(table: string, belongsTo?: "groups"): string {
+  return belongsTo === "groups" ? `_starkeep_group_${table}` : `_starkeep_set_${table}`;
 }
 
 /**

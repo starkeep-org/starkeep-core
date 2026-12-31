@@ -1818,6 +1818,54 @@ describe("app shared data", () => {
     }
   });
 
+  it("accepts tables with groups beside tables of all users and files", () => {
+    const raw = withShared(
+      { tables: [results, { ...todos, in: "groups" }], files: "everyone" },
+      { protocolMinVersion: "1.9.0" },
+    );
+    expect(errorsOf(raw)).toEqual([]);
+    const { tables } = validateManifest(raw).manifest!.infraRequirements.appSharedData!;
+    expect(tables.map((t) => [t.name, t.in])).toEqual([
+      ["results", undefined],
+      ["todos", "groups"],
+    ]);
+  });
+
+  it("refuses a table with groups that breaks a rule, naming the table (APP-LIFE-639)", () => {
+    const at = "infraRequirements.appSharedData.tables";
+    const now = { protocolMinVersion: "1.9.0" };
+    const rows: Array<[string, unknown, string]> = [
+      ...["group", "everyone", "", true, null].map((value): [string, unknown, string] => [
+        `entries that belong to ${JSON.stringify(value)}`,
+        withShared({ tables: [{ ...todos, in: value }] }, now),
+        `${at}.0.in: Set "in" to "groups"`,
+      ]),
+      [
+        "a protocol version from before groups, with another table marked for computers",
+        withShared(
+          {
+            tables: [
+              { ...results, offline: true },
+              { ...todos, in: "groups" },
+            ],
+          },
+          { protocolMinVersion: "1.8.0" },
+        ),
+        `${at}["todos"].in needs protocolMinVersion "1.9.0" or later (got "1.8.0")`,
+      ],
+      [
+        "a copy on computers",
+        withShared({ tables: [{ ...todos, in: "groups", offline: true }] }, now),
+        `${at}["todos"]: leave out "offline" or "in". Computers cannot keep a copy of entries`,
+      ],
+    ];
+    for (const [what, raw, message] of rows) {
+      const errors = errorsOf(raw);
+      expect(errors, what).toHaveLength(1);
+      expect(errors[0], what).toContain(message);
+    }
+  });
+
   it('says in plain words that the rule "app" does not exist yet (APP-LIFE-639)', () => {
     expect(errorsOf(withShared({ tables: [{ ...results, changeBy: "app" }] }))).toEqual([
       'infraRequirements.appSharedData.tables.0.changeBy: The rule "app" is not available yet. ' +
