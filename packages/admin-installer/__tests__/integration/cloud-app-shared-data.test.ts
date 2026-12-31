@@ -72,8 +72,10 @@ describe("the registries' columns for shared tables", () => {
     expect(await rows("retained_app_data")).toEqual([
       { ...ENTRY, ...EMPTY, name: "Planner", retained_at: expect.any(Date) as Date },
     ]);
-    // The upgrades that waited still run afterwards.
-    const waited = BEFORE.filter((m) => !before.includes(m)).map((m) => m.id);
+    // The upgrades that waited, and the later ones, still run afterwards.
+    const waited = CLOUD_MIGRATIONS.filter((m) => ![...before, ...THIS].includes(m)).map(
+      (m) => m.id,
+    );
     expect((await run()).ran).toEqual(waited);
   });
 
