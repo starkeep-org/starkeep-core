@@ -162,8 +162,9 @@ pnpm --filter @starkeep/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir 
 pnpm --filter @starkeep/e2e-aws group-steps
 ```
 
-The run takes about ten minutes, mostly for the numbers of CloudWatch. The groups
-go at the end, also when a step fails.
+The run takes about 20 minutes, mostly for the numbers of CloudWatch. The groups
+go at the end, also when a step fails, and their entries stay in the database.
+Uninstall Huddle and delete its kept data to remove them.
 
 ## An app's long entries (`src/answer-size-steps.ts`)
 
