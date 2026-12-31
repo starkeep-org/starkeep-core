@@ -21,7 +21,8 @@ describe("records with long metadata and their labels", () => {
     const laptop = new MockDatabaseAdapter();
     await cloud.init();
     await laptop.init();
-    const text = "x".repeat(200_000);
+    // 50 records fill two answers and a half.
+    const text = "x".repeat(MAX_ANSWER_BYTES / 20);
     const ids = [];
     for (let i = 0; i < 50; i += 1) {
       const record = createDataRecord(

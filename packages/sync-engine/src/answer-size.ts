@@ -9,8 +9,11 @@
  * metadata, labels, app rows, and the versions that won over a push. The rest
  * of the answer needs a place as well. One time that alone takes more travels
  * by itself (`cutRound`).
+ *
+ * In a real cloud, the function used up to 242 of its 256 MB with 4,000,000
+ * bytes, and up to 216 MB with 3,000,000.
  */
-export const MAX_ANSWER_BYTES = 4_000_000;
+export const MAX_ANSWER_BYTES = 3_000_000;
 
 /**
  * The bytes of `rows` in the function's reply, which holds the answer's JSON as
