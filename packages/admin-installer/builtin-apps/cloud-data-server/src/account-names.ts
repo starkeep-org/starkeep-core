@@ -1,7 +1,7 @@
 /**
  * The names that an admin typed for people, in `platform.accounts`. The broker
  * reads them as Starkeep Drive. Each caller decides whose names it passes on:
- * see `peopleOfSet` in `app-shared-data.ts`.
+ * see `answerPeople` in `app-shared-data.ts`.
  */
 import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { postgresCompiler, withOccRetry, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
