@@ -155,11 +155,16 @@ The request now has the same limit in bytes as the answer. The models `request-*
 
 `OutboundRepair.tla` puts such a row beside a repair (`repair-large`). A row that the cloud lost comes back, because the rows before the large one have a request of their own (`repair-finding-size` without the limit). A check judges beside the large row, because a 413 counts as the cloud's answer to the push (`repair-finding-outage` with a 413 as an outage).
 
-Three limits remain:
+A repair ends beside the large row. After some refusals the row stands still, and a round with a repair then leaves it out. Without that rule, two repairs would stay until the row gets shorter, and each sync would send them again:
+
+- A repair without an end, which an older version stored (`repair-large-end`, and `repair-mutant-still-end` without the rule).
+- A repair that the cloud never takes. Its count grows only when the round without the repair succeeds, and that round would hold the large row (`repair-large-refused`, and `repair-mutant-still-refused` without the rule).
+
+`request-size.test.ts` replays both on the real engine. A phone or a browser copy counts the tries in memory, so a device that restarts before every sync keeps such a repair until the row gets shorter.
+
+One limit remains:
 
 - A proxy that answers 413 for a while ends a repair, although the cloud never saw the request (`repair-limit-proxy`). The row waits for a later check. A 413 that counts as an outage keeps the repair (`repair-proxy-outage`), and then no check judges beside a large row.
-- A repair without an end, which an older version stored, stays until the large row gets shorter (`repair-limit-end`). Its lost rows came back before.
-- A repair that the cloud never takes stays as well (`repair-limit-both`). Its count grows only when the round without the repair succeeds, and that round holds the large row.
 
 ### Does anything heal these?
 
@@ -313,13 +318,15 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | repair-finding-refused           | a refused repair never ends                                                 | RepairEnds          | 2,742           | -     |
 | repair-mutant-away               | an outage counts as a refusal                                               | NoRowForgotten      | 2,323           | 22    |
 | repair-witness-gives-up          | a refused repair ended, and the new rows went out                           | reached             | 2,210           | 28    |
-| repair-large                     | a new row that is too large beside a repair; 2 losses, 1 stop               | pass                | 13,082          | 47    |
+| repair-large                     | a new row that is too large beside a repair; 2 losses, 1 stop               | pass                | 27,176          | 48    |
 | repair-finding-size              | before the limit: a lost row shares its request with the large row          | AllButBehindArrive  | 1,365           | -     |
 | repair-finding-outage            | before the change: a 413 counts as an outage, so no check judges            | AllButBehindArrive  | 1,119           | -     |
 | repair-proxy-outage              | a proxy answers 413 for a while, and a 413 counts as an outage              | pass                | 7,697           | 42    |
 | repair-limit-proxy               | the code today: the same proxy ends a repair, a known limit                 | NoRowForgotten      | about 4,300     | 29    |
-| repair-limit-end                 | a repair without an end, beside a large row: a known limit                  | RepairEnds          | 1,459           | -     |
-| repair-limit-both                | a repair that the cloud never takes, beside a large row: a known limit      | RepairEnds          | 1,707           | -     |
+| repair-large-end                 | a repair without an end, beside a large row; 1 stop that forgets the tries  | pass                | 7,239           | 41    |
+| repair-large-refused             | a repair that the cloud never takes, beside a large row; the same stop      | pass                | 8,381           | 38    |
+| repair-mutant-still-end          | no row stands still: the repair without an end stays                        | RepairEnds          | 1,459           | -     |
+| repair-mutant-still-refused      | no row stands still: the repair that the cloud never takes stays            | RepairEnds          | 1,707           | -     |
 | cloudrows-fields-writers         | `CloudRows`: an app row merged field by field, 2 writes                     | pass                | 10,279          | 17    |
 | cloudrows-fields-writes          | as above, 3 writes                                                          | pass                | 426,131         | 25    |
 | cloudrows-fields-rows            | as above, 2 rows                                                            | pass                | 38,845          | 17    |
@@ -442,6 +449,7 @@ The mutants show the model catches the rules the code's comments call load-beari
 | `Exchange`                           | One `exchange()` with the cloud's apply and `walkByteCoverage` in `in-process-transport.ts`                                                                                     |
 | `Refuse`, `Silent`, `Again`          | The `catch` around the push in `exchangeRound()`: the cloud's own error (`SyncRefusedError`), any other failure, and the same round without the repair                          |
 | `Reject`                             | The same `catch` for a 413, which `isRefusal` in `transports/http-transport.ts` counts as the cloud's answer to the push. Without a repair in the push, the error ends the sync |
+| `Offered`, `Still`, `tries`          | `leftOut` and `noteTry` in `exchangeRound()`: a round with a repair leaves out a row that stood still for `TRIES_BEFORE_STILL` tries                                            |
 | `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                                                             |
 | `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                                                                    |
 | `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                                                   |
@@ -476,7 +484,7 @@ The mutants show the model catches the rules the code's comments call load-beari
   - Rows that fail on the device, a cloud that refuses a writer, and a device that writes between its own scans. The `answer-*` models take the device's scan and apply as one step.
   - A round that owes the device nothing. The model answers it at once.
   - A device's stop after rounds that bring nothing, while a table fails and the answer says each time that more waits.
-- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a new row that the cloud's own code refuses, a large row that gets shorter, the tries before a check judges beside a large row, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
+- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a new row that the cloud's own code refuses, a large row that gets shorter, the tries before a check judges beside a large row, the minute between two tries, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`. `RepeatedRows.tla` models the rows that wait (`refusedAuthors`) for one device. It leaves out repairs, single rounds, a version that is larger than an answer, the read rights of the caller, and the way that a scan shares its places among the writers. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots, a merged app row), in `ExchangeRound.tla`. `CloudRows.tla` models it with each side's scans as one step, a round that ships all that a side owes, two fields for each row, and at most three writes. No change in it holds two stand-ins for one slot: the responder reads the slot before the change's transaction, and every writer gives each record a time of its own.
 - A value that the database refuses. The responder then stores the rest of the change in one transaction, or in parts under the held-back mark, so no other device sees another order of steps. `whole-change.test.ts` in `storage-aurora-dsql` stops the cloud before each of these transactions.

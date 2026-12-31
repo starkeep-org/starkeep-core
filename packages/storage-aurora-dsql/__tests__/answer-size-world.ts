@@ -77,6 +77,8 @@ export interface DeviceOptions {
   readonly maxItems?: number;
   /** What the function takes in a request of this device, {@link FUNCTION_LIMIT} by default. */
   readonly functionLimit?: number;
+  /** The clock that spaces the tries of a sync. The time of the test run by default. */
+  readonly monotonicNow?: () => number;
   /** Changes a request before the cloud gets it. An error loses the request. */
   readonly request?: (request: SyncExchangeRequest) => SyncExchangeRequest;
   /** Sees an answer before the device gets it. An error loses the answer. */
@@ -204,35 +206,43 @@ export async function createWorld(pg: PGlite) {
     const applier = new SqliteAppSyncableApplier(raw, local);
     const clock = clockOf(nodeId);
     const syncState = createMemorySyncStateStore();
-    const engine = createSyncEngine({
-      localDatabaseAdapter: db,
-      localObjectStorage: new MockObjectStorageAdapter(),
-      remoteObjectStorage: new MockObjectStorageAdapter(),
-      transport: createHttpSyncTransport({
-        baseUrl: "https://cloud.example",
-        async fetch(_url, init) {
-          const request = JSON.parse(init!.body as string) as SyncExchangeRequest;
-          const bytes = replyBytes(request);
-          const refused = bytes > (options.functionLimit ?? FUNCTION_LIMIT);
-          seen.requests.push({ bytes, rows: request.appSyncableRows ?? [], refused });
-          // The words of a real cloud, which come from in front of the function.
-          if (refused) {
-            const statusText = "Request Entity Too Large";
-            return Response.json({ message: statusText }, { status: 413, statusText });
-          }
-          const response = await answer(options.request?.(request) ?? request);
-          await options.answer?.(response, request);
-          return Response.json(response);
-        },
-      }),
-      clock,
-      syncState,
-      syncCommonRecords: false,
-      appSyncableSource: { namespaces: local, applier },
-      ...(options.maxItems ? { maxItems: options.maxItems } : {}),
-    });
+    const start = () =>
+      createSyncEngine({
+        localDatabaseAdapter: db,
+        localObjectStorage: new MockObjectStorageAdapter(),
+        remoteObjectStorage: new MockObjectStorageAdapter(),
+        transport: createHttpSyncTransport({
+          baseUrl: "https://cloud.example",
+          async fetch(_url, init) {
+            const request = JSON.parse(init!.body as string) as SyncExchangeRequest;
+            const bytes = replyBytes(request);
+            const refused = bytes > (options.functionLimit ?? FUNCTION_LIMIT);
+            seen.requests.push({ bytes, rows: request.appSyncableRows ?? [], refused });
+            // The words of a real cloud, which come from in front of the function.
+            if (refused) {
+              const statusText = "Request Entity Too Large";
+              return Response.json({ message: statusText }, { status: 413, statusText });
+            }
+            const response = await answer(options.request?.(request) ?? request);
+            await options.answer?.(response, request);
+            return Response.json(response);
+          },
+        }),
+        clock,
+        syncState,
+        syncCommonRecords: false,
+        appSyncableSource: { namespaces: local, applier },
+        ...(options.maxItems ? { maxItems: options.maxItems } : {}),
+        ...(options.monotonicNow ? { monotonicNow: options.monotonicNow } : {}),
+      });
+    let engine = start();
     return {
-      engine,
+      get engine() {
+        return engine;
+      },
+      /** Starts the engine anew over the stored rows and positions. */
+      restart: () => (engine = start()),
+      syncState,
       /** Up to where the device holds the rows of each writer as sent. */
       sentUpTo: () => syncState.getPeerWatermarks(),
       now: () => clock.now(),

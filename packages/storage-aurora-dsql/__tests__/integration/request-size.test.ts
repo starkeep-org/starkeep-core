@@ -7,7 +7,9 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
+import type { HLCTimestamp } from "@starkeep/protocol-primitives";
 import { MAX_REQUEST_BYTES } from "../../../sync-engine/src/answer-size.js";
+import { SyncRefusedError } from "../../../sync-engine/src/index.js";
 import {
   createWorld,
   replyBytes,
@@ -196,6 +198,100 @@ describe("an entry that is too large for every request", () => {
 
     await desktop.engine.sync();
     expect(desktop.rows("albums").map((r) => r.id)).toContain("after");
+  });
+});
+
+describe("an entry that a request can carry and the cloud's database refuses", () => {
+  // Aurora DSQL stores at most 1 MiB in one text. The second size is above the
+  // limit of a request, so this entry travels alone.
+  it.each([1_500_000, 3_500_000])(
+    "holds back the newer entries alone, until it is short (%d letters)",
+    async (letters) => {
+      await pg.exec("ALTER TABLE app_data.app__albums ADD CHECK (octet_length(title) <= 1048576)");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const laptop = await w.createDevice("laptop");
+      await addMany(laptop, 20, "older", "older");
+      await laptop.add("large", "x".repeat(letters));
+      await addMany(laptop, 20, "newer", "newer");
+      await w.store(w.clockOf("phone").now(), [{ table: "photos", id: "other", title: "phone" }]);
+
+      for (let i = 0; i < 4; i += 1) {
+        expect(await laptop.engine.sync()).toMatchObject({ complete: false, stalled: true });
+        expect((await w.cloudRows("albums")).map((r) => r.title)).toEqual(Array(20).fill("older"));
+      }
+      expect(laptop.rows("photos").map((r) => r.id)).toEqual(["other"]);
+
+      await laptop.change("large", "short");
+      expect(await laptop.engine.sync()).toMatchObject({ complete: true });
+      expect(await w.cloudRows("albums")).toEqual(laptop.rows("albums"));
+    },
+  );
+});
+
+describe("a repair beside an entry that is too large for every request", () => {
+  /**
+   * A computer with a repair of `lost`, one of the 20 entries that it sent before,
+   * and then a large entry. `sync` runs one sync a minute after the last one, and
+   * returns the entries of each request.
+   */
+  const repairing = async (options: DeviceOptions & { end: boolean }) => {
+    let minutes = 0;
+    const laptop = await w.createDevice("laptop", {
+      ...options,
+      monotonicNow: () => minutes * 61_000,
+    });
+    const times: HLCTimestamp[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      times.push(laptop.now());
+      await laptop.add(i === 5 ? "lost" : `row-${i}`, "older", "albums", times[i]);
+    }
+    for (const [i, { id, title }] of laptop.rows("albums").entries())
+      if (id !== "lost") await w.store(times[i]!, [{ table: "albums", id, title: title! }]);
+    await laptop.syncState.setRepairFloors({
+      laptop: { ...times[4]!, ...(options.end ? { end: times[6]! } : {}) },
+    });
+    await laptop.add("large", "x".repeat(7_000_000));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const sync = async (): Promise<number[]> => {
+      minutes += 1;
+      w.seen.requests.length = 0;
+      await expect(laptop.engine.sync()).rejects.toThrow(/413/);
+      return w.seen.requests.map(({ rows }) => rows.length);
+    };
+    const armed = async () => Object.keys(await laptop.syncState.getRepairFloors()).length > 0;
+    return { laptop, sync, armed };
+  };
+
+  // A version before the stored end left such a repair.
+  it("ends after three tries when it has no end, and brings the lost entry", async () => {
+    const { sync, armed } = await repairing({ end: false });
+
+    await sync();
+    expect((await w.cloudRows("albums")).map((r) => r.id)).toContain("lost");
+    // The large entry goes once with the repair and once without it.
+    expect(await sync()).toEqual([0, 1, 1]);
+    await sync();
+    expect(await armed()).toBe(true);
+    await sync();
+    expect(await armed()).toBe(false);
+    expect(await sync()).toEqual([0, 1]);
+  });
+
+  it("ends after six tries when the cloud never takes it", async () => {
+    const { sync, armed } = await repairing({
+      end: true,
+      request(request) {
+        if (request.appSyncableRows?.some((row) => row.row!["id"] === "lost"))
+          throw new SyncRefusedError("the cloud refused the request");
+        return request;
+      },
+    });
+
+    for (let i = 0; i < 5; i += 1) await sync();
+    expect(await armed()).toBe(true);
+    await sync();
+    expect(await armed()).toBe(false);
+    expect(await sync()).toEqual([0, 1]);
   });
 });
 
