@@ -34,6 +34,7 @@ import {
   SHARED_SIGN_IN,
 } from "@starkeep/protocol-primitives";
 import { loadAppCredentials, type AppCredentials } from "./credentials";
+import { isGroupId } from "./group-id";
 import { signedFetch, USER_TOKEN_HEADER } from "./sign";
 
 /** The signed-in person a call acts for. */
@@ -57,7 +58,7 @@ export interface SharedDataCaller {
  * - `read-only`: the person can only read the group.
  * - `not-owner`: only the owner of the group may change its people or delete it.
  * - `no-group`: the group does not exist for the person. Its owner took the person off
- *   the list or deleted it, or no group has the ID.
+ *   the list or deleted it, no group has the ID, or the text is no group's ID.
  * - `group-exists`: another group has the ID, or had it.
  * - `other`: everything else. `status` and `error` say what.
  */
@@ -169,6 +170,22 @@ export async function ask(
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
+/**
+ * Whether the caller names something that is no group. Such a text would reach
+ * another address: `groups` stands for all groups of the person, and
+ * `set-everyone` for the entries of all users.
+ */
+const namesNoGroup = ({ group }: SharedDataCaller) => group !== undefined && !isGroupId(group);
+
+/** The answer about a group that is not there for the person. */
+const NO_GROUP = {
+  ok: false,
+  cloudRequired: false,
+  reason: "no-group",
+  status: 404,
+  error: "This group is not there",
+} as const;
+
 export async function call<T>(
   appId: string,
   path: string,
@@ -176,6 +193,7 @@ export async function call<T>(
   read: (body: unknown) => T,
   write?: Write,
 ): Promise<SharedDataResult<T>> {
+  if (namesNoGroup(caller)) return NO_GROUP;
   const { status, body } = await ask(appId, path, caller, write);
   return status < 300
     ? { ok: true, value: read(body) }
@@ -209,7 +227,7 @@ function refusalOf(status: number, body: unknown, ofGroup: boolean): SharedDataR
     status,
     error: unknownAddress
       ? ofGroup
-        ? "This group is not there"
+        ? NO_GROUP.error
         : "The cloud keeps no shared entries for this app. Its Starkeep may need an update."
       : typeof error === "string"
         ? error
@@ -331,6 +349,7 @@ export async function listPeople(
   caller: SharedDataCaller,
   options: { ids?: readonly string[] } = {},
 ): Promise<SharedDataResult<Person[]>> {
+  if (namesNoGroup(caller)) return NO_GROUP;
   if (options.ids?.length === 0) return { ok: true, value: [] };
   // Each ID once, because a page names an author at every entry, and the IDs
   // stand in the address, which must stay short.

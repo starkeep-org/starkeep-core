@@ -48,11 +48,12 @@ describe.skipIf(!existsSync(resolve(PKG_DIR, "dist")))("the built web subpath", 
 });
 
 describe.skipIf(!existsSync(resolve(PKG_DIR, "dist")))("the built browser subpath", () => {
-  it("exports registerShellWorker", async () => {
+  it("exports registerShellWorker and newGroupId", async () => {
     const page = (await import(resolve(PKG_DIR, "dist/browser/index.js"))) as Record<
       string,
       unknown
     >;
     expect(typeof page["registerShellWorker"]).toBe("function");
+    expect(typeof page["newGroupId"]).toBe("function");
   });
 });

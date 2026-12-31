@@ -12,7 +12,8 @@
  * For the entries of a group, name it in the caller of the functions for shared
  * entries: `listSharedEntries(appId, "tasks", { ...caller, group: id })`.
  *
- * Groups need the app in the cloud. On a computer, every call reports
+ * A text that is no group's ID gets the answer `no-group`, and no request leaves.
+ * Groups need the app in the cloud. On a computer, every other call reports
  * `cloudRequired`.
  */
 import { ALL_GROUPS_ID, type AppGroup, type GroupRight } from "@starkeep/protocol-primitives";
@@ -26,6 +27,7 @@ import {
   type SharedEntryQuery,
 } from "./shared-data";
 
+export { isGroupId, newGroupId } from "./group-id";
 export type { AppGroup, GroupRight };
 
 const GROUPS = `/app-data/sets/${ALL_GROUPS_ID}`;
@@ -43,7 +45,7 @@ export async function listGroups(
 }
 
 /**
- * Create a group with the ID of {@link newGroupId}. The signed-in person becomes
+ * Create a group with an ID of `newGroupId`. The signed-in person becomes
  * its owner. After a lost answer, send the same ID again: you get the same group.
  */
 export async function createGroup(
@@ -56,9 +58,6 @@ export async function createGroup(
     await call(appId, GROUPS, person(caller), read, { method: "POST", body: { id } }),
   );
 }
-
-/** An ID that no group has yet. */
-export const newGroupId = (): string => `set-${crypto.randomUUID()}`;
 
 /**
  * Let a user of the app read the group, or read and write in it. The new right
