@@ -3494,8 +3494,8 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
   # Suboptimal: Phones, offline copies, jobs and outside clients gain access in later versions.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
-  # Note: ACCESS-994 to ACCESS-1000 and ACCESS-1014 state what a member's computer may keep.
   # Coverage: partial. No test asks for a group.
+  # Note: ACCESS-994 to ACCESS-1000 and ACCESS-1014 state what a member's computer may keep.
   Given an app developer's app keeps shared entries that a member may read, for all users and in a group that the member owns
   When <caller> asks for the shared entries or the group, or tries to change one
   Then the answer refuses the caller or says that no such address exists
