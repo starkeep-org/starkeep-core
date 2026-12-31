@@ -65,6 +65,8 @@ vi.mock("../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
 
 /** Whether every door claims that its request asks for the app alone. */
 const every_door_asks_for_the_app = vi.hoisted(() => ({ now: false }));
+/** Whether every door claims that its request asks about the account. */
+const every_door_asks_about_the_account = vi.hoisted(() => ({ now: false }));
 /** Whether the decision gives every request the scope of the set, whatever its address is. */
 const every_door_reaches_the_set = vi.hoisted(() => ({ now: false }));
 vi.mock("../src/request-scope.js", async (original) => {
@@ -73,6 +75,7 @@ vi.mock("../src/request-scope.js", async (original) => {
     const wrong = {
       ...caller,
       ...(every_door_asks_for_the_app.now ? { asks: "app" as const } : {}),
+      ...(every_door_asks_about_the_account.now ? { asks: "account" as const } : {}),
       ...(every_door_reaches_the_set.now
         ? { asks: "app" as const, reaches: { kind: "set" as const, id: "set-everyone" } }
         : {}),
@@ -420,6 +423,9 @@ const parametersOfPerson = () =>
         ),
     );
 
+/** The read of which chosen apps the cloud holds. */
+const CLOUD_APPS = /^select "app_id" from "platform"\."app_registry"/;
+
 /** The reads that every refusal may cost: the account's apps and the app's name. */
 const DECIDING = [ACCOUNT_APPS, /^select "name" from "platform"\."app_registry"/];
 
@@ -449,8 +455,8 @@ interface Door {
   reaches(method: string, subPath: string): boolean;
   /** The app whose role a member's session takes. */
   channel(subPath: string): string;
-  /** Whether every request of the door asks for common data. */
-  always_common_data?: boolean;
+  /** Whether the door's proof names no app, so that some routes ask about the account. */
+  names_no_app?: boolean;
   /** The statements of the door's own proof, each one a read. */
   proof: readonly RegExp[];
   send(request: Request): ReturnType<typeof send>;
@@ -618,6 +624,19 @@ const browserDoor = (channel: string): Door => ({
   },
 });
 
+/** The request of a signed-in computer on one channel. */
+const computerDoor = (channel: string): Door => ({
+  reaches: (method, subPath) => mod.computerMayCall(method, subPath),
+  channel: () => channel,
+  names_no_app: true,
+  proof: [],
+  send: async (request) =>
+    send({
+      ...onApp(channel, request),
+      headers: { ...SYNC_HEADERS, "X-Starkeep-User-Token": await idToken(CLIENTS.device) },
+    }),
+});
+
 const DOORS = {
   "the app's server": {
     reaches: () => true,
@@ -636,17 +655,8 @@ const DOORS = {
       });
     },
   },
-  "a computer": {
-    reaches: (method, subPath) => mod.deviceMayCall(method, subPath),
-    channel: () => APP,
-    always_common_data: true,
-    proof: [],
-    send: async (request) =>
-      send({
-        ...onApp(APP, request),
-        headers: { ...SYNC_HEADERS, "X-Starkeep-User-Token": await idToken(CLIENTS.device) },
-      }),
-  },
+  "a computer": computerDoor(APP),
+  "a computer on Drive's channel": computerDoor(DRIVE),
   // On Drive's channel the attested app counts, and not Drive. A phone app
   // manages its public links on its own channel alone.
   "a phone app": phoneDoor((subPath) => (subPath.startsWith("/data/public-shares") ? APP : DRIVE)),
@@ -727,6 +737,8 @@ interface Route {
    * without a session of the person. Without it, a member's request opens one.
    */
   platform?: Partial<Record<DoorName, number>>;
+  /** Whether the answer reads the account's stored apps, also where the route asks about the account. */
+  reads_the_apps?: boolean;
   /** Doors that reach the route and name no person there. */
   names_no_person?: readonly DoorName[];
 }
@@ -819,7 +831,12 @@ const ROUTES: readonly Route[] = [
   // No list names the health check, so a device asks for common data with it.
   route("GET", "/health", "common data", "not found", "not found", is("/health"), {
     names_no_person: ["the app's server"],
-    platform: { "a computer": 200, "a phone app": 200, "a phone app on its own channel": 200 },
+    platform: {
+      "a computer": 200,
+      "a computer on Drive's channel": 200,
+      "a phone app": 200,
+      "a phone app on its own channel": 200,
+    },
   }),
   route(
     "GET",
@@ -829,10 +846,11 @@ const ROUTES: readonly Route[] = [
     "not found",
     "subPath === DEPLOYMENT_SETTINGS_ROUTE",
     {
-      // Only Drive's channel holds the settings, and only the phone asks there.
+      // Only Drive's channel holds the settings.
       platform: {
         "the app's server": 404,
         "a computer": 404,
+        "a computer on Drive's channel": 200,
         "a phone app": 200,
         "a phone app on its own channel": 404,
       },
@@ -840,15 +858,34 @@ const ROUTES: readonly Route[] = [
   ),
   route("POST", "/push/ticket", "app", "not found", "not found", "subPath === PUSH_TICKET_ROUTE", {
     body: { channels: [APP] },
+    reads_the_apps: true,
     platform: {
       "the app's server": 403,
       "a computer": 200,
+      "a computer on Drive's channel": 200,
       "a phone app": 200,
       "a phone app on its own channel": 200,
       "a browser copy": 200,
       "a browser copy on its own channel": 200,
     },
   }),
+  // Drive's channel alone answers, and to computers alone.
+  route(
+    "GET",
+    "/account",
+    "common data",
+    "not found",
+    "not found",
+    "subPath === DEVICE_ACCOUNT_ROUTE",
+    {
+      reads_the_apps: true,
+      platform: {
+        "the app's server": 404,
+        "a computer": 404,
+        "a computer on Drive's channel": 200,
+      },
+    },
+  ),
   route("GET", "/jobs", "app", "not found", "not found", "jobRouteOf(method, subPath)", {
     platform: { "the app's server": 200 },
   }),
@@ -1223,12 +1260,42 @@ const doorsOf = ({ method, subPath, names_no_person }: Route): DoorName[] =>
 /** The routes that ask for the app on Drive's channel too. */
 const APP_ON_ANY_CHANNEL = ["/deployment/settings", "/push/ticket"];
 
+/** The routes of Drive's channel that ask a door without an app about the account (ACCESS-1131). */
+const ABOUT_THE_ACCOUNT = ["/deployment/settings", "/push/ticket", "/account"];
+const asksAboutTheAccount = (door: Door, r: Route) =>
+  door.names_no_app === true &&
+  door.channel(r.subPath) === DRIVE &&
+  ABOUT_THE_ACCOUNT.includes(r.subPath);
+
 /** What the route asks for through one door. Drive's channel carries common data. */
-function asksThrough(door: Door, r: Route): Asks {
-  if (door.always_common_data) return "common data";
+function asksThrough(door: Door, r: Route): Asks | "the account" {
+  if (asksAboutTheAccount(door, r)) return "the account";
   return door.channel(r.subPath) === DRIVE && !APP_ON_ANY_CHANNEL.includes(r.subPath)
     ? "common data"
     : r.asks;
+}
+
+/** What the account of the step hears, or null when its request passes the decision. */
+function refusalThrough(
+  door: Door,
+  r: Route,
+  asks: ReturnType<typeof asksThrough>,
+  who: AccountName,
+): Refusal | null {
+  if (asks === "the account") {
+    // Everybody passes, and the request opens nothing.
+    return who === "with an unreadable list" && r.reads_the_apps ? WITHOUT_AN_ANSWER : null;
+  }
+  if (door.names_no_app && door.channel(r.subPath) === DRIVE) {
+    // Drive itself is the app, and no list limits Drive.
+    return holdsCommonData(account.groups) ? null : WITHOUT_COMMON_DATA;
+  }
+  if (door.names_no_app && asks !== "common data" && who === "without common data") {
+    // The admin chose every app, so common data alone is missing. The other code
+    // would end the computer's copy of shared entries (ACCESS-1149).
+    return WITHOUT_COMMON_DATA;
+  }
+  return asks === "common data" ? account.commonData : account.app;
 }
 
 /** What a request of an account without common data may never reach. */
@@ -1270,7 +1337,7 @@ describe("a route of an app, through every door that reaches the route", () => {
               : ofPerson(JSON.stringify(r.body ?? {}));
           const res = await door.send({ method, subPath, body });
           const asks = asksThrough(door, r);
-          const refusal = asks === "common data" ? account.commonData : account.app;
+          const refusal = refusalThrough(door, r, asks, who);
           if (refusal) {
             expect(
               { status: res.statusCode, body: JSON.parse(res.body) as unknown },
@@ -1279,7 +1346,7 @@ describe("a route of an app, through every door that reaches the route", () => {
             expectNothingReached(label, door.proof);
             continue;
           }
-          if (account.commonData) {
+          if (!holdsCommonData(account.groups)) {
             const reached = db.log.filter((q) => OF_COMMON_DATA.test(q.text));
             expect(
               reached.filter((q) => !CLOCK_READ.test(q.text)),
@@ -1307,8 +1374,9 @@ describe("the wall behind the decision", () => {
     every_door_asks_for_the_app.now = false;
   });
 
-  // The health check opens no one's data, so it needs no wall.
-  const behind = ROUTES.filter((r) => r.subPath !== "/health");
+  // The health check opens no one's data, and the account route answers 404 to every
+  // caller that does not ask about its account, so the two need no wall.
+  const behind = ROUTES.filter((r) => r.subPath !== "/health" && r.subPath !== "/account");
   it.each(behind.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
     "%s reaches no common data when every door asks for the app (ACCESS-523)",
     async (_name, r) => {
@@ -1324,10 +1392,15 @@ describe("the wall behind the decision", () => {
         const onDrive =
           door.channel(r.subPath) === DRIVE && !APP_ON_ANY_CHANNEL.includes(r.subPath);
         if (onDrive || r.asks === "common data") {
+          // On Drive's channel the computer asks for Drive itself, which no list opens.
+          const refusal =
+            door.names_no_app && door.channel(r.subPath) === DRIVE
+              ? WITHOUT_THE_APP
+              : WITHOUT_COMMON_DATA;
           expect(
             { status: res.statusCode, body: JSON.parse(res.body) as unknown },
             doorName,
-          ).toEqual(WITHOUT_COMMON_DATA);
+          ).toEqual(refusal);
           expect(sessionsOfPerson(), doorName).toEqual([]);
         } else if (r.asks === "common data, by its key") {
           expectKeyRefused(doorName, r, res);
@@ -1337,6 +1410,37 @@ describe("the wall behind the decision", () => {
           reached.filter((q) => !CLOCK_READ.test(q.text)),
           doorName,
         ).toEqual([]);
+      }
+    },
+  );
+});
+
+describe("the wall behind the question about the account", () => {
+  beforeEach(() => {
+    every_door_asks_about_the_account.now = true;
+  });
+  afterEach(() => {
+    every_door_asks_about_the_account.now = false;
+  });
+
+  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
+    "%s reaches nothing of the person when every door asks about the account (ACCESS-1131)",
+    async (_name, r) => {
+      for (const doorName of doorsOf(r)) {
+        for (const who of ["member", "without common data, with the app"] as const) {
+          const label = `${who}, through ${doorName}`;
+          const door: Door = DOORS[doorName];
+          actAs(who);
+          const res = await door.send({
+            method: r.method,
+            subPath: ofPerson(r.subPath),
+            body: bodyFor(r),
+          });
+          expect(res.statusCode, `${label}: ${res.body}`).toBe(
+            asksAboutTheAccount(door, r) ? 200 : 404,
+          );
+          expectNothingReached(label, [...door.proof, CLOUD_APPS]);
+        }
       }
     },
   );
@@ -2239,6 +2343,9 @@ const OTHER_USES: Record<string, string> = {
   "validateAppHmac(appId, method, subPath, normalizedHeaders, bodyBytes, hmacSecret)":
     "Proves an app's server.",
   "deviceMayCall(method, subPath)": "Refuses a route that a device may not call.",
+  "computerMayCall(method, subPath)": "Refuses a route that a computer may not call.",
+  "computerAsksFor(appId, subPath)":
+    "Says whether a computer's request asks for the app, for common data or about the account.",
   "asksFor(appId, subPath)": "Says whether the request asks for the app or for common data.",
   "setOf(subPath)": "Reads the ID of a set of users, for the decision.",
   "viewAddress(subPath)": "Reads the ID of a view, for the decision and for the closed list.",

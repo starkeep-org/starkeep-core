@@ -100,6 +100,7 @@ import {
   ACCOUNT_APPS_UNAVAILABLE,
   ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
   DEPLOYMENT_SETTINGS_ROUTE,
+  DEVICE_ACCOUNT_ROUTE,
   PUSH_TICKET_ROUTE,
   MAX_TICKET_CHANNELS,
   AUTH_CONFIG_ROUTE,
@@ -146,6 +147,7 @@ import type {
   RetrievalIntent,
   VariantCandidate,
   SharedExchangeAnswer,
+  DeviceAccount,
 } from "@starkeep/protocol-primitives";
 import {
   createInProcessSyncTransport,
@@ -370,7 +372,13 @@ import {
   canWriteCategory,
   type AccessGrants,
 } from "./access-enforcer.js";
-import { ACCOUNT_APPS_WAIT_MS, within, type OpenPlatformClient } from "./account-apps.js";
+import {
+  ACCOUNT_APPS_WAIT_MS,
+  AccountAppsUnavailable,
+  chosenCloudApps,
+  within,
+  type OpenPlatformClient,
+} from "./account-apps.js";
 import {
   changesOfView,
   labelsOfView,
@@ -389,6 +397,7 @@ import { answerSetRequest, answerSharedPart, setOf, sharedPartCounts } from "./a
 import {
   admit,
   asksFor,
+  computerAsksFor,
   decide,
   holdsCommonData,
   leadsToCommonData,
@@ -429,7 +438,7 @@ interface AppSessionKey {
  */
 interface ReachedLibrary {
   readonly libraryId: LibraryId;
-  readonly reaches: RequestScope["reaches"] | "set-files";
+  readonly reaches: "own" | "view" | "set" | "set-files";
 }
 
 /**
@@ -541,6 +550,15 @@ export function deviceMayCall(method: string, subPath: string): boolean {
   }
   if (isPublicSharesPath(subPath)) return ["GET", "POST", "PATCH", "DELETE"].includes(method);
   return false;
+}
+
+/**
+ * Whether a signed-in computer may call this route: each one of
+ * {@link deviceMayCall}, and the rights of its account. A phone app's key names
+ * its app, so a phone has no use for them.
+ */
+export function computerMayCall(method: string, subPath: string): boolean {
+  return (method === "GET" && subPath === DEVICE_ACCOUNT_ROUTE) || deviceMayCall(method, subPath);
 }
 
 /** The owner's public-share routes: the collection and one share. */
@@ -874,6 +892,20 @@ export function namesCommonDataBlob(rows: PushedAppRows | undefined): boolean {
   return fileRowKeys(rows).some(
     (key) => typeof key === "string" && key.startsWith(COMMON_DATA_KEY_PREFIX),
   );
+}
+
+/**
+ * What an exchange of an account without common data hears about files. The bytes
+ * watermark of the answer tells whether the cloud holds a file that a row names.
+ * A changed program could have stored a row with a key of common data while the
+ * account still held it, so each such key counts as held, and nobody asks storage.
+ */
+function withoutWordOfCommonData(
+  storage: Pick<ObjectStorageAdapter, "has">,
+): Pick<ObjectStorageAdapter, "has"> {
+  return {
+    has: async (key) => key.startsWith(COMMON_DATA_KEY_PREFIX) || storage.has(key),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -4610,22 +4642,21 @@ async function handleEvent(
       // One device client serves desktops and phones alike, so a signed-in
       // device holds the desktop's scope: Drive and every cloud-installed app,
       // through the sync routes alone.
-      if (!deviceMayCall(method, subPath)) {
+      if (!computerMayCall(method, subPath)) {
         return clientErr(`A signed-in device may not call ${method} ${subPath}`, 403);
       }
       const writeRefusal = deviceWriteRefusal(method, subPath, bodyBytes);
       if (writeRefusal) return clientErr(writeRefusal, 403);
       // The 15-minute ID token carries the groups, so removing a user from the
-      // data group stops their devices within one token lifetime, with no
-      // lookup here.
+      // data group ends common data on their devices within one token lifetime,
+      // with no lookup here. The apps on the account's list go on.
       proven = {
         caller: {
           personId: claims.sub,
           commonData: holdsCommonData(claims.groups),
-          // A computer keeps a copy of the whole library, so it has no use
-          // without common data, whatever the request names.
-          asks: "common-data",
+          asks: computerAsksFor(appId, subPath),
           app: appId,
+          endsCopyWithoutApp: true,
           admin: claims.groups.includes(ADMINS_GROUP),
         },
       };
@@ -4735,6 +4766,8 @@ async function handleEvent(
     /** The scope for everything that belongs to the person's own library alone. */
     const own: OwnScope | null = scope?.reaches === "own" ? scope : null;
     const viewed = scope?.reaches === "view" ? scope : null;
+    /** The scope of a computer's request about its account, which opens no data. */
+    const account = scope?.reaches === "account" ? scope : null;
     let viewedRows: AppRowsRead | null = null;
     // The one way of a view into the routes below (STA-461). A view knows a closed
     // list of reads. A read of records goes on as a plain request that comes from
@@ -4855,14 +4888,15 @@ async function handleEvent(
     if (method === "POST" && subPath === PUSH_TICKET_ROUTE) {
       const push = pushConfig();
       if (!push) return clientErr("Not found", 404);
-      if (credentialExp === null || own === null || proven === null) {
+      const holder = own ?? account;
+      if (credentialExp === null || holder === null || proven === null) {
         return clientErr("Notice tickets are for devices", 403);
       }
-      const subject = { sub: own.personId };
-      const driveChannel = own.commonData ? [DRIVE_APP_ID] : [];
+      const subject = { sub: holder.personId };
+      const driveChannel = holder.commonData ? [DRIVE_APP_ID] : [];
       let channels: string[];
       try {
-        if (keyHolder === "phone") {
+        if (own && keyHolder === "phone") {
           channels = [...driveChannel];
           if (
             own.appId !== DRIVE_APP_ID &&
@@ -4870,7 +4904,7 @@ async function handleEvent(
           ) {
             channels.push(own.appId);
           }
-        } else if (keyHolder === "browser") {
+        } else if (own && keyHolder === "browser") {
           channels = [...new Set([...driveChannel, own.appId])];
         } else {
           const requested = requestedChannels(bodyBytes);
@@ -4885,11 +4919,17 @@ async function handleEvent(
           channels = [];
           for (const channel of requested.slice(0, MAX_TICKET_CHANNELS)) {
             if ((await deviceChannelRefusal(subject, channel)) !== null) continue;
-            // An app that the member may not use is left out, as its exchange
-            // is refused.
+            // Each channel gets the answer of its own exchange, whatever the
+            // request for the ticket asks. So Drive's channel needs common
+            // data, and an app that the member may not use is left out.
             const { caller } = proven;
             const decision = await deciderFor(accountId, toClose).decide(
-              { ...caller, app: channel, reaches: { kind: "own" } },
+              {
+                ...caller,
+                app: channel,
+                asks: asksFor(channel, "/sync/exchange"),
+                reaches: { kind: "own" },
+              },
               { waitMs: ACCOUNT_APPS_WAIT_MS },
             );
             if (decision.ok) channels.push(channel);
@@ -4907,13 +4947,36 @@ async function handleEvent(
         return { ...busy, headers: { ...busy.headers, "Retry-After": "5" } };
       }
       const outcome = issueTicket(push, {
-        scope: own,
+        scope: holder,
         channels,
         credentialExp,
         nowSeconds: Math.floor(Date.now() / 1000),
       });
       return outcome.ok ? ok(outcome.answer) : clientErr(outcome.message, outcome.status);
     }
+
+    // GET /apps/starkeep-drive/account — what a computer's account may use, so
+    // that the computer accepts a sign-in and starts the right syncs (STA-634).
+    // The answer names no record, no file and no count, and grants nothing.
+    if (method === "GET" && subPath === DEVICE_ACCOUNT_ROUTE) {
+      if (account === null) return clientErr("Not found", 404);
+      try {
+        const rights: DeviceAccount = {
+          commonData: account.commonData,
+          apps: await askAsPlatform(accountId, toClose, (open) =>
+            chosenCloudApps(account.personId, open),
+          ),
+        };
+        return ok(rights);
+      } catch (err) {
+        if (!(err instanceof AccountAppsUnavailable)) throw err;
+        return clientErr(ACCOUNT_APPS_UNAVAILABLE_MESSAGE, 503, ACCOUNT_APPS_UNAVAILABLE);
+      }
+    }
+
+    // The routes above are the whole list of a request about the account. This
+    // wall stands behind it: a route below reaches a person's data.
+    if (scope?.reaches === "account") return clientErr("Not found", 404);
 
     // GET /apps/{appId}/health — app-scoped health check. It reads no one's
     // data, so it runs before the user is required, on a session that names
@@ -7723,7 +7786,7 @@ async function handleEvent(
               notices.rowApplied(subject.libraryId, appId, stamp),
             ),
           },
-          objectStorage: storage,
+          objectStorage: subject.commonData ? storage : withoutWordOfCommonData(storage),
           syncCommonRecords: false,
           // In this app's own table, under this app's role, over the same
           // connection the applier uses.

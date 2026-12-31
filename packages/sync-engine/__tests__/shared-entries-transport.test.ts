@@ -2,7 +2,11 @@
  * When a sync carries the shared entries of an app, and what a fault of either
  * part does to the other (STA-463).
  */
-import { APP_NOT_ALLOWED, type SharedExchangeAnswer } from "@starkeep/protocol-primitives";
+import {
+  APP_NOT_ALLOWED,
+  NO_COMMON_DATA,
+  type SharedExchangeAnswer,
+} from "@starkeep/protocol-primitives";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SyncError, SyncRefusedError } from "../src/errors.js";
 import { createHttpSyncTransport } from "../src/transports/http-transport.js";
@@ -286,6 +290,8 @@ describe("the refusal of the app", () => {
     const quoted = `the row "${APP_NOT_ALLOWED}" does not fit`;
     for (const [status, body, times] of [
       [403, JSON.stringify(refusal), 1],
+      // Common data alone is missing, and an admin may still choose the app (ACCESS-1149).
+      [403, JSON.stringify({ error: "no common data", code: NO_COMMON_DATA }), 0],
       [403, JSON.stringify({ error: quoted, code: "INVALID" }), 0],
       [403, JSON.stringify({ error: JSON.stringify(refusal) }), 0],
       [403, `<html>"code":"${APP_NOT_ALLOWED}"</html>`, 0],

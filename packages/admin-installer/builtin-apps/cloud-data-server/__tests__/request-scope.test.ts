@@ -8,6 +8,7 @@ import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import {
   admit,
   asksFor,
+  computerAsksFor,
   decide,
   holdsCommonData,
   libraryOfStoredKey,
@@ -353,6 +354,191 @@ describe("what a route asks for", () => {
     " /files/x",
   ])("%j asks for common data", (subPath) => {
     expect(asksFor("planner", subPath)).toBe("common-data");
+  });
+});
+
+describe("what a computer's request asks for", () => {
+  const ABOUT_THE_ACCOUNT = ["/deployment/settings", "/push/ticket", "/account"];
+
+  it.each(ABOUT_THE_ACCOUNT)("%s asks about the account on Drive's channel alone", (subPath) => {
+    expect(computerAsksFor("starkeep-drive", subPath)).toBe("account");
+    expect(computerAsksFor("planner", subPath)).toBe(asksFor("planner", subPath));
+    expect(asksFor("starkeep-drive", subPath)).not.toBe("account");
+  });
+
+  it.each([
+    "/sync/exchange",
+    "/data/records",
+    "/data/types",
+    "/data/public-shares",
+    "/files/presign",
+    "/files/some/key/stat",
+    "/health",
+    "/a-new-route",
+    // The three routes in another spelling.
+    "/account/",
+    "/Account",
+    "/account/apps",
+    "/deployment/settings/",
+    "//push/ticket",
+    "",
+  ])("%j asks for common data on Drive's channel", (subPath) => {
+    expect(computerAsksFor("starkeep-drive", subPath)).toBe("common-data");
+    expect(computerAsksFor("planner", subPath)).toBe(asksFor("planner", subPath));
+  });
+
+  it.each(["Starkeep-Drive", "starkeep-drive ", "", "drive"])(
+    "the channel %j is not Drive's",
+    (channel) => {
+      expect(computerAsksFor(channel, "/account")).toBe("common-data");
+    },
+  );
+});
+
+describe("a request about the account (STA-634)", () => {
+  const about = (over: Partial<Caller> = {}) =>
+    caller({ asks: "account", app: "starkeep-drive", ...over });
+
+  it("gets the person and no app, library or right, and asks the database nothing", async () => {
+    for (const commonData of [true, false]) {
+      expect(await decide(about({ commonData }), open)).toEqual({
+        ok: true,
+        scope: { personId: "u1", commonData, reaches: "account" },
+      });
+    }
+    expect(db.log).toEqual([]);
+  });
+
+  it("costs an account with common data no more reads than the question about common data", async () => {
+    for (const subPath of ["/deployment/settings", "/push/ticket", "/account"]) {
+      const reads = [];
+      for (const asks of [
+        asksFor("starkeep-drive", subPath),
+        computerAsksFor("starkeep-drive", subPath),
+      ]) {
+        __resetAccountAppsForTests();
+        db = new FakeDsql();
+        expect(await decide(about({ asks, commonData: true }), open)).toMatchObject({ ok: true });
+        reads.push(db.log.length);
+      }
+      expect(reads, subPath).toEqual([0, 0]);
+    }
+  });
+
+  it("holds common data only by a clear yes", async () => {
+    for (const odd of ["unchecked", undefined, null, 1, "true"]) {
+      const commonData = odd as unknown as boolean;
+      expect(await decide(about({ commonData }), open)).toMatchObject({
+        scope: { commonData: false },
+      });
+    }
+  });
+
+  it.each([
+    ["on an app's channel", { app: "planner" }],
+    ["on Drive's channel in another spelling", { app: "Starkeep-Drive" }],
+    ["through a view", { reaches: { kind: "view", id: "v" } }],
+    ["in a set", { reaches: { kind: "set", id: "set-everyone" } }],
+  ] as const)("is refused %s", async (_name, over) => {
+    expect(await admit(about(over), open)).toMatchObject({ ok: false, status: 404 });
+    expect(db.log).toEqual([]);
+  });
+
+  it("still needs a person's ID and the rest of the proof", async () => {
+    expect(await decide(about({ personId: "../u2" }), open)).toMatchObject({ reason: "caller" });
+    const refusal = { status: 401, message: "no such key" };
+    expect(await decide(about({ app: async () => refusal }), open)).toEqual({
+      ok: false,
+      reason: "caller",
+      refusal,
+    });
+  });
+});
+
+describe("a caller that ends its copy when the app is gone (ACCESS-1149)", () => {
+  const answer = async (rows: Record<string, unknown>[], over: Partial<Caller>) => {
+    __resetAccountAppsForTests();
+    db = new FakeDsql()
+      .on(ACCOUNT_APPS, rows)
+      .on(/^select "name" from "platform"\."app_registry"/, [{ name: "Planner" }]);
+    const decision = await decide(caller({ asks: "app", commonData: false, ...over }), open);
+    return decision.ok ? "ok" : decision.reason;
+  };
+  const ALL_APPS = [{ all_apps: true, app_id: null }];
+
+  it("hears about common data while the choice is every app, and about the app after a list", async () => {
+    const computer = { endsCopyWithoutApp: true };
+    expect(await answer(ALL_APPS, computer)).toBe("no-common-data");
+    expect(await answer([], computer)).toBe("no-common-data");
+    expect(await answer(onlyApps("photos"), computer)).toBe("app-not-allowed");
+    expect(await answer(onlyApps(), computer)).toBe("app-not-allowed");
+    expect(await answer(onlyApps("planner"), computer)).toBe("ok");
+  });
+
+  it("gets the same answer about the shared entries, which it asks for after the admission", async () => {
+    const reaches = { kind: "set", id: "set-everyone" } as const;
+    expect(await answer(ALL_APPS, { endsCopyWithoutApp: true, reaches })).toBe("no-common-data");
+  });
+
+  it("changes nothing for the other callers", async () => {
+    expect(await answer(ALL_APPS, {})).toBe("app-not-allowed");
+    expect(await answer([], {})).toBe("app-not-allowed");
+  });
+});
+
+// The rule once more, in the plainest words, over every combination of its facts.
+describe("the decision against a second version of the rule", () => {
+  const CHOICES = {
+    "every app": [{ all_apps: true, app_id: null }],
+    "no row": [],
+    "the app": onlyApps("planner"),
+    "another app": onlyApps("photos"),
+    Drive: onlyApps("starkeep-drive"),
+    "no app": onlyApps(),
+  };
+  type Choice = keyof typeof CHOICES;
+  const DRIVE = "starkeep-drive";
+
+  function rule(q: {
+    commonData: boolean;
+    asks: Caller["asks"];
+    app: string;
+    choice: Choice;
+    computer: boolean;
+  }): string {
+    if (q.asks === "account") return q.app === DRIVE ? "account" : "no-set";
+    if (q.asks === "common-data" && !q.commonData) return "no-common-data";
+    if (q.app === DRIVE) return q.commonData ? "own" : "app-not-allowed";
+    if (q.choice === "the app") return "own";
+    if (q.choice === "every app" || q.choice === "no row") {
+      if (q.commonData) return "own";
+      return q.computer ? "no-common-data" : "app-not-allowed";
+    }
+    return "app-not-allowed";
+  }
+
+  it("agrees for every door, question, group, list and channel", async () => {
+    let compared = 0;
+    for (const commonData of [true, false])
+      for (const asks of ["app", "common-data", "account"] as const)
+        for (const app of ["planner", DRIVE])
+          for (const choice of Object.keys(CHOICES) as Choice[])
+            for (const computer of [true, false]) {
+              __resetAccountAppsForTests();
+              db = new FakeDsql().on(ACCOUNT_APPS, CHOICES[choice]);
+              const decision = await decide(
+                caller({ commonData, asks, app, endsCopyWithoutApp: computer }),
+                open,
+              );
+              const q = { commonData, asks, app, choice, computer };
+              expect(
+                decision.ok ? decision.scope.reaches : decision.reason,
+                JSON.stringify(q),
+              ).toBe(rule(q));
+              if (decision.ok) expect(decision.scope.commonData).toBe(commonData);
+              compared += 1;
+            }
+    expect(compared).toBe(144);
   });
 });
 

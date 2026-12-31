@@ -23,7 +23,7 @@ import {
   type PushSettings,
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
-import type { OwnScope } from "./request-scope.js";
+import type { AccountScope, OwnScope } from "./request-scope.js";
 
 /** What the deployment's program set when it can send notices. */
 export interface PushConfig {
@@ -102,9 +102,15 @@ export type TicketOutcome =
  */
 export function issueTicket(
   config: PushConfig,
-  req: { scope: OwnScope; channels: string[]; credentialExp: number; nowSeconds: number },
+  req: {
+    scope: OwnScope | AccountScope;
+    channels: string[];
+    credentialExp: number;
+    nowSeconds: number;
+  },
 ): TicketOutcome {
-  const { libraryId } = req.scope;
+  // The person's own library in both scopes.
+  const libraryId = req.scope.personId;
   const exp = Math.min(req.nowSeconds + config.lifetimeSeconds, req.credentialExp);
   if (exp - req.nowSeconds < MIN_TICKET_REMAINING_SECONDS) {
     return {

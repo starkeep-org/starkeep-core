@@ -15,7 +15,9 @@
  *
  * The answer is a {@link RequestScope}. Every function that opens rows, files,
  * secrets, jobs or notices, or signs an access token, takes a scope or its
- * library, and only this file makes one. Code that skips the decision
+ * library, and only this file makes one. Three requests of a computer ask about
+ * the account and reach no library. They get an {@link AccountScope} after
+ * questions 1 to 3, and no such function takes it. Code that skips the decision
  * therefore does not compile. Neither does code that hands the scope of a view
  * or of a set to a function for the own library, which takes an {@link OwnScope}.
  */
@@ -28,6 +30,7 @@ import {
   BROWSER_KEYS_ROUTE,
   DATA_GROUP,
   DEPLOYMENT_SETTINGS_ROUTE,
+  DEVICE_ACCOUNT_ROUTE,
   EVERYONE_SET_ID,
   NO_COMMON_DATA,
   NO_COMMON_DATA_MESSAGE,
@@ -98,7 +101,23 @@ export type SetScope = DecidedScope & {
   readonly mayDeleteAny: boolean;
 };
 
-export type RequestScope = OwnScope | ViewScope | SetScope;
+/** A scope that opens nothing, in the types alone, as {@link DecidedScope} is. */
+declare class DecidedAccount {
+  private readonly decidedAccount: true;
+  readonly personId: string;
+  /** Whether the account holds common data. The scope itself opens none. */
+  readonly commonData: boolean;
+  readonly reaches: "account";
+}
+
+/**
+ * The person asks about the own account, and reaches no app, no library and no
+ * set. The type differs from every other scope, so no function that opens data
+ * takes it.
+ */
+export type AccountScope = DecidedAccount;
+
+export type RequestScope = OwnScope | ViewScope | SetScope | AccountScope;
 
 /** Which library a request asks for. */
 export type Reaches =
@@ -117,9 +136,12 @@ export interface CallerRefusal {
 
 /**
  * What a request asks for: something of the app itself, such as its rows, its
- * files, its jobs and its secrets, or common data.
+ * files, its jobs and its secrets, or common data. A computer's sign-in names no
+ * app, so three of its requests ask about the account ({@link computerAsksFor}).
  */
-export type Asks = "app" | "common-data";
+export type Asks = "app" | "common-data" | "account";
+/** What opens data. Every door but the computer's asks for one of the two. */
+type AsksForData = Exclude<Asks, "account">;
 
 /** What a door proved about its caller. */
 export interface Caller {
@@ -131,8 +153,8 @@ export interface Caller {
    */
   readonly commonData: boolean | "unchecked";
   /**
-   * What the request asks for, by {@link asksFor} for a route of an app. A
-   * computer always asks for common data. The door only states it, and
+   * What the request asks for, by {@link asksFor} for a route of an app, and by
+   * {@link computerAsksFor} for a computer. The door only states it, and
    * {@link decide} alone draws the conclusion.
    */
   readonly asks: Asks;
@@ -152,10 +174,21 @@ export interface Caller {
    * admin's job or program.
    */
   readonly admin?: boolean;
+  /**
+   * Whether the caller deletes its copy of an app's shared entries, with the
+   * changes that wait, on the answer {@link APP_NOT_ALLOWED}. A computer does.
+   * The answer then has to mean that an admin's list lacks the app now. While
+   * common data alone is missing, the caller hears that and keeps the copy
+   * (ACCESS-1149).
+   */
+  readonly endsCopyWithoutApp?: boolean;
 }
 
 /** A caller that asks for the own library, as every door but the app's server does. */
-export type OwnCaller = Caller & { readonly reaches?: { readonly kind: "own" } };
+export type OwnCaller = Caller & {
+  readonly asks: AsksForData;
+  readonly reaches?: { readonly kind: "own" };
+};
 
 export type Decision<S extends RequestScope = RequestScope> =
   | { readonly ok: true; readonly scope: S }
@@ -216,12 +249,31 @@ const APP_ROUTE_PREFIXES = ["/jobs/", "/vault/", "/app-data/", "/files/"] as con
  * lists do not name asks for common data, so a new route stays shut for an
  * account without common data until somebody adds the route here.
  */
-export function asksFor(channel: string, subPath: string): Asks {
+export function asksFor(channel: string, subPath: string): AsksForData {
   if (APP_ROUTES_ON_ANY_CHANNEL.has(subPath)) return "app";
   if (channel === USER_DATA_OWNER_APP_ID) return "common-data";
   return APP_ROUTES.has(subPath) || APP_ROUTE_PREFIXES.some((prefix) => subPath.startsWith(prefix))
     ? "app"
     : "common-data";
+}
+
+/** The routes on Drive's channel that ask about the account when a computer calls. */
+const ACCOUNT_ROUTES: ReadonlySet<string> = new Set([
+  DEPLOYMENT_SETTINGS_ROUTE,
+  PUSH_TICKET_ROUTE,
+  DEVICE_ACCOUNT_ROUTE,
+]);
+
+/**
+ * What a computer's request asks for. The key of a phone or of a browser copy
+ * names an app, whose right counts on Drive's channel, too. A computer's sign-in
+ * names none, so the settings, the notice ticket and the account's rights belong
+ * to the account alone. Everything else follows {@link asksFor}.
+ */
+export function computerAsksFor(channel: string, subPath: string): Asks {
+  return channel === USER_DATA_OWNER_APP_ID && ACCOUNT_ROUTES.has(subPath)
+    ? "account"
+    : asksFor(channel, subPath);
 }
 
 /**
@@ -259,7 +311,7 @@ export async function decide(
   // Only the known answers count for the caller, so a missing answer is a no,
   // and a missing question is one for common data.
   const mayHoldCommonData = caller.commonData === true || caller.commonData === "unchecked";
-  if (!mayHoldCommonData && caller.asks !== "app") {
+  if (!mayHoldCommonData && caller.asks !== "app" && caller.asks !== "account") {
     return { ok: false, reason: "no-common-data" };
   }
   // Cognito issues only UUIDs, so a person's ID never fails this. The check
@@ -273,9 +325,13 @@ export async function decide(
   }
   const app = typeof caller.app === "string" ? caller.app : await caller.app();
   if (typeof app !== "string") return { ok: false, reason: "caller", refusal: app };
+  if (caller.asks === "account") return decideAccount(caller, app);
   try {
     const access = await mayUseApp(caller.personId, app, mayHoldCommonData, openClient, options);
-    if (access === "refused") return { ok: false, reason: "app-not-allowed", appId: app };
+    if (access === "needs-common-data" && caller.endsCopyWithoutApp) {
+      return { ok: false, reason: "no-common-data" };
+    }
+    if (access !== "allowed") return { ok: false, reason: "app-not-allowed", appId: app };
   } catch (err) {
     if (!(err instanceof AccountAppsUnavailable)) throw err;
     return { ok: false, reason: "unavailable" };
@@ -294,6 +350,20 @@ export async function decide(
         (caller.commonData === "unchecked" && caller.asks === "common-data"),
       reaches,
     } as OwnScope,
+  };
+}
+
+/**
+ * The answer for a caller that asks about the account. Drive's channel alone
+ * carries this question, and no view or set does.
+ */
+function decideAccount({ reaches, personId, commonData }: Caller, channel: string): Decision {
+  if (channel !== USER_DATA_OWNER_APP_ID || (reaches && reaches.kind !== "own")) {
+    return { ok: false, reason: "no-set" };
+  }
+  return {
+    ok: true,
+    scope: { personId, commonData: commonData === true, reaches: "account" } as AccountScope,
   };
 }
 
@@ -343,7 +413,7 @@ async function decideView(
     if (!view || !USER_SEGMENT_PATTERN.test(view.ownerId)) return noView;
     // The owner's groups stand in no token here, so a view outlives the owner's
     // common data, as a public link does.
-    if ((await mayUseApp(view.ownerId, appId, true, openClient, options)) === "refused") {
+    if ((await mayUseApp(view.ownerId, appId, true, openClient, options)) !== "allowed") {
       return noView;
     }
   } catch (err) {

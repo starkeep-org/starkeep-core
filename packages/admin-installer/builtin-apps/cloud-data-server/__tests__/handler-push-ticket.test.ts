@@ -248,18 +248,15 @@ describe("the ticket's life (ACCESS-419)", () => {
     expect(exp - now).toBeLessThanOrEqual(301);
   });
 
-  it.each([
-    ["an expired token", { exp: Math.floor(Date.now() / 1000) - 10 }, 401],
-    ["an account outside the data group", { "cognito:groups": ["other"] }, 403],
-  ])("refuses %s, as the exchange does", async (_name, over, status) => {
-    const token = await deviceToken(over);
+  it("refuses an expired token, as the exchange does", async () => {
+    const token = await deviceToken({ exp: Math.floor(Date.now() / 1000) - 10 });
     const ticket = await ticketFor([DRIVE_CHANNEL_ID], token);
     const exchange = await handler(
       event({ path: "/apps/starkeep-drive/sync/exchange", token, body: "{}" }),
       context,
     );
-    expect(ticket.statusCode).toBe(status);
-    expect(exchange.statusCode).toBe(status);
+    expect(ticket.statusCode).toBe(401);
+    expect(exchange.statusCode).toBe(401);
     expect(errorOf(ticket)).toBe(errorOf(exchange));
   });
 });
@@ -417,6 +414,50 @@ describe("the apps that a computer's member may use", () => {
     expect(channelsOf(await ticketFor(ASKED))).toEqual(ASKED);
     expect(db.calls(ACCOUNT_APPS)).toHaveLength(1);
   });
+
+  it("leaves Drive's channel and each app without a tick out for a member without common data (ACCESS-531)", async () => {
+    db.on(ACCOUNT_APPS, onlyApps("photos"));
+    const token = await deviceToken({ "cognito:groups": ["other"] });
+    expect(channelsOf(await ticketFor([...ASKED, "not-installed"], token))).toEqual(["photos"]);
+  });
+
+  it("names no channel for an account that never had common data and has no chosen app (ACCESS-1150)", async () => {
+    const token = await deviceToken({ "cognito:groups": [] });
+    let rows: Record<string, unknown>[] = [];
+    db.on(ACCOUNT_APPS, () => rows);
+    // No stored choice, an empty list and "All apps".
+    for (rows of [[], onlyApps(), [{ all_apps: true, app_id: null }]]) {
+      __resetAccountAppsForTests();
+      expect(channelsOf(await ticketFor(ASKED, token))).toEqual([]);
+    }
+  });
+
+  /** The channels of a ticket from before, and of the next one with a fresh token. */
+  const beforeAndAfter = async (rows: Record<string, unknown>[]) => {
+    db.on(ACCOUNT_APPS, rows);
+    const first = await ticketFor(ASKED);
+    const { iat, exp } = JSON.parse(first.body) as PushTicketResponse;
+    expect(exp - iat).toBeLessThanOrEqual(15 * 60);
+    const token = await deviceToken({ "cognito:groups": [] });
+    return [channelsOf(first), channelsOf(await ticketFor(ASKED, token))];
+  };
+
+  it("leaves common data out of the next ticket after the member loses it, and keeps the chosen apps (ACCESS-419)", async () => {
+    expect(await beforeAndAfter(onlyApps("photos"))).toEqual([
+      [DRIVE_CHANNEL_ID, "photos"],
+      ["photos"],
+    ]);
+  });
+
+  it.each([
+    ["an empty list", onlyApps(), [DRIVE_CHANNEL_ID]],
+    ["all apps", [{ all_apps: true, app_id: null }], ASKED],
+  ])(
+    "names no channel after a member without a chosen app loses common data (ACCESS-1150): %s",
+    async (_name, rows, before) => {
+      expect(await beforeAndAfter(rows)).toEqual([before, []]);
+    },
+  );
 
   it("names Drive's channel for a member with no apps", async () => {
     db.on(ACCOUNT_APPS, onlyApps());

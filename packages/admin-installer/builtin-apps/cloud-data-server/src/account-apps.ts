@@ -9,6 +9,8 @@
  * The broker reads the choice as Starkeep Drive on a session that names no
  * user. A read that fails is never a refusal: the caller answers 503, and the
  * next request asks again.
+ *
+ * {@link chosenCloudApps} tells a computer the same choice and decides nothing.
  */
 import { ACCOUNT_APPS_UNAVAILABLE_MESSAGE, CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { postgresCompiler, withOccRetry, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
@@ -106,6 +108,9 @@ export async function within<T>(work: Promise<T>, waitMs: number | undefined): P
   }
 }
 
+/** `"needs-common-data"`: the stored choice is every app, which counts only with common data. */
+export type AppAccess = "allowed" | "refused" | "needs-common-data";
+
 /**
  * Whether the account may use the app. Throws {@link AccountAppsUnavailable}
  * when the cloud cannot tell.
@@ -123,7 +128,7 @@ export async function mayUseApp(
   everyAppCounts: boolean,
   openClient: OpenPlatformClient,
   { waitMs, confirmRefusal = false }: AccountAppCheckOptions = {},
-): Promise<"allowed" | "refused"> {
+): Promise<AppAccess> {
   if (appId === USER_DATA_OWNER_APP_ID) return everyAppCounts ? "allowed" : "refused";
   const askedAt = Date.now();
   let cached = accountAppsCache.get(userId);
@@ -143,11 +148,42 @@ export async function mayUseApp(
     }
     accountAppsCache.set(userId, cached);
   }
-  return allows(cached.answer, appId, everyAppCounts) ? "allowed" : "refused";
+  if (allows(cached.answer, appId, everyAppCounts)) return "allowed";
+  return cached.answer.kind === "all" ? "needs-common-data" : "refused";
 }
 
 function allows(answer: AccountApps, appId: string, everyAppCounts: boolean): boolean {
   return answer.kind === "all" ? everyAppCounts : answer.apps.has(appId);
+}
+
+/**
+ * The stored choice of an account's apps for the account's own computer: "all",
+ * or the chosen apps that the cloud holds, without Starkeep Drive. It reads the
+ * tables afresh, so a choice that an admin made a moment before a sign-in counts.
+ * Throws {@link AccountAppsUnavailable} when the cloud cannot tell.
+ */
+export async function chosenCloudApps(
+  userId: string,
+  openClient: OpenPlatformClient,
+): Promise<"all" | string[]> {
+  try {
+    const client = await openClient();
+    const choice = await loadAccountApps(client, userId);
+    if (choice.kind === "all") return "all";
+    const chosen = [...choice.apps].filter((id) => id !== USER_DATA_OWNER_APP_ID);
+    if (chosen.length === 0) return [];
+    const { sql, parameters } = compiler
+      .selectFrom(CLOUD_TABLES.appRegistry)
+      .select("app_id")
+      .where("app_id", "in", chosen)
+      .orderBy("app_id")
+      .compile();
+    const { rows } = await withOccRetry("chosen-apps", () => client.query(sql, [...parameters]));
+    return rows.map((row) => String(row.app_id));
+  } catch (err) {
+    console.error("[account-apps] reading the apps for a computer failed:", err);
+    throw new AccountAppsUnavailable(err);
+  }
 }
 
 /** The app's name for a member, or its ID when the registry holds no name or does not answer. */
