@@ -1924,6 +1924,40 @@ while the link opens and the record still belongs to it. Name the current
 version, because a chat app keeps a picture by its address. The cloud answers
 any version with the current picture, up to a minute old.
 
+#### The page that a link opens
+
+A visitor opens a link at `<mainBaseUrl>/apps/<appId>/p/<linkToken>`. Your app
+supplies the page, and the page's script reads the link's items. Name the page's
+file in the manifest, and the cloud writes the link's title and picture into its
+head for chat apps:
+
+```json
+"protocolMinVersion": "1.7.0",
+"infraRequirements": {
+  "publicSharing": true,
+  "publicLinkPage": "assets/index.html"
+}
+```
+
+- The path names an HTML file in your `dist.zip`, of at most 100,000 bytes. The
+  file holds exactly one `<title>`, without attributes and in the `<head>`. The
+  cloud replaces this title with the link's title and its `og:` tags.
+- The page loads its scripts as files from the cloud's own address. The cloud
+  sends `Content-Security-Policy: script-src 'self'; object-src 'none';
+base-uri 'none'` with the page, so an inline script, an `onclick` attribute, an
+  `eval` and a script from another address do not run. An install refuses a page
+  with an inline script or a script from another address. A style block works.
+- Your app still answers `/p/*` itself, as a page without the title, and lists
+  the path in `publicPaths`. The visitor gets this answer when the cloud has no
+  page of the app stored, and when the cloud data server fails.
+- A link that shows nothing opens the same page unchanged, with status 200. The
+  page's script learns the reason from the items.
+
+Every address of your app that ends in `/p/` and 22 characters of a link token
+is the page of a link, with or without the field. Such an address answers only
+`GET` and `HEAD`, reads no cookie and drops the query, and a copy stays at the
+edge for up to a minute. Keep other pages and routes away from such addresses.
+
 ### 8. Sign-in (cloud target only)
 
 A person signs in to a cloud app on the platform's managed login page, never on
@@ -1993,7 +2027,7 @@ public lands on sign-in too. The function leaves four kinds of request alone:
   `/health`, which signed-in devices call with a bearer token and no cookie;
 - `/starkeep-runtime-config`;
 - `/p/*`, the public-share viewer every app reserves, because a visitor
-  holding a link has no session.
+  holding a link has no session (§7h).
 
 The function is an optimization, not a gate: it keeps signed-out traffic off
 your Lambda, and the gateway origin stays directly reachable (§10).
