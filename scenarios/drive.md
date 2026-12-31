@@ -442,6 +442,17 @@ Scenario: [DRIVE-028] A member whose computer is not signed in reads why Drive s
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [DRIVE-1145] A member whose account has no common data reads in Drive that files on the computer stay there
+  # Intent: confirmed
+  Given the member's computer is signed in with an account that has a chosen app and no common data
+  And the computer's library holds "report.pdf"
+  When the member opens Drive
+  Then Drive shows "This account has no common data. Files on this computer stay here."
+  And the library still lists "report.pdf"
+```
+
+```gherkin
 @local
 Scenario: [DRIVE-029] A member with no cloud sees no warning about the cloud
   # Intent: unclear
