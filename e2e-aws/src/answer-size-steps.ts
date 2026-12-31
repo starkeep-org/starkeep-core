@@ -329,6 +329,11 @@ const LONG = "x".repeat(8_000);
 const LONGER = "y".repeat(60_000);
 /** Almost 1 MiB, the most that Aurora DSQL stores in one text. The emoji doubles its memory. */
 const LONGEST = `🏔${"z".repeat(950_000)}`;
+/**
+ * Letters of three bytes. A gateway that hands the function each of them as an
+ * escape of six letters would pass 6 MB with a request that the device counts as 4 MB.
+ */
+const FOREIGN = "語".repeat(4_000);
 
 /** What only a real cloud can tell the steps. */
 export interface Measures {
@@ -582,6 +587,7 @@ export async function stepsSendAfter(
     await addNotes(laptop, "long", 2_000, LONG);
     await addNotes(laptop, "longer", 200, LONGER);
     await addNotes(laptop, "longest", 20, LONGEST);
+    await addNotes(laptop, "foreign", 500, FOREIGN);
     const from = await measures.nextMinute();
     const { complete } = await laptop.engine.sync();
     // CloudWatch counts some units up to a minute late.
@@ -600,6 +606,7 @@ export async function stepsSendAfter(
       ["long-", 2_000, LONG],
       ["longer-", 200, LONGER],
       ["longest-", 20, LONGEST],
+      ["foreign-", 500, FOREIGN],
     ] as const) {
       assert.equal(holding(desktop, prefix, text), count);
     }
