@@ -369,7 +369,7 @@ Scenario: [SYNC-013] A member sees a phone's new video, with its thumbnail, on t
 Scenario: [SYNC-1124] A member's app shows the newest change of another device while this computer still uploads a large file
   # Intent: unclear
   # Test: apps/local-data-server/__tests__/integration/rows-only-exchange.test.ts › "an exchange of rows alone > brings the other computer's change while a file of this one still uploads (SYNC-1124)"
-  # Note: An app asks for this sync with `POST /sync/now?rows_only=1`. The files follow on their own. While sync is paused, the answer says that the rows are not complete.
+  # Note: An app asks for this sync with `POST /sync/now?rows_only=1`. The files follow on their own. While sync is paused, the answer says that the rows are not complete. While this computer downloads files, the request still waits for the sync that runs.
   Given a member's two computers are signed in and online
   And the first computer still uploads a large video
   And the member added a document on the second computer

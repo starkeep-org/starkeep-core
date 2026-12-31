@@ -249,11 +249,14 @@ export interface SyncSupervisor {
    * finishes is a request that times out. Honours pause, so `/sync/pause`
    * stops one already in flight.
    *
-   * With `rowsOnly` it exchanges the rows alone: it downloads no file, starts
-   * the uploads and waits for none. The answer then says for each channel
-   * whether its rows are in step with the cloud, and nothing about files.
+   * With `rowsFor` it exchanges the rows alone, on the two channels that hold
+   * what this app reads: common data and the app's own. It downloads no file,
+   * starts the uploads and waits for none. It does wait for a sync of these
+   * channels that already runs, with the files of that sync. The answer says
+   * for each channel whether its rows are in step with the cloud, and nothing
+   * about files.
    */
-  exchangeAll(options?: { rowsOnly?: boolean }): Promise<ExchangeAllResult>;
+  exchangeAll(options?: { rowsFor?: string }): Promise<ExchangeAllResult>;
   /**
    * Compare row counts with the cloud on every channel and arm repairs.
    *
@@ -389,10 +392,10 @@ function narrowNamespaceStore(
 export interface ExchangeAllResult {
   applied: number;
   shipped: number;
-  /** Whether every row and file is where it belongs. Absent with `rowsOnly`, which does not look at files. */
+  /** Whether every row and file is where it belongs. Absent with `rowsFor`, which does not look at files. */
   complete?: boolean;
   /**
-   * With `rowsOnly` alone. `rowsComplete` is false while rows remain, after a
+   * With `rowsFor` alone. `rowsComplete` is false while rows remain, after a
    * failed exchange, while sync is paused, and while the cloud or this computer
    * waits for an update.
    */
@@ -1194,17 +1197,18 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       );
     },
 
-    async exchangeAll({ rowsOnly = false } = {}) {
+    async exchangeAll({ rowsFor } = {}) {
+      const rowsOnly = rowsFor !== undefined;
+      const entries = Array.from(engines.values()).filter(
+        ({ appId }) => !rowsOnly || appId === DRIVE_APP_ID || appId === rowsFor,
+      );
       let applied = 0;
       let shipped = 0;
       let complete = true;
       const rowsDone = new Set<string>();
       const answer = (): ExchangeAllResult => {
         if (!rowsOnly) return { applied, shipped, complete };
-        const perApp = Array.from(engines.keys(), (appId) => ({
-          appId,
-          rowsComplete: rowsDone.has(appId),
-        }));
+        const perApp = entries.map(({ appId }) => ({ appId, rowsComplete: rowsDone.has(appId) }));
         return { applied, shipped, perApp };
       };
       // "Sync now" asks the cloud's version at once rather than waiting out
@@ -1214,7 +1218,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         complete = false;
         return answer();
       }
-      for (const entry of engines.values()) {
+      for (const entry of entries) {
         try {
           // Bounded, and cancellable by /sync/pause. A round is deliberately
           // small, so "sync everything" over a real backlog is hundreds of

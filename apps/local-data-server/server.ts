@@ -1924,7 +1924,7 @@ async function main() {
           return;
         }
         const rowsOnly = url.searchParams.get("rows_only") === "1";
-        json(res, await supervisor.exchangeAll({ rowsOnly }));
+        json(res, await supervisor.exchangeAll(rowsOnly ? { rowsFor: appId! } : {}));
         return;
       }
 
