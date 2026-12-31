@@ -101,14 +101,14 @@ Scenario: [ACCESS-005] A member whose account also has cloud operator rights syn
 
 ```gherkin
 @local @cloud
-Scenario: [ACCESS-006] A local operator whose account belongs to no group cannot sign a computer in
+Scenario: [ACCESS-006] A local operator whose account has no common data and no chosen app cannot sign a computer in
   # Intent: confirmed
   Given the local operator's computer has joined a cloud
-  And the local operator holds an account that belongs to no group
+  And the local operator holds an account without common data and without a chosen app
   When the local operator signs the computer in with that account in admin-web's This Machine section
-  Then admin-web shows "This account has no library to sync. An admin can give it one in admin-web's Users section."
+  Then admin-web shows "This account has no apps and no library to sync. An admin can add them in admin-web's Users section."
   And the computer stays signed out with sync off
-  And a later sign-in with an account in the data group makes the computer's library that account's
+  And a later sign-in with an account that has common data makes the computer's library that account's
 ```
 
 ```gherkin
@@ -135,22 +135,23 @@ Scenario: [ACCESS-179] An app developer gets a forbidden answer to a request for
 
 ```gherkin
 @local @cloud
-Scenario: [ACCESS-008] A member removed from the data group stops syncing within fifteen minutes
+Scenario: [ACCESS-008] A member removed from the data group stops syncing the library within fifteen minutes
   # Intent: confirmed
+  # Note: The member's chosen apps go on (ACCESS-1130), and every file on the computer stays (ACCESS-1135).
   Given a member's computer is signed in and syncing
   And a cloud operator cleared the member's "Common data" box in admin-web's Users section
   When the member keeps adding records on the computer
-  Then within fifteen minutes the computer's next sync fails and records the member adds stay on the computer
+  Then within fifteen minutes the records that the member adds stay on the computer and reach none of the member's other devices
 ```
 
 ```gherkin
 @local @cloud
-Scenario: [ACCESS-009] A member added back to the data group syncs again without a new sign-in
+Scenario: [ACCESS-009] A member added back to the data group syncs the library again without a new sign-in
   # Intent: confirmed
-  Given a cloud operator removed a member from the data group and the member's computer stopped syncing
+  Given a cloud operator removed a member from the data group and the member's computer stopped syncing the library
   And the cloud operator ticked the member's "Common data" box again
   When the member keeps the computer running
-  Then the computer syncs again within fifteen minutes
+  Then the computer syncs the library again within fifteen minutes, with the records that the member added meanwhile
   And the computer needs no new sign-in
 ```
 
@@ -2527,18 +2528,164 @@ Scenario: [ACCESS-279] A member who may use only Photos keeps syncing every file
 
 ### A computer of an account without common data
 
+An account without common data uses its chosen apps on a computer too. The computer syncs the apps and no library. What the account reaches in a browser and on a phone is in "Choosing an account's apps". ACCESS-006 states the refusal of an account with neither.
+
 ```gherkin
 @local @cloud
-Scenario: [ACCESS-1130] A member who loses common data finds the chosen app's changes waiting on the computer until common data is back
+Scenario: [ACCESS-1141] A member whose account has one chosen app and no common data uses the app on a computer without a connection
   # Intent: confirmed
+  Given a member's account may use Planner and has no common data
+  And the member's computer runs Planner and is signed in with that account
+  And the member added the task "Buy milk" in Planner in a browser
+  When the member opens Planner on the computer
+  Then Planner shows "Buy milk"
+  When the member adds the task "Call Ann" on the computer without a connection
+  And the computer gets its connection back
+  Then Planner in the browser shows "Call Ann"
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1132] A local operator signs a computer in with an account that has a chosen app and no common data
+  # Intent: confirmed
+  # Note: The app may still be missing on the computer. It syncs once the local operator installs it. ACCESS-1143 states the question before the first sign-in ends.
+  Given the computer has joined a cloud
+  And an account may use Planner, which the cloud holds, and has no common data
+  When the local operator signs the computer in with that account in admin-web's This Machine section
+  Then the section shows the computer signed in as the account's email, and says that the local apps sync without a library
+  And the section shows no sync error
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1133] A local operator reads in "starkeep status" that the computer syncs without a library
+  # Intent: confirmed
+  Given the computer is signed in as sam@example.com, an account with a chosen app and no common data
+  When the local operator runs "starkeep status"
+  Then the output says that the computer is signed in as sam@example.com and syncs without a library
+```
+
+```gherkin
+@local
+Scenario: [ACCESS-1143] A local operator reads that the computer will belong to an account without common data before the first sign-in ends
+  # Intent: unclear
+  Given a computer's library holds photos and belongs to no account
+  When the local operator signs the computer in with the account "sam@example.com", which has a chosen app and no common data
+  Then admin-web says "This computer will belong to sam@example.com. Its files stay here, because this account has no common data." and asks for an answer
+  When the local operator refuses
+  Then the computer is signed out, and the library still belongs to no account
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1136] A local operator whose cloud cannot check the account's apps is asked to try the sign-in again
+  # Intent: confirmed
+  Given an account has no common data
+  And the cloud cannot read at the moment which apps the account may use
+  When the local operator signs the computer in with that account
+  Then admin-web says that the cloud could not check the account's apps, and asks the local operator to try again
+  And the computer stays signed out, and its library belongs to nobody new
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1137] A local operator learns that a cloud from before this feature needs an update for an account without common data
+  # Intent: confirmed
+  Given the cloud runs a version that serves computers only for accounts with common data
+  And an account may use Planner and has no common data
+  When the local operator signs the computer in with that account
+  Then admin-web says that the cloud needs an update before this account can use a computer
+  And the computer stays signed out, and its library belongs to nobody new
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [ACCESS-1131] A member without common data gets nothing of common data through a computer's sign-in, also with a changed Starkeep
+  # Intent: confirmed
+  # Note: A member can change the program on the own computer. A public link opens for anybody and is no part of this rule. A file address that the cloud signed before the removal works until it expires (SHARED-241).
+  Given a member's account may use Planner and <account>
+  And the member runs a changed Starkeep on a computer that is signed in with that account
+  When this computer asks the cloud for anything of common data, on any address that a computer may call
+  Then the computer receives no file, no record, no name and no count of common data
+  And nothing of common data in the cloud changes
+  And the member's tasks in Planner still sync
+
+  Examples:
+    | account                                                                                      |
+    | never had common data                                                                        |
+    | lost common data more than fifteen minutes ago, with photos that are still kept in the cloud |
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1138] A member without common data gets only the chosen apps' data on a computer
+  # Intent: confirmed
+  Given the cloud holds Planner and Dice, and a member's account may use Planner only and has no common data
+  And the member used Dice before a cloud operator took Dice away
+  And the member's computer runs both apps and is signed in with that account
+  When the computer syncs
+  Then Planner on the computer shows the member's tasks from the cloud
+  And Dice on the computer shows none of the member's games from the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1140] A member without common data reads and adds shared entries of a chosen app on a computer without a connection
+  # Intent: confirmed
+  # Note: "App shared data on a computer" states what holds for every member.
+  Given an app keeps a shared todo list that its manifest marks for computers
+  And a member's account may use the app and has no common data
+  And the member's computer is signed in with that account and has synced
+  When the computer has no connection and the member adds a todo to the shared list
+  Then the app on the computer shows the other members' todos and the new one
+  And the other members see the new todo after the computer gets its connection back
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1130] A member who loses common data goes on syncing the chosen apps on a computer
+  # Intent: confirmed
+  # Note: ACCESS-008 states what happens to the library.
   Given a member's account may use Photos and Planner only
   And the member's computer is signed in and syncs the library and Planner's tasks
   When a cloud operator clears the member's "Common data" box
   And the member adds a task in Planner on the computer fifteen minutes later
-  Then Planner on the computer shows the new task
-  And Planner in a browser does not show the new task
-  When the cloud operator ticks the box again
-  Then Planner in a browser shows the new task within fifteen minutes, with no new sign-in on the computer
+  Then Planner in a browser shows the new task, with no new sign-in on the computer
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1134] A member's library starts to sync on a computer after a cloud operator gives the account common data
+  # Intent: confirmed
+  Given a member's account may use Planner and has no common data
+  And the member's computer is signed in with that account, and its library holds a photo
+  When a cloud operator ticks the member's "Common data" box
+  Then within fifteen minutes the photo is in the member's cloud library
+  And the computer needs no restart and no new sign-in
+  And Planner goes on syncing
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1135] A member who loses common data keeps every file on the computer
+  # Intent: confirmed
+  # Note: RESIDENCY-1142 in residency-and-stand-ins.md states that freeing up space removes none of them.
+  Given a member's computer holds originals of photos that the cloud holds too
+  And a cloud operator cleared the member's "Common data" box more than fifteen minutes ago
+  When the member opens the library on the computer
+  Then the library shows the same photos as before, and each original opens
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1139] A member whose account loses its last app and common data finds the computer syncing again once an app is back
+  # Intent: confirmed
+  Given a member's computer is signed in and syncs Planner
+  And a cloud operator took common data and every app from the member's account
+  When the member adds a task in Planner on the computer
+  Then the task stays on the computer, and the computer stays signed in
+  When the cloud operator gives Planner back
+  Then Planner in a browser shows the task within fifteen minutes, with no new sign-in on the computer
 ```
 
 ## Signing in on a phone
@@ -3252,11 +3399,12 @@ Scenario: [ACCESS-420] An app developer's browser copy stops receiving change no
 ```
 
 ```gherkin
-@mobile @cloud
+@local @mobile @cloud
 Scenario Outline: [ACCESS-531] An app developer's device receives notices of the app's own channel alone for a member without common data
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > leaves Drive's channel out for a member without common data (ACCESS-531)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > leaves Drive's channel out for a member without common data (ACCESS-531)"
+  # Coverage: partial. No test asks from a computer.
   # Note: A notice holds no content.
   Given a member's account has no common data and may use an app developer's app
   When <device> asks the cloud for a notice ticket
@@ -3267,6 +3415,7 @@ Scenario Outline: [ACCESS-531] An app developer's device receives notices of the
     | device                               |
     | the app on the member's phone        |
     | the app's offline copy in a browser  |
+    | the member's signed-in computer      |
 ```
 
 ```gherkin

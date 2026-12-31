@@ -189,6 +189,26 @@ Scenario: [SHARED-206] A member who creates an empty file in the example app is 
 
 - An app without a readwrite grant on a type cannot register a record of that type: see ACCESS-119 in [users-and-access.md](users-and-access.md) (formerly SHARED-011).
 
+```gherkin
+@local @cloud
+Scenario: [SHARED-1148] An app developer's app learns on a computer that the account has no common data
+  # Intent: confirmed
+  Given a computer is signed in with an account that may use an app developer's app and has no common data
+  When the app asks the computer whether the library syncs
+  Then the app receives the answer that the library does not sync, because the account has no common data
+  And the answer changes within fifteen minutes after a cloud operator gives the account common data
+```
+
+```gherkin
+@local @cloud
+Scenario: [SHARED-1147] An app developer's app adds a photo on a computer whose account has no common data
+  # Intent: unclear
+  Given a computer is signed in with an account that may use an app developer's app and has no common data
+  When the app adds a photo on the computer
+  Then the app receives the new record, as on a computer that nobody signed in
+  And the photo stays on the computer until a cloud operator gives the account common data
+```
+
 ### Duplicates and identity
 
 ```gherkin

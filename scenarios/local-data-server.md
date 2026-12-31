@@ -1474,6 +1474,17 @@ Scenario: [LDS-073] A local operator sees files kept in the cloud explained rath
   And the row names neither file as lost
 ```
 
+```gherkin
+@local @cloud
+Scenario: [LDS-1146] A local operator reads that files from a watched folder stay on a computer whose account has no common data
+  # Intent: unclear
+  Given the computer is signed in with an account that has a chosen app and no common data
+  And the local operator watches a folder on the computer
+  When the local operator puts a photo into the folder
+  Then the photo joins the computer's library
+  And the Local folders dialog says "This account has no common data. Files on this computer stay here."
+```
+
 ### The `starkeep folder` commands
 
 ```gherkin

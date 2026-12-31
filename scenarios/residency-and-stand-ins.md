@@ -505,6 +505,18 @@ Scenario: [RESIDENCY-042] A member opens a freed original again from the cloud, 
   And the original opens again later with no network connection
 ```
 
+```gherkin
+@local @cloud
+Scenario: [RESIDENCY-1142] A local operator frees no original on a computer whose account lost common data
+  # Intent: confirmed
+  # Note: The cloud keeps its copies, and the member cannot fetch them. The file on the computer is the member's only one within reach.
+  Given a computer holds originals of photos that the cloud holds too
+  And a cloud operator cleared the "Common data" box of the computer's account more than fifteen minutes ago
+  When the local operator asks Starkeep to free up space
+  Then every original stays on the computer
+  And the local operator reads that no space was freed
+```
+
 ## Stand-ins
 
 A stand-in is a smaller copy of a photo or a video that an app makes and the platform checks. A photo takes smaller stand-ins at 320, 640, 1280, and 2560 pixels, and a canonical stand-in at the library's threshold, 4272 pixels by default. A video takes a smaller stand-in at 2000 kbps and a canonical stand-in at 4800 kbps by default. Stand-ins are AVIF for photos and WebM for videos. The app developer is the actor in this section.
