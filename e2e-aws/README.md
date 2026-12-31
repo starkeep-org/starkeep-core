@@ -183,7 +183,7 @@ each request, and the units of an import. They need only a test cloud with Probe
 and the released packages, and no phase of the steps above:
 
 ```bash
-pnpm --filter @starkeep/e2e-aws answer-size-steps send-before   # a cloud of main
+pnpm --filter @starkeep/e2e-aws answer-size-steps send-before   # a cloud without the limit of answers
 pnpm --filter @starkeep/e2e-aws answer-size-steps send-after    # a cloud with the limit of answers
 ```
 

@@ -188,7 +188,7 @@ describe("an entry that is too large for every request", () => {
     expectSameRows(laptop, desktop);
   });
 
-  // STA-637: a deletion travels with the whole row, so the cloud refuses it as well.
+  // STA-639: a deletion travels with the whole row, so the cloud refuses it as well.
   it.fails("[SYNC-1065] holds back no entry that the member adds after its deletion", async () => {
     const { laptop, desktop } = await waiting();
 

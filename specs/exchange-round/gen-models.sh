@@ -154,7 +154,7 @@ REQUEST="NumNodes=2 NumRec=2 NumLab=0 MaxTime=3 MaxWrites=3 BigTimes={1,2,3} Sen
 HUGE="BigTimes={} HugeTimes={2}"
 BEHIND="PROP:AllButBehindArrive"
 SPEC=FairSpec
-# Before the change, a request above what the cloud takes is refused each time,
+# Without the limit, a request above what the cloud takes is refused each time,
 # and the rows before a row that is too large stay as well.
 mk finding-request-size   "$SAFE" $REQUEST MaxTime=2 MaxWrites=2 SendRoom=99 $LIVE
 mk finding-request-huge   "$SAFE" $REQUEST $HUGE MaxTime=2 MaxWrites=2 SendRoom=99 $BEHIND
@@ -271,8 +271,9 @@ mkr repair-finding-refused "TypeOK" "Files={}" Refuses=TRUE GivesUp=FALSE PROP:R
 mkr repair-mutant-away    "TypeOK NoRowForgotten" "Files={}" MaxAways=1 Counts=\"failed\"
 mkr repair-witness-gives-up "WitnessGivesUp" "Files={}" Refuses=TRUE
 # --- A new row that is too large for every request (STA-637), beside a repair.
-#     Before the change, the lost row shared a request with the large one, and no
-#     check judged beside a 413. A 413 of a proxy ends a repair: a known limit.
+#     Without the limit, the lost row shares a request with the large one, and no
+#     check judges beside a 413 that counts as an outage. A 413 of a proxy ends a
+#     repair: a known limit.
 SPEC=CheckSpec
 LARGE="Files={} MaxTime=4 Large={3} EndAt=\"own\""
 mkr repair-large          "$REPAIR" $LARGE MaxLosses=2 MaxStops=1 PROP:RepairEnds PROP:AllButBehindArrive

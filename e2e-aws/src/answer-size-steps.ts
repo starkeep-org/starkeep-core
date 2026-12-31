@@ -29,12 +29,12 @@
  * - CloudWatch names the units of an answer with one new row, before and
  *   after the cloud's update.
  *
- * `send-before` runs against a cloud of main as well, and `send-after` against a
- * cloud with the limit of answers. Neither needs the other or the phases above:
+ * `send-before` runs against a cloud without the limit as well, and `send-after`
+ * against one with it. Neither needs the other or the phases above:
  *
  * - The function refuses a request above 6 MB of a device of the last release,
- *   and a device of this checkout sends the same rows, also to a cloud of main
- *   (SYNC-1060, SYNC-1062).
+ *   and a device of this checkout sends the same rows, also to a cloud without
+ *   the limit of answers (SYNC-1060, SYNC-1062).
  * - The log names the seconds and the memory of each request, and CloudWatch the
  *   units of an import.
  * - An entry that no request can carry holds back only the entries behind it,
@@ -567,10 +567,10 @@ async function oldAndNewComputer(cloud: Cloud, released: string): Promise<void> 
   });
 }
 
-/** Against a cloud of main, which stores the rows and cannot answer another device with them. */
+/** Against a cloud without the limit, which stores the rows and cannot send them to a device. */
 export async function stepsSendBefore(cloud: Cloud, released: string): Promise<void> {
   await oldAndNewComputer(cloud, released);
-  // The steps above pass on an updated cloud as well.
+  // The steps above pass on a cloud with the limit as well.
   await step("the cloud has no limit of answers, because an answer above 6 MB fails", async () => {
     // One writer alone, as in `before`: a second one would halve the rows of an answer.
     await clear(cloud);
