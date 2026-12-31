@@ -35,6 +35,7 @@ import { describe, it, afterAll, afterEach } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   appSyncableApplierConformance,
+  appSyncableEntrySizeConformance,
   appSyncableFieldHlcsConformance,
   appSyncableMergeConformance,
   appSyncableWriteConformance,
@@ -223,6 +224,18 @@ async function makeFieldHlcsHarness(): Promise<FieldHlcsHarness> {
 
 describe("the HLC of each field — the DSQL applier, executed", () => {
   for (const testCase of appSyncableFieldHlcsConformance) {
+    it(
+      testCase.name,
+      async () => {
+        await testCase.run(await makeFieldHlcsHarness());
+      },
+      60_000,
+    );
+  }
+});
+
+describe("the size of an entry that an app saves — the DSQL applier, executed", () => {
+  for (const testCase of appSyncableEntrySizeConformance) {
     it(
       testCase.name,
       async () => {

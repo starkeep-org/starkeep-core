@@ -42,6 +42,7 @@ import {
   probeKeyFor,
   requireInsertKey,
   requireKeyedWhere,
+  requireOwnEntryFits,
   rowToWireEntry,
   storedRowKey,
   storedRowOf,
@@ -230,6 +231,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           const recorded: RecordedHlcs = info.fieldHlcs
             ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, info, { own, stored }) }
             : {};
+          if (own) requireOwnEntryFits(entry, conditions, stored, recorded);
           let changes: number;
           if (entry.op === "insert") {
             changes = await this.applyInsert(schemaTable, pkColumns, entry, conditions, recorded);
@@ -414,13 +416,13 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     });
   }
 
-  /** What the table holds before an app's own write, when it records the HLC of each field. */
+  /** What the table holds before an app's own write: the HLCs and the size after it depend on that. */
   private async readBeforeWrite(
     schemaTable: string,
     table: AppSyncableTableInfo,
     entry: AppSyncableRowEntry,
   ): Promise<StoredRow | undefined> {
-    if (!table.fieldHlcs) return undefined;
+    if (!table.fieldHlcs && entry.op === "delete") return undefined;
     const source = entry.op === "insert" ? (entry.row ?? {}) : (entry.where ?? {});
     const key = keyedWhereFor(source, table.pkColumns);
     if (key === null) return undefined;

@@ -39,6 +39,7 @@ import {
   probeKeyFor,
   requireInsertKey,
   requireKeyedWhere,
+  requireOwnEntryFits,
   rowToWireEntry,
   storedRowOf,
   storedVersionOf,
@@ -133,6 +134,7 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     const recorded: RecordedHlcs = tableInfo.fieldHlcs
       ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, stored, columns }) }
       : {};
+    if (own) requireOwnEntryFits(entry, conditions, stored, recorded);
 
     let changes: number;
     if (entry.op === "insert") {
@@ -175,13 +177,13 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     return { changes, timestamp: result.timestamp };
   }
 
-  /** What the table holds before an app's own write, when it records the HLC of each field. */
+  /** What the table holds before an app's own write: the HLCs and the size after it depend on that. */
   private readBeforeWrite(
     fullName: string,
     table: AppSyncableTableInfo,
     entry: AppSyncableRowEntry,
   ): StoredRow | undefined {
-    if (!table.fieldHlcs) return undefined;
+    if (!table.fieldHlcs && entry.op === "delete") return undefined;
     const source = entry.op === "insert" ? (entry.row ?? {}) : (entry.where ?? {});
     // SQLite finds the row by the key `id` for the name `Id` too.
     const byName = new Map(Object.entries(source).map(([k, v]) => [k.toLowerCase(), v]));

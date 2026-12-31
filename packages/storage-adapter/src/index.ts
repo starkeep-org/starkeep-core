@@ -252,6 +252,14 @@ export {
   type AppRowTable,
   type AppRowVersion,
 } from "./database/app-row-merge.js";
+export { bytesInReply } from "./database/reply-bytes.js";
+export {
+  OWN_ENTRY_MAX_BYTES,
+  OWN_ENTRY_MAX_REQUEST_BYTES,
+  OWN_TEXT_MAX_BYTES,
+  OwnEntryTooLarge,
+  requireOwnEntryFits,
+} from "./database/own-entry-size.js";
 export {
   EntryTooLarge,
   NotTheAuthor,

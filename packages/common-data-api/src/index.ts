@@ -50,6 +50,7 @@ export {
 export { appFileListingJson } from "./app-syncable/file-listing.js";
 export {
   refuseMisplacedConditions,
+  rowRequestRefusal,
   rowWriteResponse,
   type RowWriteResponse,
 } from "./app-syncable/row-write-response.js";

@@ -158,6 +158,7 @@ describe("an app's long entries", () => {
   }, 120_000);
 });
 
+// An app cannot save such an entry, and a device can hold one from an earlier version.
 describe("an entry that is too large for every request", () => {
   /** 20 entries, one of 7 million letters, and 20 more, on a computer that then syncs. */
   const waiting = async () => {
@@ -187,18 +188,6 @@ describe("an entry that is too large for every request", () => {
     expect(desktop.rows("albums")).toHaveLength(41);
     expectSameRows(laptop, desktop);
   });
-
-  // STA-639: a deletion travels with the whole row, so the cloud refuses it as well.
-  it.fails("[SYNC-1065] holds back no entry that the member adds after its deletion", async () => {
-    const { laptop, desktop } = await waiting();
-
-    await laptop.remove("large");
-    await laptop.add("after", "written after the deletion");
-    await laptop.engine.sync();
-
-    await desktop.engine.sync();
-    expect(desktop.rows("albums").map((r) => r.id)).toContain("after");
-  });
 });
 
 describe("an entry that a request can carry and the cloud's database refuses", () => {
@@ -226,6 +215,35 @@ describe("an entry that a request can carry and the cloud's database refuses", (
       expect(await w.cloudRows("albums")).toEqual(laptop.rows("albums"));
     },
   );
+});
+
+describe("an entry that an app saves", () => {
+  it("[SYNC-1163] leaves in one request at its largest, and holds back no other entry", async () => {
+    // Aurora DSQL stores at most 1 MiB in one text and 2 MiB in one row.
+    const limits = "octet_length(title) <= 1048576 AND octet_length(note) <= 1048576";
+    await pg.exec(`ALTER TABLE app_data.app__albums ADD CHECK (${limits})`);
+    const laptop = await w.createDevice("laptop");
+    const largest = {
+      letters: { title: "x".repeat(1_000_000), note: "x".repeat(999_000) },
+      "letters of two bytes": { title: "é".repeat(500_000), note: "é".repeat(499_000) },
+      "quotation marks": { title: '"'.repeat(599_000) },
+    };
+    for (const [id, texts] of Object.entries(largest)) {
+      const larger = { ...texts, title: texts.title + texts.title.slice(0, 2_000) };
+      await expect(laptop.save(id, larger)).rejects.toMatchObject({ code: "entry-too-large" });
+      await laptop.save(id, texts);
+    }
+    await laptop.save("newer", { title: "short" });
+
+    expect(await laptop.engine.sync()).toMatchObject({ complete: true, stalled: false });
+
+    const cloud = await w.cloudRows("albums");
+    expect(cloud).toHaveLength(4);
+    expect(JSON.stringify(cloud) === JSON.stringify(laptop.rows("albums"))).toBe(true);
+    for (const { rows } of w.seen.requests) {
+      expect(replyBytes(rows)).toBeLessThanOrEqual(MAX_REQUEST_BYTES);
+    }
+  });
 });
 
 describe("a repair beside an entry that is too large for every request", () => {

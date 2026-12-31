@@ -570,7 +570,8 @@ One entry holds at most 16 KiB, counted over the values of all columns with text
 in UTF-8. A larger new entry, and a change that makes a stored entry larger, gets
 the `reason` `too-large`, and `error` names the limit. The limit keeps one
 person's long entries from breaking the list for everybody else. Rows of
-`appSpecificSyncable` have no such limit.
+`appSpecificSyncable` have a limit of their own (section "6b. Writing rows, and
+how sync resolves conflicts").
 
 Build the page with these rules:
 
@@ -1098,6 +1099,21 @@ Each route reports what the write did:
 Each route takes only its own condition: `POST` takes `ifAbsent`, and `PATCH`
 and `DELETE` take `ifUpdatedAt`. A route answers 400 for the other condition and
 writes nothing, so a guard never silently goes missing.
+
+**Show the error when an entry is too large.** One text holds at most 1 MB
+(1,000,000 bytes in UTF-8), and one row holds at most 2 MB over all its columns.
+A `POST` or a `PATCH` that would leave a larger row changes nothing and answers
+400 `{"error": "...", "code": "entry-too-large"}`, where `error` names the limit.
+The whole row counts, so a small `PATCH` to a large row can get the answer too.
+A row that takes more than 2.4 MB in a sync request gets the same code. Only a
+row with very many quotation marks, backslashes or line breaks comes that far.
+A computer, an offline copy and the cloud all refuse alike, also for a person
+without a cloud, because the cloud's database cannot store a larger row, and
+the rows behind such a row would never leave the device. Keep the typed text on
+the page after this answer, and show the person what happened. Earlier platform
+versions store such a row on a device, so an app can meet one. The app can
+shorten the row, also in several steps, and can delete it. Put long content,
+such as an attachment, into a file.
 
 An MCP tool or an API built on these routes can pass the 404 straight through
 as "not found". No read beforehand is needed, and a read beforehand would race

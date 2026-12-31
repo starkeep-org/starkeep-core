@@ -562,10 +562,10 @@ Scenario: [SYNC-1064] A member's older entries reach the cloud although one entr
   # Intent: confirmed
   # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an entry that is too large for every request > [SYNC-1064] lets the older entries leave, and the newer ones once it is short"
   # Coverage: partial. The test runs in one process, without an app's window or a real cloud.
-  # Note: The cloud stores at most 1 MiB in one text and 2 MiB in one entry. A computer stores far more.
-  Given a member's computer is offline
+  # Note: The cloud stores at most 1 MiB in one text and 2 MiB in one entry. An app cannot save a larger entry (APP-DATA-1160), so only an entry from an earlier Starkeep version is too large.
+  Given a member's computer is offline and has an earlier Starkeep version
   And the member adds 20 entries to an app, then one entry with a text of 7 million letters, and then 20 more entries
-  When the computer is online again and syncs
+  When the local operator updates the computer, and the computer is online again and syncs
   Then the app on the member's other computer shows the first 20 entries
   And the app on the first computer still shows the large entry with its whole text
   And the other 20 entries reach the other computer after the member shortens the large entry
@@ -574,13 +574,26 @@ Scenario: [SYNC-1064] A member's older entries reach the cloud although one entr
 ```gherkin
 @local @cloud
 Scenario: [SYNC-1065] A member deletes an entry that is too large for the cloud, and the entries that the member adds afterwards reach the cloud
-  # Intent: unclear
-  # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an entry that is too large for every request > [SYNC-1065] holds back no entry that the member adds after its deletion"
-  # Coverage: partial. The test runs in one process, without an app's window or a real cloud.
+  # Intent: confirmed
+  # Out of scope: 2026-12-31. An app cannot save such an entry any more (APP-DATA-1160), and a device that holds one from an earlier Starkeep version gets no special help.
+  # Note: The deletion travels with the whole entry, so the cloud refuses the deletion as well, and the later entries of the app stay on the computer. The member shortens the entry before the deletion instead (SYNC-1064).
   Given an entry of an app with a text of 7 million letters never reached the cloud
   When the member deletes the entry on the computer that holds it
   And the member adds another entry there
   Then the new entry reaches the member's other computer
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1163] The largest entries that an app can save on a member's computer reach the cloud, and so do the entries behind them
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an entry that an app saves > [SYNC-1163] leaves in one request at its largest, and holds back no other entry"
+  # Coverage: partial. The test runs in one process against Postgres with the cloud's limit of one text, without an app's window or a real cloud.
+  # Note: Two devices that change different texts of one entry while offline can still make an entry that is too large together.
+  Given a member's computer is offline
+  And the member saves entries of the largest size that the app can save, and then a short entry
+  When the computer is online again and syncs
+  Then the cloud holds every entry with its whole texts
 ```
 
 ### Change notices

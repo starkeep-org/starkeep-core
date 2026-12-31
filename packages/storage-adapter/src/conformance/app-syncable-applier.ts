@@ -39,6 +39,7 @@
  */
 
 import {
+  ENTRY_TOO_LARGE,
   createHLCClock,
   deserializeHLC,
   serializeHLC,
@@ -48,6 +49,7 @@ import {
 import { mergeAppRows, type AppRowTable, type AppRowVersion } from "../database/app-row-merge.js";
 import type { KeyedRowEntry, StoredAppRows } from "../database/app-syncable-rows.js";
 import type { DigestBucket } from "../database/digest-queries.js";
+import { OWN_ENTRY_MAX_BYTES, OWN_TEXT_MAX_BYTES } from "../database/own-entry-size.js";
 import type { MeasuredPage } from "../database/since-queries.js";
 
 /** The applier surface these cases exercise. */
@@ -1995,4 +1997,121 @@ export const appSyncableMergeConformance: readonly FieldHlcsCase[] = [
       await expectRow(h, { title: "t", body: "b3", updated_at: serialized(hlc(30)) }, "the later");
     },
   },
+];
+
+// ---------------------------------------------------------------------------
+// The size of an entry that an app saves
+// ---------------------------------------------------------------------------
+
+/** A case that runs for a table with the HLC of each field, and for one without. */
+function sizeCase(
+  name: string,
+  run: (h: FieldHlcsHarness, table: string) => Promise<void>,
+): FieldHlcsCase {
+  return {
+    name,
+    async run(h) {
+      for (const table of [h.table, h.unmarkedTable]) await run(h, table);
+    },
+  };
+}
+
+const own = async (h: FieldHlcsHarness, table: string, entry: KeyedRowEntry, conditions = {}) =>
+  h.applier.apply({ ...entry, table }, conditions);
+
+async function expectTooLarge(write: () => Promise<unknown>, what: string): Promise<void> {
+  const error: unknown = await write().then(
+    () => null,
+    (thrown: unknown) => thrown,
+  );
+  if (error === null) fail(`${what}: the store took the write`);
+  if ((error as { code?: unknown }).code !== ENTRY_TOO_LARGE) throw error;
+}
+
+async function expectTexts(
+  h: FieldHlcsHarness,
+  table: string,
+  expected: { readonly title: string | null; readonly body: string | null },
+  what: string,
+): Promise<void> {
+  const row = await h.storedRow(table, "r1");
+  for (const field of ["title", "body"] as const) {
+    // No message of a megabyte when a text differs.
+    if (row?.[field] !== expected[field]) fail(`${what}: the stored ${field} differs`);
+  }
+}
+
+const letters = (count: number) => "x".repeat(count);
+
+export const appSyncableEntrySizeConformance: readonly FieldHlcsCase[] = [
+  sizeCase(
+    "a new entry with a text above 1 MB is refused, in bytes and not in letters",
+    async (h, table) => {
+      for (const title of [
+        letters(OWN_TEXT_MAX_BYTES + 1),
+        "é".repeat(OWN_TEXT_MAX_BYTES / 2 + 1),
+      ]) {
+        await expectTooLarge(() => own(h, table, ownInsert(h, 10, { title })), "a long text");
+        expectEqual(await h.storedRow(table, "r1"), undefined, "the stored row");
+      }
+      const title = letters(OWN_TEXT_MAX_BYTES);
+      await own(h, table, ownInsert(h, 20, { title, body: "b" }));
+      await expectTexts(h, table, { title, body: "b" }, "a text at the limit");
+    },
+  ),
+  sizeCase("the platform's columns count for the 2 MB of an entry", async (h, table) => {
+    const title = letters(OWN_ENTRY_MAX_BYTES / 2);
+    const both = { title, body: title };
+    await expectTooLarge(() => own(h, table, ownInsert(h, 10, both)), "two full texts");
+    const body = letters(OWN_ENTRY_MAX_BYTES / 2 - 1_000);
+    await own(h, table, ownInsert(h, 20, { title, body }));
+    await expectTexts(h, table, { title, body }, "an entry below the limit");
+  }),
+  sizeCase("a small change counts with everything that the entry holds", async (h, table) => {
+    const title = letters(OWN_ENTRY_MAX_BYTES / 2);
+    const body = letters(OWN_ENTRY_MAX_BYTES / 2 - 1_000);
+    await own(h, table, ownInsert(h, 10, { title, body }));
+    const more = body + letters(1_000);
+    await expectTooLarge(() => own(h, table, ownUpdate(h, 20, { body: more })), "a change");
+    await expectTooLarge(
+      () => own(h, table, ownInsert(h, 30, { body: more })),
+      "an insert over it",
+    );
+    await expectTexts(h, table, { title, body }, "the entry after two refusals");
+    expectEqual((await h.storedRow(table, "r1"))?.["updated_at"], serialized(hlc(10)), "its time");
+  }),
+  sizeCase("an entry that takes more than a sync request holds is refused", async (h, table) => {
+    const title = '"'.repeat(700_000);
+    await expectTooLarge(() => own(h, table, ownInsert(h, 10, { title })), "quotation marks");
+  }),
+  sizeCase("a peer's entry lands at every size", async (h, table) => {
+    const title = letters(3_000_000);
+    await h.applier.apply({ ...ownInsert(h, 10, { title, body: "b" }), table });
+    await expectTexts(h, table, { title, body: "b" }, "the peer's entry");
+  }),
+  sizeCase("an entry that is too large already can shrink in steps, and go", async (h, table) => {
+    const title = letters(3_000_000);
+    await h.applier.apply({ ...ownInsert(h, 10, { title, body: "b" }), table });
+    await expectTooLarge(() => own(h, table, ownUpdate(h, 20, { body: "bb" })), "a longer body");
+    const shorter = title.slice(1);
+    await own(h, table, ownUpdate(h, 30, { title: shorter }));
+    await expectTexts(h, table, { title: shorter, body: "b" }, "one letter less");
+    await own(h, table, ownDelete(h, 40));
+    expectEqual(
+      (await h.storedRow(table, "r1"))?.["deleted_at"],
+      serialized(hlc(40)),
+      "deleted_at",
+    );
+    await own(h, table, ownInsert(h, 50, { title: "short" }));
+    await own(h, table, ownUpdate(h, 60, { body: "bb" }));
+    await expectTexts(h, table, { title: "short", body: "bb" }, "the short entry");
+  }),
+  sizeCase("a write that changes nothing keeps its answer at every size", async (h, table) => {
+    const title = letters(OWN_TEXT_MAX_BYTES + 1);
+    const missing = await own(h, table, ownUpdate(h, 10, { title }));
+    expectOutcome(missing, { changes: 0, skipped: "missing" }, "a change of no row");
+    await own(h, table, ownInsert(h, 20, WHOLE));
+    const live = await own(h, table, ownInsert(h, 30, { title }), { ifAbsent: true });
+    expectOutcome(live, { changes: 0, skipped: "live" }, "an insert over a live row");
+  }),
 ];

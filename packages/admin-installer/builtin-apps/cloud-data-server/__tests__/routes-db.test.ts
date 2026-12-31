@@ -2068,6 +2068,8 @@ describe("sync exchange request validation", () => {
 
 describe("/app-data routes", () => {
   const NS_SELECT = /from "platform"\."app_syncable_namespaces"/;
+  /** The stored row, whose size counts for the app's write. */
+  const READ_BEFORE_WRITE = /left join "app_data"\."appdata1__notes"/;
   const notesNamespace = {
     app_id: "appdata1",
     tables_json: JSON.stringify([
@@ -2104,6 +2106,7 @@ describe("/app-data routes", () => {
   it("inserts rows into a declared table via the LWW applier", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
+      .on(READ_BEFORE_WRITE, [])
       .on(/insert into "app_data"\."appdata1__notes"/, [{ written: 1 }]);
     setDbFactory(db);
     const res = await handler(
@@ -2264,6 +2267,7 @@ describe("/app-data routes", () => {
   it("updates and soft-deletes rows through the applier", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
+      .on(READ_BEFORE_WRITE, [])
       .on(/update "app_data"\."appdata1__notes" set/, [{ written: 1 }]);
     setDbFactory(db);
     const patchRes = await handler(
@@ -2297,10 +2301,36 @@ describe("/app-data routes", () => {
     expect(updates[1]!.text).toMatch(/"deleted_at" is null/);
   });
 
+  it("refuses an entry that is too large for the database, and writes nothing (APP-DATA-1160)", async () => {
+    const stamp = serializeHLC({ wallTime: Date.UTC(2026, 0, 2), counter: 0, nodeId: "cloud" });
+    const db = fakeDsqlWithGrants()
+      .on(NS_SELECT, [notesNamespace])
+      .on(READ_BEFORE_WRITE, [{ id: "n1", text: "short", updated_at: stamp, deleted_at: null }]);
+    setDbFactory(db);
+    const text = "x".repeat(1_000_001);
+    const requests = [
+      ["POST", { row: { id: "n1", text } }],
+      ["PATCH", { where: { id: "n1" }, patch: { text } }],
+    ] as const;
+    for (const [method, body] of requests) {
+      const res = await handler(
+        signedEvent({ appId: "appdata1", method, subPath: "/app-data/db/notes", body }),
+        context,
+      );
+      expect(res.statusCode, method).toBe(400);
+      expect(bodyOf(res), method).toEqual({
+        error: "One text of an entry may hold at most 1 MB",
+        code: "entry-too-large",
+      });
+    }
+    expect(db.calls(/^(update|insert into) "app_data"/)).toEqual([]);
+  });
+
   /** A fake whose writes to `notes` change nothing, and whose probe finds `probe`. */
   function unchangedWrites(probe: Record<string, unknown>[]) {
     return fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
+      .on(READ_BEFORE_WRITE, [])
       .on(/^(update|insert into) "app_data"\."appdata1__notes"/, [])
       .on(/select "deleted_at", "updated_at" from "app_data"\."appdata1__notes"/, probe);
   }
@@ -2331,6 +2361,7 @@ describe("/app-data routes", () => {
     const row = { id: "n1", text: "new", updated_at: stamp, node_id: "cloud", deleted_at: null };
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
+      .on(READ_BEFORE_WRITE, [])
       .on(/update "app_data"\."appdata1__notes" set/, [{ written: 1 }])
       .on(/from "app_data"\."appdata1___starkeep_node_watermarks"/, [
         { table_name: "notes", node_id: "cloud", updated_at: stamp },
