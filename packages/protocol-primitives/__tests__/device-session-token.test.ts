@@ -54,17 +54,20 @@ function setup(options: { signedIn?: boolean; lifetimeMs?: number } = {}) {
   };
   const store = memorySessionStore();
   const rejected: string[] = [];
+  const heard: string[] = [];
   const tokens = createCloudTokenSource({
     client,
     store,
     now: () => clock,
     onRejected: (r) => rejected.push(r),
+    onRefreshed: (idToken) => heard.push(idToken),
   });
   return {
     tokens,
     store,
     refresh,
     rejected,
+    heard,
     advance(ms: number) {
       clock += ms;
     },
@@ -79,6 +82,23 @@ describe("the token source", () => {
     const { tokens, refresh } = setup();
     expect(await tokens.current()).toBeNull();
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("tells the host each new token once, and nothing about a failed refresh (STA-634)", async () => {
+    const env = setup();
+    await env.signIn();
+    const first = await env.tokens.current();
+    await env.tokens.current();
+    expect(env.heard).toEqual([first]);
+
+    env.advance(20 * 60_000);
+    env.refresh.mockRejectedValueOnce(new TypeError("fetch failed"));
+    expect(await env.tokens.current()).toBeNull();
+    expect(env.heard).toEqual([first]);
+
+    const second = await env.tokens.current();
+    expect(second).not.toBe(first);
+    expect(env.heard).toEqual([first, second]);
   });
 
   it("refreshes once, then serves the cached token while it is fresh", async () => {

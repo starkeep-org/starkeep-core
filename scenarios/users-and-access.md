@@ -2583,7 +2583,7 @@ Scenario: [ACCESS-1139] A member whose account loses its last app and common dat
 Scenario: [ACCESS-1149] A member with all apps who loses common data keeps an app's shared entries on the computer until an admin chooses the apps
   # Intent: unclear
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-computer-account.test.ts › "the answer to a computer between two steps of an admin (ACCESS-1149) > follows the choice of this moment, also from a token of before"
-  # Coverage: partial. The test covers the cloud's answer, and no computer runs in it.
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app's shared entries on a computer whose account loses common data (STA-634) > stay with what waits until an admin chooses the app (ACCESS-1149)"
   # Note: ACCESS-994 states what happens once a cloud operator removes the app itself.
   Given a member's account has common data and may use all apps
   And the member's computer holds the shared entries of an app, with a todo that waits for the cloud
