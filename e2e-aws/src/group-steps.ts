@@ -119,11 +119,21 @@ async function steps(
   });
 
   await step("the app's role reads and writes no list", async () => {
-    for (const table of [CLOUD_TABLES.appGroups, CLOUD_TABLES.appGroupMembers]) {
-      for (const statement of [`SELECT * FROM ${table}`, `DELETE FROM ${table}`]) {
+    // The database checks the right before it looks for a row, and none of these changes one.
+    for (const [table, values] of [
+      [CLOUD_TABLES.appGroups, `'${APP}', 'x', 'x', NULL::bigint`],
+      [CLOUD_TABLES.appGroupMembers, `'${APP}', 'x', 'x', 'write'`],
+    ] as const) {
+      for (const statement of [
+        `SELECT app_id FROM ${table} WHERE false`,
+        `INSERT INTO ${table} SELECT ${values} WHERE false`,
+        `UPDATE ${table} SET app_id = 'x' WHERE false`,
+        `DELETE FROM ${table} WHERE false`,
+      ]) {
         await assert.rejects(
           asAppRole(access, APP, (sql) => sql(statement)),
           { code: "42501" },
+          statement,
         );
       }
     }
@@ -157,6 +167,7 @@ async function steps(
     const text = plan.map((line) => Object.values(line)[0]).join("\n");
     console.log(text);
     assert.ok(!/(Seq|Full) Scan/i.test(text), "the plan scans the whole table");
+    assert.match(text, /Index Cond: .*user_id/, "the plan seeks no group by the key");
     return /Execution Time: [\d.]+ ms/.exec(text)?.[0];
   });
 
@@ -190,6 +201,8 @@ async function steps(
     const said =
       `${more.toFixed(4)} units more: ${JSON.stringify(ofAll)} for all users, ` +
       `${JSON.stringify(ofGroup)} in a group`;
+    // CloudWatch answers no number for a minute that it does not show yet.
+    assert.ok(ofAll.units > 0 && ofGroup.units > 0, `CloudWatch lacks units: ${said}`);
     assert.ok(more <= MOST_MORE_UNITS, said);
     return said;
   });
