@@ -100,6 +100,26 @@ describe("the row API from the replica", () => {
     await n.close();
   });
 
+  it("refuses an entry that is too large for the cloud, as the data servers do (APP-DATA-1160)", async () => {
+    const n = await node();
+    const send = (method: string, body: unknown) =>
+      answerFromReplica(n.view, req(method, "app-data/db/scores", body));
+    const refusal = {
+      status: 400,
+      body: { error: "One text of an entry may hold at most 1 MB", code: "entry-too-large" },
+    };
+    const player = "x".repeat(1_000_001);
+    expect(await send("POST", { row: { id: "a", player } })).toEqual(refusal);
+    expect((await send("POST", { row: { id: "a", player: "Ann" } }))?.status).toBe(200);
+    expect(await send("PATCH", { where: { id: "a" }, patch: { player } })).toEqual(refusal);
+    const read = await answerFromReplica(
+      n.view,
+      req("GET", "app-data/db/scores", undefined, "select=id,player"),
+    );
+    expect((read?.body as { rows: unknown[] }).rows).toEqual([{ id: "a", player: "Ann" }]);
+    await n.close();
+  });
+
   it("leaves every other route to the network", async () => {
     const n = await node();
     for (const path of [

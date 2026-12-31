@@ -167,6 +167,7 @@ import {
 import {
   answerRowRequest,
   createAppSpecificFactory,
+  rowRequestRefusal,
   CorruptFileIndexRowError,
   appFileListingJson,
   assertRecordParams,
@@ -7360,7 +7361,8 @@ async function handleEvent(
           const answer = await answerRowRequest(view, table, { method, query, body });
           if (answer) return ok(answer.body, answer.status);
         } catch (err) {
-          return clientErr(err instanceof Error ? err.message : String(err), 400);
+          const refusal = rowRequestRefusal(err);
+          return ok(refusal.body, refusal.status);
         }
         return clientErr("Method not allowed", 405);
       }

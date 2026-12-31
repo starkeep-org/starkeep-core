@@ -1,3 +1,4 @@
+import { ENTRY_TOO_LARGE } from "@starkeep/protocol-primitives";
 import type { RowWriteResult } from "../types.js";
 
 /** The write conditions each row route takes. */
@@ -35,6 +36,16 @@ export function refuseMisplacedConditions(
 export interface RowWriteResponse {
   readonly status: number;
   readonly body: Record<string, unknown>;
+}
+
+/**
+ * The answer for a request about a person's own rows that threw an error. An
+ * entry that is too large carries its code, so that an app can tell it apart.
+ */
+export function rowRequestRefusal(err: unknown): RowWriteResponse {
+  const error = err instanceof Error ? err.message : String(err);
+  const { code } = (err ?? {}) as { code?: unknown };
+  return { status: 400, body: code === ENTRY_TOO_LARGE ? { error, code } : { error } };
 }
 
 /**

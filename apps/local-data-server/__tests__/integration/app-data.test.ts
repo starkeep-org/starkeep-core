@@ -172,6 +172,31 @@ describe("declared-table CRUD", () => {
     expect((await send("DELETE", { where: { note_id: "nope" } })).status).toBe(404);
   });
 
+  it("refuses an entry that is too large for the cloud, and keeps the stored one (APP-DATA-1160)", async () => {
+    const send = async (method: string, body: unknown) => {
+      const res = await appA.fetch("/app-data/db/notes", {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: (await res.json()) as unknown };
+    };
+    const refusal = {
+      status: 400,
+      body: { error: "One text of an entry may hold at most 1 MB", code: "entry-too-large" },
+    };
+    const long = "x".repeat(1_000_001);
+    expect(await send("POST", { row: { note_id: "large", body: long } })).toEqual(refusal);
+    expect((await send("POST", { row: { note_id: "large", body: "short" } })).status).toBe(200);
+    expect(await send("PATCH", { where: { note_id: "large" }, patch: { body: long } })).toEqual(
+      refusal,
+    );
+    const kept = await appA.fetch(
+      `/app-data/db/notes?select=body&where=${encodeURIComponent(JSON.stringify({ note_id: "large" }))}`,
+    );
+    expect(((await kept.json()) as { rows: unknown[] }).rows).toEqual([{ body: "short" }]);
+  });
+
   it("refuses an undeclared table", async () => {
     const res = await appA.fetch("/app-data/db/not_declared", {
       method: "POST",

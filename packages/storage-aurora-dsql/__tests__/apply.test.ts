@@ -262,17 +262,26 @@ describe("DsqlAppSyncableApplier statements per write", () => {
     expect(kinds()).toEqual(["BEGIN", "insert", "insert", "COMMIT"]);
   });
 
-  it("reads the row once more before an app's own write, only where it records the HLCs", async () => {
+  it("reads the row once more before an app's own write, and before a deletion only where it records the HLCs", async () => {
     client.query = async (text: string) => {
       client.calls.push({ text });
       return { rows: text.startsWith("update") ? [{ written: 1 }] : [] };
     };
-    await applier.apply(ownPatch(), {});
-    expect(kinds()).toEqual(["BEGIN", "update", "insert", "COMMIT"]);
-    client.calls = [];
+    const { row: _row, ...entry } = ownPatch();
+    const ownDelete: AppSyncableRowEntry = { ...entry, op: "delete" };
     const store = { get: () => marked, list: () => [marked] };
-    await new DsqlAppSyncableApplier(client, store, "user-a").apply(ownPatch(), {});
-    expect(kinds()).toEqual(["BEGIN", "select", "update", "insert", "COMMIT"]);
+    const recording = new DsqlAppSyncableApplier(client, store, "user-a");
+    const cases = [
+      [applier, ownPatch(), ["select"]],
+      [applier, ownDelete, []],
+      [recording, ownPatch(), ["select"]],
+      [recording, ownDelete, ["select"]],
+    ] as const;
+    for (const [each, write, reads] of cases) {
+      client.calls = [];
+      await each.apply(write, {});
+      expect(kinds()).toEqual(["BEGIN", ...reads, "update", "insert", "COMMIT"]);
+    }
   });
 });
 

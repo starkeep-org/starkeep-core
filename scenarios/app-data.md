@@ -346,6 +346,50 @@ Scenario Outline: [APP-DATA-018] A write body without its row, where, or patch i
     | DELETE | {}                         | where is required          |
 ```
 
+```gherkin
+@local @cloud
+Scenario: [APP-DATA-1160] An app developer's app cannot save an entry with a text of more than 1 MB
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/app-data.test.ts › "declared-table CRUD > refuses an entry that is too large for the cloud, and keeps the stored one (APP-DATA-1160)"
+  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the row API from the replica > refuses an entry that is too large for the cloud, as the data servers do (APP-DATA-1160)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "/app-data routes > refuses an entry that is too large for the database, and writes nothing (APP-DATA-1160)"
+  # Note: The cloud's database stores at most 1 MiB in one text. The limit also holds on a computer without a cloud, so the entries can reach a cloud that the person adds later.
+  Given an app developer's app declares a "notes" table, and the note "n1" holds a short text
+  When the app saves a new note, or changes "n1", with a text of 1,000,001 bytes
+  Then the app receives a bad-request answer with the code "entry-too-large" and the sentence "One text of an entry may hold at most 1 MB"
+  And "n1" keeps its short text, and no new note appears
+  And a computer, a browser's offline copy and the cloud give the same answer
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-DATA-1161] An app developer's app cannot let an entry grow above 2 MB in small changes
+  # Intent: confirmed
+  # Test: packages/storage-sqlite/__tests__/app-syncable-conformance.test.ts › "the size of an entry that an app saves — SQLite"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-syncable-conformance.test.ts › "the size of an entry that an app saves — the DSQL applier, executed"
+  # Coverage: partial. The groups hold one test for this scenario, and it reads the code of the refusal in the stores, not the app's answer.
+  # Note: The whole entry counts, with the columns that the platform fills. An entry that takes more than 2.4 MB in a sync request gets the same code, for example a text of 700,000 quotation marks.
+  Given an entry of an app developer's app holds almost 2 MB in several texts
+  When the app sends a change of one text that would bring the entry above 2 MB
+  Then the app receives a bad-request answer with the code "entry-too-large"
+  And the entry stays as it was
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-DATA-1162] An app developer's app can shorten and delete an entry that is above the limit already
+  # Intent: confirmed
+  # Test: packages/storage-sqlite/__tests__/app-syncable-conformance.test.ts › "the size of an entry that an app saves — SQLite"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-syncable-conformance.test.ts › "the size of an entry that an app saves — the DSQL applier, executed"
+  # Coverage: partial. The groups hold one test for this scenario, and it writes to the stores, not through the app's requests.
+  # Note: A device can hold such an entry from an earlier Starkeep version. SYNC-1064 says when the later entries reach the cloud.
+  Given a computer holds an entry of an app developer's app with a text of 3 MB
+  When the app saves the entry with a slightly shorter text
+  Then the computer stores the shorter text, although the entry is still above the limit
+  And a change that leaves the entry as large as before gets a bad-request answer with the code "entry-too-large"
+  And the app can delete the entry
+```
+
 ### Column types
 
 Column types are `text`, `integer`, `bigint`, `real`, `blob`, `boolean`, and `timestamp`. The write path enforces each declared type.

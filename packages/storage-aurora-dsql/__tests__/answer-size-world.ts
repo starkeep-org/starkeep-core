@@ -281,6 +281,12 @@ export async function createWorld(pg: PGlite) {
           row: { id, title, updated_at: serializeHLC(timestamp), deleted_at: null },
         });
       },
+      /** Saves an entry as the app does, which has a limit of its own. */
+      async save(id: string, texts: { title: string; note?: string }): Promise<void> {
+        const timestamp = clock.now();
+        const row = { id, ...texts, updated_at: serializeHLC(timestamp), deleted_at: null };
+        await applier.apply({ timestamp, appId: APP, table: "albums", op: "insert", row }, {});
+      },
       rows: (table: Table): Row[] =>
         raw
           .prepare(

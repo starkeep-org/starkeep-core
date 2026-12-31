@@ -52,7 +52,10 @@ import {
 import { answerRowRequest } from "../../packages/common-data-api/src/app-syncable/row-requests.js";
 import { flatOrderDeprecation } from "../../packages/common-data-api/src/query/order-deprecation.js";
 import { appFileListingJson } from "../../packages/common-data-api/src/app-syncable/file-listing.js";
-import type { RowWriteResponse } from "../../packages/common-data-api/src/app-syncable/row-write-response.js";
+import {
+  rowRequestRefusal,
+  type RowWriteResponse,
+} from "../../packages/common-data-api/src/app-syncable/row-write-response.js";
 import {
   planMetadataQuery,
   type CommonDataQueryPlan,
@@ -2802,8 +2805,7 @@ async function main() {
               return;
             }
           } catch (err) {
-            res.writeHead(400);
-            json(res, { error: err instanceof Error ? err.message : String(err) });
+            sendRowAnswer(res, rowRequestRefusal(err));
             return;
           }
         }

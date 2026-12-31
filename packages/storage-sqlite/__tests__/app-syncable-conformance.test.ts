@@ -13,6 +13,7 @@ import { describe, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import {
   appSyncableApplierConformance,
+  appSyncableEntrySizeConformance,
   appSyncableFieldHlcsConformance,
   appSyncableMergeConformance,
   appSyncableWriteConformance,
@@ -166,6 +167,14 @@ describe("the HLC of each field — SQLite", () => {
 
 describe("the merge of a peer's row — SQLite", () => {
   for (const testCase of appSyncableMergeConformance) {
+    it(testCase.name, async () => {
+      await testCase.run(makeFieldHlcsHarness());
+    });
+  }
+});
+
+describe("the size of an entry that an app saves — SQLite", () => {
+  for (const testCase of appSyncableEntrySizeConformance) {
     it(testCase.name, async () => {
       await testCase.run(makeFieldHlcsHarness());
     });

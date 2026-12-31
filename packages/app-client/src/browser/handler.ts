@@ -15,6 +15,7 @@ import {
   answerCommonRecordRoute,
   queryParamsFrom,
   refuseMisplacedConditions,
+  rowRequestRefusal,
   rowWriteResponse,
   type AppSpecificOperations,
   type CommonRecordRouteContext,
@@ -108,7 +109,7 @@ export async function answerFromReplica(
     }
     return { status: 405, body: { error: `${method} is not a row API method` } };
   } catch (err) {
-    return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    return rowRequestRefusal(err);
   }
 }
 
