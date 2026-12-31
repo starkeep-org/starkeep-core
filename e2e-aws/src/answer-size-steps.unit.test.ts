@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_REQUEST_BYTES } from "../../packages/sync-engine/src/answer-size.js";
 import {
   clear,
   expectFunctionFailed,
+  expectNothingLost,
   expectSentWithinGoals,
+  expectSteadyMemory,
   expectTooLarge,
   plant,
+  stepsToTheEnd,
   writer,
   type Cloud,
 } from "./answer-size-steps.js";
@@ -91,5 +94,71 @@ describe("the requests of a computer that sends long rows", () => {
     for (const status of [200, 401, 403, 429, 500, 502, 503]) {
       expect(() => expectTooLarge([{ status }])).toThrow();
     }
+  });
+});
+
+describe("the memory under a load", () => {
+  const uses = (count: number, mb: (i: number) => number, container = "a") =>
+    Array.from({ length: count }, (_, i) => ({ mb: mb(i), container }));
+
+  it("passes at any height once it stands still", () => {
+    expect(() => expectSteadyMemory(uses(60, (i) => Math.min(250, 200 + 2 * i)))).not.toThrow();
+  });
+
+  it("fails when it rises in the second half, also with the last request alone", () => {
+    expect(() => expectSteadyMemory(uses(60, (i) => 180 + i))).toThrow("rose from 209 to 239 MB");
+    expect(() => expectSteadyMemory(uses(60, (i) => (i === 59 ? 201 : 200)))).toThrow("rose from");
+  });
+
+  it("fails when the function ended, although the memory stands still", () => {
+    const ended = { mb: 200, container: "b", failure: "Runtime.OutOfMemory" };
+    expect(() => expectSteadyMemory([...uses(60, () => 200), ended])).toThrow("OutOfMemory");
+  });
+
+  it("fails with fewer than 60 requests on one container", () => {
+    for (const few of [
+      [],
+      uses(59, () => 200),
+      [...uses(40, () => 200), ...uses(40, () => 200, "b")],
+      [...uses(59, () => 200), undefined],
+    ]) {
+      expect(() => expectSteadyMemory(few)).toThrow("the check needs 60");
+    }
+  });
+});
+
+describe("the entries of a computer of the last release", () => {
+  it("count as lost when the computer or the cloud lacks one, and not while they wait", () => {
+    const whole = { added: 70, sentWhole: 70, arrived: 70, kept: 70 };
+    expect(() => expectNothingLost(whole)).not.toThrow();
+    expect(() => expectNothingLost({ ...whole, sentWhole: 60, arrived: 63 })).not.toThrow();
+    expect(() => expectNothingLost({ ...whole, arrived: 69 })).toThrow("holds 69 of 70 sent");
+    expect(() => expectNothingLost({ ...whole, kept: 69 })).toThrow("holds 69 of 70 entries");
+  });
+});
+
+describe("the steps of a phase that runs to its end", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("all run after a failure, and the end names each one that failed", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const ran: string[] = [];
+    const { step, end } = stepsToTheEnd();
+    for (const name of ["memory", "arrival", "units"]) {
+      await step(name, async () => {
+        ran.push(name);
+        if (name !== "arrival") throw new Error(name);
+      });
+    }
+    expect(ran).toEqual(["memory", "arrival", "units"]);
+    expect(end).toThrow("2 steps failed: memory; units");
+  });
+
+  it("end without an error when each step passed", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { step, end } = stepsToTheEnd();
+    await step("arrival", async () => {});
+    expect(end).not.toThrow();
   });
 });

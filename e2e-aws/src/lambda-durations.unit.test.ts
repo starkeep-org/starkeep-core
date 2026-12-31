@@ -3,6 +3,7 @@ import {
   deviceExchangeDurations,
   durationLine,
   invocationDurations,
+  memoryOfRequests,
   memoryUsed,
   s3InvocationsByQualifier,
   summarizeDurations,
@@ -31,6 +32,53 @@ describe("the cloud data server's memory (STA-463)", () => {
       180, 180,
     ]);
     expect(memoryUsed(["Max Memory Used: 9 MB", ""])).toEqual([]);
+  });
+});
+
+describe("the memory of each request (STA-637)", () => {
+  const at = (ms: number) => new Date(1_000_000 + ms).toISOString();
+  const start = (id: string) => `START RequestId: ${id} Version: $LATEST\n`;
+  const used = (id: string, mb: number, end = "") =>
+    `REPORT RequestId: ${id}\tDuration: 5 ms\tBilled Duration: 5 ms\tMemory Size: 256 MB\t` +
+    `Max Memory Used: ${mb} MB\t${end}\n`;
+  const lines = (...of: [number, string, string][]) =>
+    of.map(([ms, stream, message]) => ({ message, stream, atMs: 1_000_000 + ms }));
+
+  it("comes from the invocation that started during the request", () => {
+    const requests = [
+      { at: at(0), ms: 100 },
+      { at: at(110), ms: 100 },
+      // The gateway refused it, so nothing started.
+      { at: at(220), ms: 50 },
+      { at: at(300), ms: 100 },
+    ];
+    const log = lines(
+      [20, "a", start(A)],
+      [90, "a", used(A, 180)],
+      [130, "a", start(B)],
+      // The report can follow the answer.
+      [215, "a", used(B, 256, "Status: error\tError Type: Runtime.OutOfMemory\t")],
+      [320, "b", start(C)],
+      [390, "b", used(C, 150)],
+    );
+    expect(memoryOfRequests(requests, log)).toEqual([
+      { mb: 180, container: "a" },
+      { mb: 256, container: "a", failure: "Runtime.OutOfMemory" },
+      undefined,
+      { mb: 150, container: "b" },
+    ]);
+  });
+
+  it("leaves out other work that starts meanwhile, and names a timeout", () => {
+    const requests = [{ at: at(0), ms: 100 }];
+    const other = lines([10, "b", start(B)], [15, "b", used(B, 99)]);
+    const own = lines([20, "a", start(A)], [80, "a", line(A, "sync-exchange")]);
+    expect(
+      memoryOfRequests(requests, [...other, ...own, ...lines([90, "a", used(A, 180)])]),
+    ).toEqual([{ mb: 180, container: "a" }]);
+    expect(
+      memoryOfRequests(requests, [...own, ...lines([90, "a", used(A, 180, "Status: timeout")])]),
+    ).toEqual([{ mb: 180, container: "a", failure: "timeout" }]);
   });
 });
 
