@@ -97,7 +97,12 @@ import {
   type TestStackConfig,
   type AdminCredentials,
 } from "./run-state.js";
-import { STEP_UPS } from "../../packages/admin-installer/__tests__/helpers/step-up-addresses.js";
+import {
+  REFUSED_BY_CLOUDFRONT,
+  REFUSED_NAMES,
+  STEP_UPS,
+  STEP_UPS_BEHIND_A_BROKEN_LETTER,
+} from "../../packages/admin-installer/__tests__/helpers/step-up-addresses.js";
 import type { JourneyApp, JourneyContext, JourneyCommonDataFile } from "./journey-app.js";
 import { defineMemberSteps } from "./member-steps.js";
 import { defineSiteSteps } from "./site-steps.js";
@@ -355,20 +360,42 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
     return res;
   }
 
-  /** GET a path exactly as spelled. `fetch` would resolve its dot segments first. */
+  /**
+   * GET a path exactly as spelled. `fetch` would resolve its dot segments first.
+   * `from` names who wrote the answer: a function at the edge, CloudFront itself,
+   * or the gateway and what stands behind it.
+   */
   function rawGet(
     base: string,
     path: string,
-  ): Promise<{ status: number; csp: string | null; body: string }> {
+  ): Promise<{
+    status: number;
+    csp: string | null;
+    body: string;
+    from: "edge function" | "CloudFront" | "gateway" | "unknown";
+  }> {
     return new Promise((done, fail) => {
       const req = httpsRequest({ host: new URL(base).host, path, method: "GET" }, (res) => {
         const csp = res.headers["content-security-policy"];
+        const cache = String(res.headers["x-cache"] ?? "");
+        const from = res.headers["apigw-requestid"]
+          ? "gateway"
+          : cache.startsWith("FunctionGeneratedResponse")
+            ? "edge function"
+            : res.headers.server === "CloudFront" && cache.startsWith("Error")
+              ? "CloudFront"
+              : "unknown";
         let body = "";
         res.setEncoding("utf8");
         res.on("data", (chunk: string) => (body += chunk));
         res.on("error", fail);
         res.on("end", () =>
-          done({ status: res.statusCode ?? 0, csp: typeof csp === "string" ? csp : null, body }),
+          done({
+            status: res.statusCode ?? 0,
+            csp: typeof csp === "string" ? csp : null,
+            body,
+            from,
+          }),
         );
       });
       req.on("error", fail);
@@ -1893,23 +1920,49 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const base = config.publicBaseUrl!;
         const albums = `/apps/${app.appId}/albums`;
         const wrong: string[] = [];
-        for (const step of STEP_UPS) {
+        // Three spellings differ: their percent encoding is broken or holds a null
+        // character, so CloudFront itself answers 400 and the rule never runs. The
+        // step names them one by one, and a change at CloudFront fails it.
+        // The rule depends on how CloudFront decodes an incomplete letter, so a
+        // change there fails the step too. Names with the code of a slash or a
+        // percent sign share the answer (ACCESS-1174).
+        for (const step of [...STEP_UPS, ...STEP_UPS_BEHIND_A_BROKEN_LETTER, ...REFUSED_NAMES]) {
+          const refused = (REFUSED_BY_CLOUDFRONT as readonly string[]).includes(step);
           for (const path of [
             `${albums}/${step}/x`,
             `${albums}/${step}`,
             `/public-shares/x/file/${step}`,
           ]) {
-            const { status, body } = await rawGet(base, path);
-            if (status !== 404 || body !== "Not found") wrong.push(`${path} -> ${status} ${body}`);
+            const { status, body, from } = await rawGet(base, path);
+            const right = refused
+              ? status === 400 && from === "CloudFront"
+              : status === 404 && from === "edge function" && body === "Not found";
+            if (!right) wrong.push(`${path} -> ${status} from ${from}: ${body.slice(0, 80)}`);
           }
         }
         expect(wrong).toEqual([]);
 
         // The gateway answers a visitor who is not signed in.
-        for (const name of ["x", "a..b.js", "100%.jpg", "AC\\DC.jpg", "夏の写真..jpg"]) {
-          const { status } = await rawGet(base, `${albums}/${encodeURIComponent(name)}`);
+        for (const name of [
+          "x",
+          "a..b.js",
+          "AC\\DC.jpg",
+          "夏の写真..jpg",
+          // CloudFront stops a function that works on each letter of such a name.
+          "写".repeat(85),
+        ]) {
+          const { status, from } = await rawGet(base, `${albums}/${encodeURIComponent(name)}`);
+          expect(from, name).toBe("gateway");
           expect([401, 403], name).toContain(status);
         }
+        // The gateway refuses every name with an encoded percent sign, signed in or
+        // not. The answer still shows that the edge passed the address on.
+        const percent = await rawGet(base, `${albums}/${encodeURIComponent("100%.jpg")}`);
+        expect(percent).toMatchObject({
+          status: 400,
+          from: "gateway",
+          body: '{"message":"Bad Request"}',
+        });
       });
 
       it(`${app.appId} data plane works through the cloud-served /api/local-data proxy`, async () => {

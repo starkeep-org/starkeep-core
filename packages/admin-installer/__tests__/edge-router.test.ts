@@ -33,12 +33,22 @@ import {
 } from "../../app-client/__tests__/cookie-cases";
 import {
   cfRequest,
+  costPerCharacter,
   loadFunction,
   outcome,
   type CfRequest,
   type CfResponse,
 } from "./helpers/cf-function";
-import { ENCODED_OVER_AND_OVER, ORDINARY_NAMES, STEP_UPS } from "./helpers/step-up-addresses";
+import {
+  ENCODED_OVER_AND_OVER,
+  holdsStepUp,
+  LONG_NAMES,
+  ORDINARY_NAMES,
+  randomPaths,
+  REFUSED_NAMES,
+  STEP_UPS,
+  STEP_UPS_BEHIND_A_BROKEN_LETTER,
+} from "./helpers/step-up-addresses";
 
 const DOMAIN = "cloud.example.com";
 const DICE = "dice.cloud.example.com";
@@ -611,7 +621,7 @@ describe("an address that holds a step up", () => {
 
   it("answers 404 in every spelling, on every host (ACCESS-1170, ACCESS-1171)", async () => {
     for (const { fn, host, at } of places) {
-      for (const segment of STEP_UPS) {
+      for (const segment of [...STEP_UPS, ...STEP_UPS_BEHIND_A_BROKEN_LETTER]) {
         for (const request of [
           cfRequest(at(segment), { host }),
           cfRequest(at(segment), { host, method: "POST", mode: "cors", dest: "empty" }),
@@ -634,7 +644,7 @@ describe("an address that holds a step up", () => {
 
   it("is no name that only holds dots, percent signs, backslashes or other scripts (ACCESS-1172)", async () => {
     for (const { fn, host, at } of places) {
-      for (const name of ORDINARY_NAMES) {
+      for (const name of [...ORDINARY_NAMES, ...LONG_NAMES]) {
         const request = cfRequest(at(name), { host });
         expect(await fn({ request }), `${host}${at(name)}`).toBe(request);
         expect(request.uri).toBe(at(name));
@@ -654,7 +664,16 @@ describe("an address that holds a step up", () => {
     }
   });
 
-  it("gets the same answer as an address that is encoded over and over, whose cost has a bound", async () => {
+  it("shares its answer with a name that holds the code of a dot, a slash or a percent sign (ACCESS-1174)", async () => {
+    for (const { fn, host, at } of places) {
+      for (const name of REFUSED_NAMES) {
+        const request = cfRequest(at(name), { host });
+        expect(outcome(await fn({ request })), `${host}${at(name)}`).toBe(404);
+      }
+    }
+  });
+
+  it("shares its answer with an address that is encoded over and over", async () => {
     expect(ENCODED_OVER_AND_OVER.length).toBeGreaterThan(8000);
     for (const fn of [router, mainOnly]) {
       const request = cfRequest(ENCODED_OVER_AND_OVER, { host: DOMAIN });
@@ -662,12 +681,34 @@ describe("an address that holds a step up", () => {
     }
   });
 
-  it("is told apart from an address that programs encoded four times, and from a long one", async () => {
-    let nested = "https://example.com/a b/100%.jpg?c=%20";
-    for (let i = 0; i < 4; i++) nested = encodeURIComponent(nested);
-    for (const rest of [nested, encodeURIComponent("夏".repeat(900)), "%25".repeat(2700)]) {
-      const request = cfRequest(`/apps/photos/${rest}`, { host: DOMAIN });
-      expect(await router({ request }), rest.slice(0, 40)).toBe(request);
+  it("never passes in a random address, by a second version of the rule", async () => {
+    const paths = randomPaths(100_000).filter(holdsStepUp);
+    expect(paths.length).toBeGreaterThan(1000);
+    const passed: string[] = [];
+    for (const path of paths) {
+      const request = cfRequest(`/apps/photos${path}`, { host: DOMAIN });
+      if (outcome(await router({ request })) !== 404) passed.push(path);
+    }
+    expect(passed).toEqual([]);
+  });
+
+  it("is found without work for each character, which CloudFront stops for a long name", () => {
+    for (const code of [edgeRouterFunctionCode(MAP, opts), mainAddressOnlyFunctionCode(opts)]) {
+      expect(costPerCharacter(code, "stepsUp")).toEqual([]);
+    }
+    const costly = [
+      "for (var i = 0; i < s.length; i++) n++;",
+      "while (n < s.length) n++;",
+      's.replace(/%25/g, "%");',
+      's.replaceAll(/%25/g, "%");',
+      "s.match(/%/g);",
+      's.split("").some(function (c) { return c; });',
+    ];
+    for (const line of costly) {
+      expect(
+        costPerCharacter(`function stepsUp(s) { var n = 0; ${line} }`, "stepsUp"),
+        line,
+      ).not.toEqual([]);
     }
   });
 });

@@ -1749,8 +1749,9 @@ Scenario Outline: [ACCESS-1171] A visitor finds nothing at an address that holds
 Scenario Outline: [ACCESS-1172] A member opens an app's page whose address holds the name <name>
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > is no name that only holds dots, percent signs, backslashes or other scripts (ACCESS-1172)"
-  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > is told apart from an address that programs encoded four times, and from a long one"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the edge answers 404 to an address that holds a step up, and passes every other name (ACCESS-1170)"
   # Coverage: partial. The tests show that the edge passes the address on unchanged. No test opens such a page in an app.
+  # Note: The gateway refuses each address with an encoded percent sign that encodes nothing further, so a page for a file named "100%.jpg" answers 400. The edge passes such an address on.
   Given a member is signed in to a cloud app that writes a file's name into the address of the file's page
   And the member has a file named "<name>"
   When the member opens the file's page
@@ -1760,11 +1761,29 @@ Scenario Outline: [ACCESS-1172] A member opens an app's page whose address holds
     | name           |
     | a..b.js        |
     | wait...        |
-    | 100%.jpg       |
-    | 100%25.jpg     |
     | AC\\DC.jpg      |
     | a+b c.txt      |
     | 夏の写真..jpg  |
+    | 85 times "写"  |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1174] A member finds nothing at a page whose address holds a name with the code of a dot, a slash or a percent sign
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > shares its answer with a name that holds the code of a dot, a slash or a percent sign (ACCESS-1174)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the edge answers 404 to an address that holds a step up, and passes every other name (ACCESS-1170)"
+  # Note: The rule refuses such a name although it holds no step up. An app that puts an ID into the address avoids this.
+  Given a member is signed in to a cloud app that writes a file's name into the address of the file's page
+  And the member has a file named "<name>"
+  When the member opens the file's page
+  Then the member gets the status 404 with the text "Not found"
+
+  Examples:
+    | name        |
+    | 100%25.jpg  |
+    | 50%30.txt   |
+    | a%2Fb.txt   |
 ```
 
 ```gherkin
