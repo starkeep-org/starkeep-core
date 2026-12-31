@@ -5585,15 +5585,17 @@ async function handleEvent(
     //   DELETE /<id>                                    stop sharing
     //
     // `source` is `{ kind: "label", key, value }` or `{ kind: "record",
-    // recordId }`. Every answer that carries a link names the cloud's main
-    // address as `mainBaseUrl`. `serves` is `stand-in` (the default) or `original`, and
+    // recordId }`. `serves` is `stand-in` (the default) or `original`, and
     // only Starkeep Drive may ask for `original` for an image or video; a
     // file record always serves its original, because it has no stand-in.
+    // Every answer that carries a link names the cloud's main address as
+    // `mainBaseUrl`.
     //
     // Any of the owner's callers: a session through the app's server, a
     // signed-in desktop through its local data server, or a mobile app for its
-    // own app (the gate refuses one on another app's channel). A stolen device can therefore publish, and the owner's answer
-    // is "Sign out everywhere", which stops it within one ID-token lifetime.
+    // own app (the gate refuses one on another app's channel). A stolen device
+    // can therefore publish, and the member stops it with "Sign out
+    // everywhere", which takes effect within one ID-token lifetime.
     // The device already holds the library it would publish. Creating or
     // changing a share also needs the capability the person approved at
     // install (for Drive, the admin-web switch); listing and deleting do not,

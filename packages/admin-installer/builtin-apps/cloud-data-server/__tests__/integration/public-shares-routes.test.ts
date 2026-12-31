@@ -3,20 +3,16 @@
  *
  * The owner creates a public share of an album label, and an anonymous
  * visitor reads it through `GET /public-shares/<token>/items`. The cases pin
- * what the proposal's section "What a public share admits" promises: the
- * visitor sees signed stand-ins and nothing that names or reaches an
- * original, except a video with no playable stand-in, whose original plays; a
- * child carrying the album label admits nothing; the owner alone manages the share, from a session or a signed-in desktop; and expiry,
- * revocation and link replacement each stop the old link.
+ * what a public share admits: the visitor sees signed stand-ins and nothing
+ * that names or reaches an original, except a video with no playable stand-in,
+ * whose original plays; a child carrying the album label admits nothing; the
+ * owner alone manages the share, from a session or a signed-in desktop; and
+ * expiry, revocation and link replacement each stop the old link.
  *
  * Record shares name one record. Photos' record share shows one stand-in;
  * Starkeep Drive's direct link (`GET /public-shares/<token>/file/<name>`) redirects
  * to a file's original, or to a photo's or a video's stand-in or original as
  * the share says, and never to an archived or missing original.
- *
- * See `~/projects/starkeep/proposal-public-sharing-albums-2026-11-05.md` and
- * `~/projects/starkeep/proposal-public-links-from-any-device-2026-11-05.md`,
- * and `~/projects/starkeep/plan-public-links-single-items-and-drive-2026-11-05.md`.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
