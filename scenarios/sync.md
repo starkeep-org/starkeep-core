@@ -522,6 +522,7 @@ Scenario: [SYNC-1062] A member's updated computer sends long entries to a cloud 
   # Intent: confirmed
   # Test: packages/storage-aurora-dsql/__tests__/integration/request-size-histories.test.ts › "[SYNC-1062] long entries leave a computer for a cloud of an earlier release"
   # Coverage: partial. The test takes the limit of answers out of today's cloud and uses small limits. The steps of e2e-aws/src/answer-size-steps.ts run against a real cloud of an earlier version by hand.
+  # Note: The member's other devices receive the entries only after the cloud's update, because an earlier cloud cannot answer with more than 6 MB (SYNC-1050).
   Given a cloud with an earlier Starkeep version
   And 1,000 entries of an app with texts of 8,000 letters each never left a member's computer
   When the local operator updates the computer
