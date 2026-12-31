@@ -544,7 +544,7 @@ Scenario: [SYNC-1063] A member's photo that the cloud lost comes back, although 
 ```gherkin
 @local @cloud
 Scenario: [SYNC-1064] A member's older entries reach the cloud although one entry is too large, and the newer ones follow once the member shortens it
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/storage-aurora-dsql/__tests__/integration/request-size.test.ts › "an entry that is too large for every request > [SYNC-1064] lets the older entries leave, and the newer ones once it is short"
   # Coverage: partial. The test runs in one process, without an app's window or a real cloud.
   # Note: The cloud stores at most 1 MiB in one text and 2 MiB in one entry. A computer stores far more.
