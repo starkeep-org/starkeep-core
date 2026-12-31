@@ -36,6 +36,7 @@ mk tables          "$SAFE" NumKeys=2 NumTables=2 MaxWrites=3 MaxMarkFlips=1
 mk tables-cut      "$SAFE" NumKeys=3 NumTables=2 MaxWrites=3 MaxBrowser=2 Limit=1
 mk access          "$SAFE" MaxAccess=2 MaxWrites=3 MaxFails=1
 mk reinstall       "$SAFE" MaxReinstalls=1 MaxWrites=3 MaxFails=1
+mk reinstall-two-syncs "$SAFE" MaxReinstalls=1 Sessions=2
 mk update          "$SAFE" MaxUpdates=1 Sessions=2 MaxWrites=3
 mk own-rows        "$SAFE" OwnRows=2 Room=2 Limit=1 NumKeys=3 MaxWrites=3 MaxBrowser=2
 mk fast-clock      "$SAFE" NumComp=2 Fast=3 Ahead=1 MaxWrites=3 MaxNow=1
@@ -86,8 +87,8 @@ mk mutant-rest-forgotten "SyncBringsAll" Mut=\"restForgotten\" MaxChanges=1 NumK
 mk mutant-room-silent    "SyncBringsAll" Mut=\"roomSilent\" Room=1 NumKeys=2 MaxBrowser=0
 mk mutant-folds-away     "NoWriteForgotten" Mut=\"foldsAway\"
 mk mutant-restart-forgets "NoWriteForgotten" Mut=\"restartForgets\" MaxRestarts=1
-# --- The rule before: the first request of a sync carries the shared part, and a
-#     loop at the end goes on until nothing waits.
+# --- A simpler rule, which fails: the first request of a sync alone carries the
+#     shared part, and a loop at the end goes on until nothing waits.
 SPEC=FairSpec
 mk before-long-sync "" Mut=\"firstAlone\" Endless=TRUE PROP:EntriesTravel
 SPEC=Spec

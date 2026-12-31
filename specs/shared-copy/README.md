@@ -28,7 +28,7 @@ Five findings break a rule of the protocol as it is. A test on the real code sho
 
 ## The rule about when a sync asks
 
-Each request of a sync that pushes no own rows carries the shared part. The loop at the end of a sync goes on only while the last answer says "more". A later write starts a sync of its own. The loop ends for an app that changes a few entries, and finding 5 names the exceptions. Two models hold the rule before, in which the first request alone carried the shared part and the loop went on until nothing waited:
+Each request of a sync that pushes no own rows carries the shared part. The loop at the end of a sync goes on only while the last answer says "more". A later write starts a sync of its own. The loop ends for an app that changes a few entries, and finding 5 names the exceptions. Two models hold a simpler rule, in which the first request alone carries the shared part and the loop goes on until nothing waits. Both fail:
 
 - `before-long-sync`: shared entries wait as long as a sync loads the person's own rows.
 - `before-loop`: the loop goes on for every write that comes after the request, so any app that writes without a pause keeps the sync going.
@@ -43,56 +43,62 @@ Each request of a sync that pushes no own rows carries the shared part. The loop
 - **RepeatChangesNothing.** A change that the cloud has kept changes no entry when it arrives again.
 - **NoWayBack.** A kept change wins over the value that the person saw.
 - **NoCopyWithoutTheApp.** After an answer that refuses the app, the computer holds no entry. An answer without a word about the copy ends no copy, which `NoWaitingLost` checks in `reinstall`.
-- **SyncBringsAll.** A sync that ends without a failure has brought every entry that the cloud held at its start, and has sent every change that waited then. A change that the cloud put off is the exception. So is a change that a later write to the same entry overtook, which goes with the next sync.
+- **SyncBringsAll.** A sync that ends without a failure has brought every entry that the cloud held at its start, and has sent every change that waited then. The rule has five exceptions:
+  - The cloud put a change off.
+  - A later write to the same entry overtook a change, which goes with the next sync.
+  - The cloud said nothing about the app, as during a reinstall.
+  - The copy that sent the request has ended meanwhile.
+  - The app got another version on the computer meanwhile, which starts a sync of its own.
 - **NoLoopForLaterWrites.** A sync that had room for all that waited when it asked, and that has an answer to each change and all news, does not go on for a later write.
 - **LoopEndsWithItsStart.** The loop does not go on once all that waited at the start of the sync has its judgment, unless the cloud has more news. The protocol breaks this rule (finding 5), so only the models of the finding check it.
-- **NoWriteForgotten.** Every waiting change has a sync that starts soon, or a sync under way that has met the change or will still ask. This holds after a restart as well. A change that the cloud put off, and a cloud that says nothing about the app, wait for the next idle tick.
+- **NoWriteForgotten.** Every waiting change has a sync that starts soon, or a sync under way that has met the change or will still ask. This holds after a restart as well. After a change that the cloud put off, and after a cloud that says nothing about the app, nothing plans a sync at once. The idle timer then starts the next one. A computer with a notice connection has no idle timer, so the next notice, the next renewal of the connection or the next start of the data server does it.
 - **Settles**, a liveness property. Once nobody writes, every copy equals the cloud, and a computer whose person lost the app holds nothing.
 - **EntriesTravel**, a liveness property. The cloud judges each waiting change, also when the own rows of a sync never end.
 
-The liveness properties assume that each step of a sync that stays possible happens, and that a container takes a request that waits again and again.
+The liveness properties assume that a computer goes on starting syncs, that each step of a sync that stays possible happens, and that a container takes a request that waits again and again.
 
 ## Results
 
-`./check-all.sh` compares each verdict with `expected.txt`. Every `pass` is exhaustive. The number of states of a model that has to fail changes from run to run, so the table leaves the number out. The models `mutant-*` take one rule of the protocol out, and `witness-*` show that a history happens in the models. Both have to fail.
+`./check-all.sh` compares each verdict with `expected.txt`. Every `pass` is exhaustive. The number of states of a model that has to fail changes from run to run, so the table leaves the number out. With more than one worker, the depth can differ by a few steps between two runs. The models `mutant-*` take one rule of the protocol out, and `witness-*` show that a history happens in the models. Both have to fail.
 
 | Model                  | Shape                                                                                                      | Expected and got     | Distinct states | Depth |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------- | --------------- | ----- |
-| lost-answers           | 2 lost or failed steps, 3 writes                                                                           | pass                 | 24,837          | 34    |
+| lost-answers           | 2 lost or failed steps, 3 writes                                                                           | pass                 | 35,452          | 34    |
 | two-computers          | 2 computers, 2 containers, a browser                                                                       | pass                 | 574,068         | 41    |
-| two-computers-fail     | the same with a failed step                                                                                | pass                 | 16,223,984      | 49    |
+| two-computers-fail     | the same with a failed step                                                                                | pass                 | 21,107,820      | 48    |
 | fields                 | 2 computers change 2 fields of one entry                                                                   | pass                 | 125,727         | 37    |
-| author                 | only the author may change an entry, so changes get refused                                                | pass                 | 167,408         | 37    |
-| bad-value              | a value that the table cannot take, with a later change under way                                          | pass                 | 10,170          | 30    |
+| author                 | only the author may change an entry, so changes get refused                                                | pass                 | 231,700         | 36    |
+| bad-value              | a value that the table cannot take, with a later change under way                                          | pass                 | 13,096          | 29    |
 | two-syncs              | 2 syncs side by side, 2 entries, answers of one entry                                                      | pass                 | 471,810         | 37    |
-| two-syncs-fail         | 2 syncs side by side and a failed step                                                                     | pass                 | 108,200         | 38    |
-| fields-two-syncs       | 2 syncs side by side, 2 fields, a failed step                                                              | pass                 | 5,164,534       | 53    |
+| two-syncs-fail         | 2 syncs side by side and a failed step                                                                     | pass                 | 137,430         | 37    |
+| fields-two-syncs       | 2 syncs side by side, 2 fields, a failed step                                                              | pass                 | 6,362,767       | 52    |
 | late-commit            | 3 browser writes in 2 containers, one with a slow clock, late commits, cut answers                         | pass                 | 545,809         | 24    |
 | late-commit-keys       | the same with 3 entries                                                                                    | pass                 | 1,845,872       | 24    |
 | fast-mark              | the same with a computer whose clock runs ahead within the limit                                           | pass                 | 52,031          | 24    |
 | split-judge            | a judgment whose commit meets another container's write                                                    | pass                 | 717,920         | 43    |
 | tables                 | 2 tables, one loses its mark                                                                               | pass                 | 17,894          | 27    |
 | tables-cut             | 2 tables, 3 entries, answers of one entry                                                                  | pass                 | 14,013          | 28    |
-| access                 | a person loses the app and gets the app back, a failed step                                                | pass                 | 41,705          | 39    |
-| reinstall              | the app is reinstalled in the cloud, a failed step                                                         | pass                 | 34,360          | 37    |
+| access                 | a person loses the app and gets the app back, a failed step                                                | pass                 | 52,099          | 38    |
+| reinstall              | the app is reinstalled in the cloud, a failed step                                                         | pass                 | 43,554          | 37    |
+| reinstall-two-syncs    | the same reinstall beside a second sync                                                                    | pass                 | 59,167          | 35    |
 | update                 | the app is updated on the computer beside a second sync                                                    | pass                 | 426,506         | 46    |
 | own-rows               | own rows fill the first answer                                                                             | pass                 | 18,608          | 37    |
-| own-rounds             | 3 requests for own rows, of which some push                                                                | pass                 | 217,391         | 42    |
-| many-changes           | requests that hold one change of 3                                                                         | pass                 | 72,639          | 41    |
-| no-room                | answers with room for one change or entry                                                                  | pass                 | 70,134          | 36    |
-| restart                | 2 restarts and a failed step                                                                               | pass                 | 178,663         | 47    |
+| own-rounds             | 3 requests for own rows, of which some push                                                                | pass                 | 217,391         | 38    |
+| many-changes           | requests that hold one change of 3                                                                         | pass                 | 85,334          | 44    |
+| no-room                | answers with room for one change or entry                                                                  | pass                 | 83,648          | 35    |
+| restart                | 2 restarts and a failed step                                                                               | pass                 | 204,232         | 47    |
 | fast-clock             | 2 computers, one clock beyond the limit                                                                    | pass                 | 434,396         | 42    |
-| fast-lost              | the same clock and a failed step, before the first time gets acceptable                                    | pass                 | 7,900           | 29    |
-| world                  | 2 tables, and a failed step, an update, a reinstall, a lost mark and 2 changes of the right in one history | pass                 | 2,161,829       | 38    |
+| fast-lost              | the same clock and a failed step, before the first time gets acceptable                                    | pass                 | 9,781           | 29    |
+| world                  | 2 tables, and a failed step, an update, a reinstall, a lost mark and 2 changes of the right in one history | pass                 | 2,899,694       | 37    |
 | settle                 | 2 computers and a browser                                                                                  | pass                 | 4,767           | 27    |
 | settle-endless         | the same, and the own rows never end (also `EntriesTravel`)                                                | pass                 | 3,431           | 26    |
 | settle-syncs           | 2 syncs side by side, cut answers                                                                          | pass                 | 37,248          | 31    |
-| settle-access          | a person loses the app and gets the app back                                                               | pass                 | 6,745           | 33    |
+| settle-access          | a person loses the app and gets the app back                                                               | pass                 | 8,790           | 32    |
 | settle-marks           | a table loses its mark, a reinstall in the cloud                                                           | pass                 | 354             | 22    |
-| settle-restart         | a restart and a failed step                                                                                | pass                 | 6,013           | 25    |
+| settle-restart         | a restart and a failed step                                                                                | pass                 | 7,714           | 27    |
 | settle-world           | a lost right, a lost mark, a reinstall and a restart                                                       | pass                 | 55,861          | 36    |
 | settle-fast            | a clock beyond the limit                                                                                   | pass                 | 733             | 25    |
-| settle-own-rows        | own rows fill the first answer                                                                             | pass                 | 7,207           | 36    |
+| settle-own-rows        | own rows fill the first answer                                                                             | pass                 | 7,361           | 34    |
 | finding-fast-way-back  | finding 1                                                                                                  | NoWayBack            |                 |       |
 | finding-fast-repeat    | finding 2                                                                                                  | RepeatChangesNothing |                 |       |
 | finding-mark-returns   | finding 3                                                                                                  | NoEntrySkipped       |                 |       |
@@ -100,8 +106,8 @@ The liveness properties assume that each step of a sync that stays possible happ
 | finding-loop-clock     | finding 5, a clock beyond the limit                                                                        | LoopEndsWithItsStart |                 |       |
 | finding-loop-many      | finding 5, more changes than a request holds                                                               | LoopEndsWithItsStart |                 |       |
 | finding-loop-later     | finding 5, a change that the cloud puts off                                                                | LoopEndsWithItsStart |                 |       |
-| before-long-sync       | the rule before: only the first request carries the shared part                                            | EntriesTravel        |                 |       |
-| before-loop            | the rule before: the loop ends when nothing waits                                                          | NoLoopForLaterWrites |                 |       |
+| before-long-sync       | the simpler rule: only the first request carries the shared part                                           | EntriesTravel        |                 |       |
+| before-loop            | the simpler rule: the loop ends when nothing waits                                                         | NoLoopForLaterWrites |                 |       |
 | mutant-one-time        | the position is one highest time                                                                           | NoEntrySkipped       |                 |       |
 | mutant-floor-now       | the floor of the position is the cloud's clock                                                             | NoEntrySkipped       |                 |       |
 | mutant-cut-ignored     | the floor ignores that an answer was cut                                                                   | NoEntrySkipped       |                 |       |
@@ -151,6 +157,8 @@ Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app whil
 - Sizes. An answer has room for a number of changes and entries, and an own row takes one place. The limit in bytes of a request is a number of changes.
 - An entry that is too large after a merge. `BadWrites` refuses the change whole, as the cloud does.
 - The 120 seconds in which a container remembers that a person may use the app. The model reads the right with each request. `mutant-stale-refusal` shows why a remembered refusal needs a second read.
+- A refusal of a request that pushes own rows. The code ends the copy after such a refusal too. The model refuses only requests with the shared part.
+- An update on the computer that takes a mark away. The computer then removes the entries without asking the cloud.
 - A field that an app's update adds. The model loads every entry again and does not look at new columns.
 - An older cloud or an older computer, a cloud restored from a backup, and deleted cloud data.
 - A second person on one computer, the end of the sign-in, and "Delete data".
@@ -170,7 +178,7 @@ QUICK=1 ./check-all.sh                   # only the models tiered "quick" (about
 ./run.sh models/finding-fast-way-back.cfg   # one model, with TLC's full trace
 ```
 
-With two workers, `two-computers-fail` takes 14 minutes, and the other models tiered "slow" take one to four. Set `SECONDS_PER_MODEL=1200` for the first one, because `check-all.sh` stops a model after ten minutes.
+With two workers, `two-computers-fail` takes about 19 minutes, and the other models tiered "slow" take one to four. Set `SECONDS_PER_MODEL=1800` for the first one, because `check-all.sh` stops a model after ten minutes.
 
 CI runs the quick tier in the job `shared-copy-model` of `.github/workflows/ci.yml`. A model that has to fail checks only one rule, so its verdict does not change from run to run.
 
