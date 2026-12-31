@@ -191,8 +191,9 @@ export function tablesOfApp(
  * waits for the upgrades that they need.
  *
  * A table never changes whether its entries belong to one person, to all users or
- * to groups, because its rows would have the wrong owner. The stored tables decide, not the last manifest, so a
- * table that a version in between no longer declared counts too.
+ * to groups, because its rows would have the wrong owner. The stored tables decide,
+ * not the last manifest, so a table that a version in between no longer declared
+ * counts too.
  */
 export function appTablesRefusal(
   app: {
