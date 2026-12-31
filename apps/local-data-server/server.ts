@@ -1923,8 +1923,8 @@ async function main() {
           json(res, { error: "sync not configured" });
           return;
         }
-        const result = await supervisor.exchangeAll();
-        json(res, result);
+        const rowsOnly = url.searchParams.get("rows_only") === "1";
+        json(res, await supervisor.exchangeAll({ rowsOnly }));
         return;
       }
 

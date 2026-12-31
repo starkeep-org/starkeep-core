@@ -2415,6 +2415,11 @@ everything the platform owns about it. A row in your app's own table keyed by
 app is doing the deleting, and from the changes answer if another app or the
 person did.
 
+On a computer, your app can first ask for the newest changes of the member's
+other devices: `POST /sync/now?rows_only=1` exchanges the rows with the cloud,
+waits for no file, and answers `perApp` with `rowsComplete` for each app's
+channel (`starkeep-drive` for common data). It is false while sync is paused.
+
 ## 10. Who authenticates the end user in your app
 
 **You do.** This is the single most important thing to know before you deploy
