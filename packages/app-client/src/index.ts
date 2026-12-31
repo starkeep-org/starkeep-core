@@ -78,6 +78,7 @@ export {
   type GroupRight,
   createGroup,
   deleteGroup,
+  isGroupId,
   listEntriesOfAllGroups,
   listGroups,
   newGroupId,

@@ -1539,6 +1539,36 @@ Scenario: [APP-DATA-950] An app developer's app never touches an entry of one gr
 
 ```gherkin
 @cloud
+Scenario Outline: [APP-DATA-965] An app developer's app reaches nothing when its own address holds no group's ID
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/groups.test.ts › "a text that is no group's ID (APP-DATA-965) > gets no request from %s"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-client.test.ts › "reaches nothing with a text that is no group's ID (APP-DATA-965)"
+  Given an app developer's app keeps "tasks" in groups and "labels" for all users of the app
+  When the app, through the app client, reads or changes entries of the group <id>
+  Then the app receives the answer of a group that is not there
+  And no request reaches the cloud
+
+  Examples:
+    | id                                                    |
+    | "groups", which stands for all groups of a person     |
+    | "set-everyone", which stands for all users of the app |
+    | "undefined"                                           |
+    | with a group's ID in capital letters                  |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-966] An app developer's page shows a new group before the app's server answers
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/groups.test.ts › "lets a page make an ID and check one, by the cloud's own rule (APP-DATA-966)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-client.test.ts › "creates the group with the ID that a page made (APP-DATA-966)"
+  Given an app developer's page shows a new project at once
+  When the page makes the ID of the project, and the app's server creates the group with this ID
+  Then the cloud holds a group with the ID that the page already shows
+```
+
+```gherkin
+@cloud
 Scenario Outline: [APP-DATA-951] An app developer's app never finds the entries of a group among the entries of all users, or the reverse
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the entries of a group > never mix with the entries of all users, or a person's own (APP-DATA-951)"
