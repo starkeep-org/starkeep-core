@@ -54,37 +54,53 @@ function valueBytes(value: unknown): number {
   return encoder.encode(typeof value === "object" ? JSON.stringify(value) : String(value)).length;
 }
 
-function sumOf(values: Values, counts: (column: string) => boolean = () => true): number {
-  return [...values].reduce(
-    (sum, [column, value]) => (counts(column) ? sum + valueBytes(value) : sum),
-    0,
-  );
-}
+const bytesOfAll = (values: Values) =>
+  [...values.values()].reduce<number>((sum, value) => sum + valueBytes(value), 0);
 
-const appBytes = (values: Values) => sumOf(values, (column) => !PLATFORM_COLUMNS.has(column));
-
-/** The sentence for the limit that the values pass, or null when the entry fits. */
-function limitPassed(values: Values): string | null {
-  if ([...values.values()].some((value) => valueBytes(value) > OWN_TEXT_MAX_BYTES)) {
-    return `One text of an entry may hold at most ${OWN_TEXT_MAX_BYTES / 1e6} MB`;
-  }
-  if (sumOf(values) > OWN_ENTRY_MAX_BYTES) {
-    return `An entry may hold at most ${OWN_ENTRY_MAX_BYTES / 1e6} MB`;
-  }
-  if (bytesInReply(Object.fromEntries(values)) > OWN_ENTRY_MAX_REQUEST_BYTES) {
-    return (
+const LIMITS: readonly {
+  readonly max: number;
+  readonly bytesOf: (values: Values) => number;
+  readonly sentence: string;
+}[] = [
+  {
+    max: OWN_TEXT_MAX_BYTES,
+    bytesOf: (values) => Math.max(0, ...[...values.values()].map(valueBytes)),
+    sentence: `One text of an entry may hold at most ${OWN_TEXT_MAX_BYTES / 1e6} MB`,
+  },
+  {
+    max: OWN_ENTRY_MAX_BYTES,
+    bytesOf: bytesOfAll,
+    sentence: `An entry may hold at most ${OWN_ENTRY_MAX_BYTES / 1e6} MB`,
+  },
+  {
+    max: OWN_ENTRY_MAX_REQUEST_BYTES,
+    bytesOf: (values) => bytesInReply(Object.fromEntries(values)),
+    sentence:
       `An entry may take at most ${OWN_ENTRY_MAX_REQUEST_BYTES / 1e6} MB in a sync request, ` +
-      `where a quotation mark, a backslash or a line break takes several bytes`
-    );
-  }
-  return null;
+      `where a quotation mark, a backslash or a line break takes several bytes`,
+  },
+];
+
+const ofTheApp = (values: Values): Values =>
+  new Map([...values].filter(([column]) => !PLATFORM_COLUMNS.has(column)));
+
+/**
+ * Whether a write leaves the app less in its entry, and brings the entry no
+ * further above any limit. The platform's columns can grow with every write, so
+ * they stay out.
+ */
+function shrinks(before: Values, after: Values): boolean {
+  return (
+    bytesOfAll(after) < bytesOfAll(before) &&
+    LIMITS.every(({ max, bytesOf }) => bytesOf(after) <= Math.max(max, bytesOf(before)))
+  );
 }
 
 /**
  * Throws {@link OwnEntryTooLarge} when an app's own write would leave an entry
  * that is too large. The whole entry after the write counts, because small
  * changes can add up. An entry that is too large already takes a change that
- * leaves the app less in it, so a person can shorten it in steps.
+ * {@link shrinks} it, so a person can shorten it in steps.
  *
  * `stored` is the row before the write, read in the write's transaction, and
  * `recorded` holds what the write stores in the platform's columns beside the
@@ -101,9 +117,13 @@ export function requireOwnEntryFits(
   const skipped = classifySkippedWrite(entry.op, held, conditions);
   const goesOn = skipped === "superseded" || (entry.op === "insert" && skipped === "missing");
   if (!goesOn) return;
-  // SQLite writes the column `title` for the name `Title` too.
+  // SQLite writes the column `title` for the name `Title` too, and holds a
+  // boolean as 0 or 1.
   const named = (row: Readonly<Record<string, unknown>> = {}) =>
-    Object.entries(row).map(([column, value]) => [column.toLowerCase(), value] as const);
+    Object.entries(row).map(
+      ([column, value]) =>
+        [column.toLowerCase(), typeof value === "boolean" ? Number(value) : value] as const,
+    );
   const before: Values = new Map(named(held));
   const after: Values = new Map([
     ...before,
@@ -111,8 +131,7 @@ export function requireOwnEntryFits(
     ...named(entry.row),
     ...named(recorded),
   ]);
-  const problem = limitPassed(after);
-  if (problem === null) return;
-  if (held && limitPassed(before) !== null && appBytes(after) < appBytes(before)) return;
-  throw new OwnEntryTooLarge(problem);
+  const passed = LIMITS.find(({ max, bytesOf }) => bytesOf(after) > max);
+  if (!passed || (held && shrinks(ofTheApp(before), ofTheApp(after)))) return;
+  throw new OwnEntryTooLarge(passed.sentence);
 }
