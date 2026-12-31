@@ -1976,7 +1976,7 @@ const EDGE_STEADY = 10;
         expect(await stackCertificates(FIRST)).toHaveLength(1);
         const { names, certificates } = await connectResources(STACK_PREFIX, REGION);
         expect(names.map((n) => n.host)).toEqual([`connect.${FIRST}`]);
-        expect(certificates.map((c) => c.domain)).toEqual([`connect.${FIRST}`]);
+        expect(certificates.map((c) => c.domain)).toEqual([FIRST]);
         // The teardown deletes the sign-in page's address and the distribution,
         // then every certificate of the stack.
         await runTeardownScript(

@@ -14,6 +14,7 @@ import {
   connectResources,
   connectionsPageHost,
   lateness,
+  look,
   plantedCookies,
   plantedHeaders,
   watchConnectionsPage,
@@ -110,6 +111,8 @@ describe("connectResources", () => {
 });
 
 describe("connectionsPageHost", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   const SIGN_IN = "https://pool.auth.us-east-2.amazoncognito.com/oauth2/authorize?x=1";
   const answers =
     (pages: Record<string, { status: number; location?: string }>): Look =>
@@ -157,6 +160,21 @@ describe("connectionsPageHost", () => {
     await expect(connectionsPageHost(`http://127.0.0.1:${port}`)).rejects.toThrow(
       `127.0.0.1:${port} did not answer: ECONNREFUSED`,
     );
+  });
+
+  it("looks a missing name up once more, and fails when the name stays away", async () => {
+    const missing = new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } });
+    const asked = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(missing);
+    asked.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(look(`https://${HOST}/connections`)).resolves.toEqual({
+      status: 204,
+      location: null,
+    });
+    asked.mockRejectedValue(missing);
+    await expect(look(`https://${HOST}/connections`)).rejects.toThrow(
+      `${HOST} did not answer: ENOTFOUND`,
+    );
+    expect(asked).toHaveBeenCalledTimes(4);
   });
 });
 
