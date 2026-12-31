@@ -1888,6 +1888,42 @@ because the cloud operator can change the domain. An older cloud leaves the
 field out, and so does a cloud that cannot read its address at the moment. Fall
 back to the address your app knows then.
 
+A link can carry a preview picture, which a chat app shows beside the link's
+title. Your app makes the picture and sends it as `preview` with the creation:
+
+```json
+{
+  "recordId": "<the record that the picture shows>",
+  "contentHash": "<that record's contentHash>",
+  "bytes": "<the picture as base64>"
+}
+```
+
+- The picture is a JPEG or a PNG of at most 600,000 bytes, and at most 1,200
+  pixels wide and high.
+- The file holds the picture alone. The cloud refuses a file with EXIF, XMP, a
+  colour profile, a text, a thumbnail or anything after the picture's end, so
+  convert the picture to sRGB and write no metadata.
+- A refused picture never stops the creation. The answer then holds the link,
+  and the reason as `previewError`.
+
+Each link in an answer names its picture as `preview`, with `recordId`,
+`contentHash` and `version`, or `null` when the link has none. Compare the first
+two with the record that the link should show, and send a new picture when they
+differ. An older cloud leaves the field out. Send no picture as a change then.
+
+To change the picture, send `PATCH /data/public-shares/<id>` with `preview`, or
+with `"preview": null` to remove it, and with `seenPreviewVersion`, the version
+that your app last read or `null` for none. When another device came first, the
+answer is 409 with the code `PREVIEW_CHANGED` and the link as it is, and nothing
+changed.
+
+Anyone with the link reads the picture at
+`<mainBaseUrl>/public-shares/<linkToken>/preview/<version>.jpg`, or `.png`,
+while the link opens and the record still belongs to it. Name the current
+version, because a chat app keeps a picture by its address. The cloud answers
+any version with the current picture, up to a minute old.
+
 ### 8. Sign-in (cloud target only)
 
 A person signs in to a cloud app on the platform's managed login page, never on

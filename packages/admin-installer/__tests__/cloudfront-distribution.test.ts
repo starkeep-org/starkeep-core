@@ -323,6 +323,19 @@ describe("/public-shares/* — anonymous public-share items pages", () => {
     const fn = created.find((r) => r.name === "main-address-only");
     expect(fn?.inputs.code).toBe(mainAddressOnlyFunctionCode({ ownAddressDomain: "" }));
   });
+
+  it("leads each address that its function lets through to the cloud data server", () => {
+    const routes = created
+      .filter((r) => r.type.endsWith("apigatewayv2/route:Route"))
+      .map((r) => r.inputs)
+      .filter((r) => String(r.routeKey).includes("/public-shares/"));
+    expect(routes.map((r) => r.routeKey).sort()).toEqual([
+      "GET /public-shares/{linkToken}/file/{fileName}",
+      "GET /public-shares/{linkToken}/items",
+      "GET /public-shares/{linkToken}/preview",
+    ]);
+    expect(routes.every((r) => r.authorizerId === undefined)).toBe(true);
+  });
 });
 
 describe("the address map and the host rules (STA-95, STA-409)", () => {

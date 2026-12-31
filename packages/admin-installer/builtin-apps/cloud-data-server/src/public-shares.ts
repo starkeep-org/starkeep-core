@@ -76,6 +76,7 @@ import {
   type DatabaseAdapter,
 } from "@starkeep/storage-adapter";
 import { USER_DATA_OWNER_APP_ID } from "./access-enforcer.js";
+import type { PreviewState } from "./public-share-previews.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -88,7 +89,7 @@ import { USER_DATA_OWNER_APP_ID } from "./access-enforcer.js";
 export const PUBLIC_SHARES_PREFIX = "/public-shares/";
 
 /** A link token: 128 random bits, base64url, so 22 characters. */
-const LINK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/;
+export const LINK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 
 /** Items per page. A grid screen and a little more. */
 export const PUBLIC_SHARE_PAGE_SIZE = 60;
@@ -294,7 +295,7 @@ export function parseSource(
 }
 
 /** What the owner's routes answer for one public share. Never the salt. */
-export function ownerView(share: PublicShareRow) {
+export function ownerView(share: PublicShareRow, preview: PreviewState | null) {
   return {
     id: share.id,
     linkToken: share.link_token,
@@ -303,6 +304,7 @@ export function ownerView(share: PublicShareRow) {
     title: share.title,
     createdAtMs: Number(share.created_at_ms),
     expiresAtMs: share.expires_at_ms === null ? null : Number(share.expires_at_ms),
+    preview,
   };
 }
 

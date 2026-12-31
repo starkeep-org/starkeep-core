@@ -332,6 +332,17 @@ import {
   type PublicShareServes,
   type PublicShareSource,
 } from "./public-shares.js";
+import {
+  answerPublicPreview,
+  changePreview,
+  isMissingLink,
+  loadPreviewStates,
+  parsePreview,
+  previewStateOf,
+  publicPreviewToken,
+  type PreviewPicture,
+} from "./public-share-previews.js";
+import { inTransaction } from "./in-transaction.js";
 import { handleSignInRoute, isSignInRoute, type OwnAddress } from "./sign-in-routes.js";
 import {
   attestMobileKey,
@@ -4299,6 +4310,19 @@ async function handleEvent(
       }
     }
 
+    // GET /public-shares/<linkToken>/preview — the picture that a chat shows
+    // for the link. Anonymous like the items page; see `public-share-previews.ts`.
+    if (method === "GET") {
+      const linkToken = publicPreviewToken(rawPath);
+      if (linkToken !== null) {
+        return await answerPublicPreview(event.headers ?? {}, async () => {
+          const accountId = getAccountId(context.invokedFunctionArn);
+          const opened = await openPublicShare(linkToken, accountId, toClose);
+          return opened.ok ? opened.opened : null;
+        });
+      }
+    }
+
     // All other routes require /apps/{appId}/...
     const parsed = parseAppPath(rawPath);
     if (!parsed) return clientErr("Not found", 404);
@@ -5587,8 +5611,10 @@ async function handleEvent(
     //
     //   GET    [?labelKey=&labelValue= | ?recordId=]   list this app's shares,
     //                                                  or one source's
-    //   POST   { source, serves?, title, lifetime }    create
-    //   PATCH  /<id> { title?, lifetime?, rotateLink? } change
+    //   POST   { source, serves?, title, lifetime,     create
+    //            preview? }
+    //   PATCH  /<id> { title?, lifetime?, rotateLink?, change
+    //            preview?, seenPreviewVersion? }
     //   DELETE /<id>                                    stop sharing
     //
     // `source` is `{ kind: "label", key, value }` or `{ kind: "record",
@@ -5597,6 +5623,12 @@ async function handleEvent(
     // file record always serves its original, because it has no stand-in.
     // Every answer that carries a link names the cloud's main address as
     // `mainBaseUrl`.
+    //
+    // `preview` is the picture that a chat shows for the link (see
+    // `public-share-previews.ts`). A refused picture never stops a creation: the
+    // answer names the link, and the reason as `previewError`. A change of the
+    // picture, `null` to remove it, names the version that the device saw, and
+    // answers 409 with the link as it is when another device came first.
     //
     // Any of the owner's callers: a session through the app's server, a
     // signed-in desktop through its local data server, or a mobile app for its
@@ -5642,8 +5674,12 @@ async function handleEvent(
               ? { kind: "record", recordId }
               : undefined;
         const shares = await listOwnedShares(grantClient, owner, source);
+        const previews = await loadPreviewStates(
+          grantClient,
+          shares.map((share) => share.id),
+        );
         return ok({
-          publicShares: shares.map(ownerView),
+          publicShares: shares.map((share) => ownerView(share, previews.get(share.id) ?? null)),
           mayPublish: await mayPublish(),
           ...(await mainBaseUrlField()),
         });
@@ -5718,8 +5754,20 @@ async function handleEvent(
           nowMs,
           expiresAtMs: expiry.expiresAtMs,
         });
-        await insertShare(grantClient, share);
-        return ok({ publicShare: ownerView(share), ...(await mainBaseUrlField()) }, 201);
+        const preview = body.preview == null ? null : parsePreview(body.preview);
+        const picture = preview?.ok ? preview.picture : null;
+        await inTransaction("public-shares", grantClient, async () => {
+          await insertShare(grantClient, share);
+          if (picture) await changePreview(grantClient, share.id, null, picture);
+        });
+        return ok(
+          {
+            publicShare: ownerView(share, picture && previewStateOf(picture)),
+            ...(preview && !preview.ok ? { previewError: preview.message } : {}),
+            ...(await mainBaseUrlField()),
+          },
+          201,
+        );
       }
 
       if (shareId === null) return clientErr("Method not allowed", 405);
@@ -5727,8 +5775,14 @@ async function handleEvent(
       // Another person's share answers exactly as a missing one does.
       if (!existing) return clientErr("Not found", 404);
 
+      const previewNow = async () =>
+        (await loadPreviewStates(grantClient, [shareId])).get(shareId) ?? null;
+
       if (method === "GET") {
-        return ok({ publicShare: ownerView(existing), ...(await mainBaseUrlField()) });
+        return ok({
+          publicShare: ownerView(existing, await previewNow()),
+          ...(await mainBaseUrlField()),
+        });
       }
 
       if (method === "DELETE") {
@@ -5758,12 +5812,44 @@ async function handleEvent(
         }
         // Replacing the link kills the old URL and keeps the share.
         if (body.rotateLink === true) set.link_token = newLinkToken();
-        if (Object.keys(set).length === 0) return clientErr("Nothing to change", 400);
-        await updateOwnedShare(grantClient, owner, shareId, set);
-        return ok({
-          publicShare: ownerView({ ...existing, ...set }),
-          ...(await mainBaseUrlField()),
-        });
+        let picture: PreviewPicture | null | undefined;
+        const seen = body.seenPreviewVersion;
+        if (body.preview !== undefined) {
+          if (seen !== null && typeof seen !== "string") {
+            return clientErr("preview needs seenPreviewVersion (a version, or null for none)", 400);
+          }
+          const preview = body.preview === null ? null : parsePreview(body.preview);
+          if (preview && !preview.ok) return clientErr(preview.message, 400);
+          picture = preview && preview.picture;
+        }
+        const changesLink = Object.keys(set).length > 0;
+        if (!changesLink && picture === undefined) return clientErr("Nothing to change", 400);
+        let changed: boolean;
+        try {
+          changed = await inTransaction("public-shares", grantClient, async () => {
+            if (
+              picture !== undefined &&
+              !(await changePreview(grantClient, shareId, seen as string | null, picture))
+            ) {
+              return false;
+            }
+            if (changesLink) await updateOwnedShare(grantClient, owner, shareId, set);
+            return true;
+          });
+        } catch (err) {
+          // The member stopped the link after the read above.
+          if (isMissingLink(err)) return clientErr("Not found", 404);
+          throw err;
+        }
+        const publicShare = ownerView(
+          changed ? { ...existing, ...set } : existing,
+          await previewNow(),
+        );
+        if (!changed) {
+          const error = "Another device changed the preview picture first";
+          return ok({ error, code: "PREVIEW_CHANGED", publicShare }, 409);
+        }
+        return ok({ publicShare, ...(await mainBaseUrlField()) });
       }
 
       return clientErr("Method not allowed", 405);
@@ -7788,6 +7874,8 @@ interface OpenedPublicShare {
   readonly db: DatabaseAdapter;
   readonly grants: AccessGrants;
   readonly presence: BytePresence;
+  /** A connection as the creating app. */
+  readonly client: DatabaseClient;
 }
 
 /**
@@ -7867,7 +7955,7 @@ async function openPublicShare(
     has: (key) => storage.has(key),
     cache: presentKeyCache,
   });
-  return { ok: true, opened: { share, db, grants, presence } };
+  return { ok: true, opened: { share, db, grants, presence, client: grantClient } };
 }
 
 /** One page of an opened share's items, signed for a visitor. */

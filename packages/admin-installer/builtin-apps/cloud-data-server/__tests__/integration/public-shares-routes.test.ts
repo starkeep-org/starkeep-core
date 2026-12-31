@@ -13,6 +13,10 @@
  * Starkeep Drive's direct link (`GET /public-shares/<token>/file/<name>`) redirects
  * to a file's original, or to a photo's or a video's stand-in or original as
  * the share says, and never to an archived or missing original.
+ *
+ * A link may carry the picture that a chat shows for it. The picture's address
+ * (`GET /public-shares/<token>/preview`) gives it only while the link opens and
+ * still shows the record that the picture was made from.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
@@ -29,9 +33,11 @@ import {
   typeCategory,
 } from "@starkeep/protocol-primitives";
 import { PG_RAW_PARSERS } from "@starkeep/storage-aurora-dsql";
+import { ORIGIN_HEADER } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { __resetAccountAppsForTests } from "../../src/account-apps.js";
 import { storeOnlyApps } from "../account-apps-deps.js";
+import { jpeg, png, segment } from "../preview-pictures.js";
 import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
 import {
   createAppNodeWatermarks,
@@ -70,6 +76,7 @@ let takeOverlapRefusals: HandlerModule["__takeOverlapRefusalsForTests"];
 const tokens: Record<string, string> = {};
 let deviceToken: string;
 const DEVICE_CLIENT_ID = "test-device-client";
+const ORIGIN_SECRET = "o".repeat(32);
 let pg: PGlite;
 
 /** The hosts of the stored signing config, or null for one that nobody can read. */
@@ -83,6 +90,7 @@ beforeAll(async () => {
   process.env.S3_BUCKET = "fake-bucket";
   process.env.AWS_REGION = "us-east-1";
   process.env.CLOUDFRONT_SIGNING_PARAM = CF_SIGNING_PARAM;
+  process.env.STARKEEP_ORIGIN_SECRET = ORIGIN_SECRET;
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
   const mod = await import("../../src/api-handler.js");
@@ -1158,6 +1166,280 @@ describe("a record share", () => {
  * request as a role that holds the same rights to those tables as an install
  * gives.
  */
+describe("the picture that a chat shows for a link", () => {
+  interface State {
+    recordId: string;
+    contentHash: string;
+    version: string;
+  }
+  type Link = { id: string; linkToken: string; preview: State | null };
+
+  const pictureOf = (recordId: string, bytes = jpeg(), contentHash = ORIGINAL_HASH) => ({
+    recordId,
+    contentHash,
+    bytes: bytes.toString("base64"),
+  });
+
+  /** A chat app reads the picture, as the edge asks for it. */
+  async function picture(linkToken: string, headers = { [ORIGIN_HEADER]: ORIGIN_SECRET }) {
+    const res = await handler(
+      {
+        rawPath: `/public-shares/${linkToken}/preview`,
+        requestContext: { http: { method: "GET" } },
+        headers,
+      },
+      context,
+    );
+    return {
+      status: res.statusCode,
+      headers: res.headers!,
+      bytes: Buffer.from(res.body, res.isBase64Encoded ? "base64" : "utf8"),
+    };
+  }
+  const nothing = {
+    status: 404,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "public, max-age=60",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex",
+    },
+    bytes: Buffer.from("Not found"),
+  };
+
+  const change = (id: string, body: unknown, userId = A) =>
+    call(userId, "PATCH", `/data/public-shares/${id}`, body);
+  const listed = async (id: string) =>
+    ((await call(A, "GET", "/data/public-shares")).body["publicShares"] as Link[]).find(
+      (link) => link.id === id,
+    )!;
+  const stored = async () =>
+    (await pg.query(`SELECT share_id FROM public_sharing.public_share_previews`)).rows.length;
+
+  async function albumWithPicture() {
+    const { original } = await albumWithOnePhoto();
+    const link = (await share(A, { preview: pictureOf(original) })) as unknown as Link;
+    return { original, link };
+  }
+
+  it("arrives with the link, and every visitor of the link gets it as it was sent", async () => {
+    const { original, link } = await albumWithPicture();
+    expect(link.preview).toEqual({
+      recordId: original,
+      contentHash: ORIGINAL_HASH,
+      version: expect.stringMatching(/^[0-9a-f]{16}$/),
+    });
+    expect(await listed(link.id)).toMatchObject({ preview: link.preview });
+    expect(await picture(link.linkToken)).toEqual({
+      status: 200,
+      headers: { ...nothing.headers, "Content-Type": "image/jpeg" },
+      bytes: jpeg(),
+    });
+  });
+
+  it("keeps the transparency of a PNG", async () => {
+    const { original } = await albumWithOnePhoto();
+    const link = await share(A, { preview: pictureOf(original, png()) });
+    const got = await picture(link.linkToken);
+    expect(got.headers["Content-Type"]).toBe("image/png");
+    expect(got.bytes).toEqual(png());
+  });
+
+  it("never stops the link when the cloud refuses it, and the answer says why", async () => {
+    const { original } = await albumWithOnePhoto();
+    const withPlace = jpeg({ extra: [segment(0xe1, Buffer.from("Exif\0\0GPS", "latin1"))] });
+    for (const [preview, reason] of [
+      [pictureOf(original, withPlace), "The preview picture holds more than the picture"],
+      [pictureOf("r1"), "preview needs recordId (a record id)"],
+      [{ ...pictureOf(original), contentHash: "x" }, "preview needs contentHash"],
+      [{ ...pictureOf(original), bytes: "%%%%" }, "preview needs bytes"],
+      ["a picture", "preview needs recordId (a record id)"],
+    ] as const) {
+      const res = await call(A, "POST", "/data/public-shares", {
+        source: ALBUM_SOURCE,
+        title: "Summer",
+        preview,
+      });
+      expect(res.status).toBe(201);
+      expect(res.body["previewError"]).toContain(reason);
+      const link = res.body["publicShare"] as Link;
+      expect(link.preview).toBeNull();
+      expect((await visit(link.linkToken)).status).toBe(200);
+      expect(await picture(link.linkToken)).toEqual(nothing);
+    }
+  });
+
+  it("changes on one device only when that device saw the picture that is there", async () => {
+    const { original } = await albumWithOnePhoto();
+    const link = (await share()) as unknown as Link;
+    expect(link.preview).toBeNull();
+    const first = await change(link.id, {
+      preview: pictureOf(original),
+      seenPreviewVersion: null,
+    });
+    const { version } = (first.body["publicShare"] as Link).preview!;
+
+    // A device that still believes that the link has none, with a new title.
+    const second = png();
+    const late = await change(link.id, {
+      title: "Winter",
+      preview: pictureOf(original, second),
+      seenPreviewVersion: null,
+    });
+    expect(late.status).toBe(409);
+    expect(late.body).toMatchObject({
+      code: "PREVIEW_CHANGED",
+      publicShare: { title: "Summer", preview: { version } },
+    });
+    expect(await listed(link.id)).toMatchObject({ title: "Summer", preview: { version } });
+
+    const seen = await change(link.id, {
+      title: "Winter",
+      preview: pictureOf(original, second),
+      seenPreviewVersion: version,
+    });
+    expect(seen.body["publicShare"]).toMatchObject({ title: "Winter" });
+    expect((await picture(link.linkToken)).bytes).toEqual(second);
+
+    // The first device removes the picture that it saw, and then the one that is there.
+    expect((await change(link.id, { preview: null, seenPreviewVersion: version })).status).toBe(
+      409,
+    );
+    const now = (await listed(link.id)).preview!.version;
+    expect((await change(link.id, { preview: null, seenPreviewVersion: now })).status).toBe(200);
+    expect(await listed(link.id)).toMatchObject({ preview: null });
+    expect(await picture(link.linkToken)).toEqual(nothing);
+  });
+
+  it("is refused as a change, with nothing else changed", async () => {
+    const { original, link } = await albumWithPicture();
+    const { version } = link.preview!;
+    const damaged = pictureOf(original, jpeg().subarray(0, 40));
+    for (const body of [
+      { title: "Winter", preview: damaged, seenPreviewVersion: version },
+      { title: "Winter", preview: pictureOf(original) },
+    ]) {
+      expect((await change(link.id, body)).status).toBe(400);
+    }
+    expect(await listed(link.id)).toMatchObject({ title: "Summer", preview: { version } });
+  });
+
+  it("belongs to the link's owner alone", async () => {
+    const { original, link } = await albumWithPicture();
+    const body = { preview: null, seenPreviewVersion: link.preview!.version };
+    expect((await change(link.id, body, B)).status).toBe(404);
+    expect(
+      (
+        await change(
+          link.id,
+          { preview: pictureOf(original, png()), seenPreviewVersion: link.preview!.version },
+          B,
+        )
+      ).status,
+    ).toBe(404);
+    expect((await picture(link.linkToken)).bytes).toEqual(jpeg());
+  });
+
+  it("stays with the link when the owner replaces the address", async () => {
+    const { link } = await albumWithPicture();
+    const moved = (await change(link.id, { rotateLink: true })).body["publicShare"] as Link;
+    expect(moved.preview).toEqual(link.preview);
+    expect(await picture(link.linkToken)).toEqual(nothing);
+    expect((await picture(moved.linkToken)).status).toBe(200);
+  });
+
+  it("ends with the link, and none stays stored", async () => {
+    const { link } = await albumWithPicture();
+    await call(A, "DELETE", `/data/public-shares/${link.id}`);
+    expect(await picture(link.linkToken)).toEqual(nothing);
+    expect(await stored()).toBe(0);
+  });
+
+  it("is refused when it arrives while the link stops", async () => {
+    const { original } = await albumWithOnePhoto();
+    const link = await share();
+    let stop = true;
+    setDbFactory({
+      createClient: async () => ({
+        async query(text, values) {
+          // The other device's "Stop sharing" lands between the check and the picture.
+          if (stop && text.startsWith('insert into "public_sharing"."public_share_previews"')) {
+            stop = false;
+            await pg.query(`DELETE FROM public_sharing.public_shares`);
+          }
+          const result = await pg.query(text, values as unknown[] | undefined, {
+            parsers: PG_RAW_PARSERS,
+          });
+          return { rows: result.rows as Record<string, unknown>[] };
+        },
+        async end() {},
+      }),
+    });
+    const res = await change(link.id, { preview: pictureOf(original), seenPreviewVersion: null });
+    expect(res.status).toBe(404);
+    expect(await stored()).toBe(0);
+  });
+
+  it("is out of reach, with one answer, whatever ended the link or the photo's place in it", async () => {
+    const { original, link } = await albumWithPicture();
+    expect(await picture("A".repeat(22))).toEqual(nothing);
+
+    const undo = async (sql: string, back: string) => {
+      await pg.exec(sql);
+      __resetAccountAppsForTests();
+      expect(await picture(link.linkToken), sql).toEqual(nothing);
+      await pg.exec(back);
+      __resetAccountAppsForTests();
+      expect((await picture(link.linkToken)).status, back).toBe(200);
+    };
+    await undo(
+      `UPDATE public_sharing.public_shares SET expires_at_ms = 1`,
+      `UPDATE public_sharing.public_shares SET expires_at_ms = NULL`,
+    );
+    await undo(
+      `DELETE FROM public_sharing.app_capabilities WHERE app_id = 'photos'`,
+      `INSERT INTO public_sharing.app_capabilities (app_id) VALUES ('photos')`,
+    );
+    await undo(
+      `INSERT INTO platform.accounts (user_id, all_apps) VALUES ('${A}', false)`,
+      `DELETE FROM platform.accounts`,
+    );
+    await undo(
+      `UPDATE common_data.record_labels SET deleted_at = 'x' WHERE record_id = '${original}'`,
+      `UPDATE common_data.record_labels SET deleted_at = NULL`,
+    );
+    await undo(
+      `UPDATE common_data.record_labels SET value = 'another' WHERE record_id = '${original}'`,
+      `UPDATE common_data.record_labels SET value = '${ALBUM}'`,
+    );
+    await call(A, "DELETE", `/data/records/${original}`);
+    expect(await picture(link.linkToken)).toEqual(nothing);
+  });
+
+  it("shows only the link's own photo on a link to one photo", async () => {
+    const { original } = await albumWithOnePhoto();
+    const other = await register(A, {
+      type: "image/jpeg",
+      contentType: "image/jpeg",
+      contentHash: BARE_HASH,
+      sizeBytes: 1,
+      fileName: "other.jpg",
+    });
+    const source = { kind: "record", recordId: original };
+    const own = await share(A, { source, preview: pictureOf(original) });
+    expect((await picture(own.linkToken)).status).toBe(200);
+    const wrong = await share(A, { source, preview: pictureOf(other) });
+    expect(await picture(wrong.linkToken)).toEqual(nothing);
+  });
+
+  it("answers through the edge alone, which keeps a copy for a minute", async () => {
+    const { link } = await albumWithPicture();
+    expect(await picture(link.linkToken, {} as never)).toEqual(nothing);
+    expect(await picture(link.linkToken, { [ORIGIN_HEADER]: "guess" })).toEqual(nothing);
+  });
+});
+
 describe("an app that may read some media types only (STA-477)", () => {
   const ROLE = "sktest_app_photos";
   const SCHEMAS = "common_data, platform, public_sharing, app_data";

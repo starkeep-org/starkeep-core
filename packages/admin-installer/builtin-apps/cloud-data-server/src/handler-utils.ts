@@ -33,6 +33,8 @@ export interface APIGatewayResponse {
   /** HTTP API payload v2 sends each entry as its own `Set-Cookie`. */
   cookies?: string[];
   body: string;
+  /** Set for a body that is no text. The gateway then sends the bytes. */
+  isBase64Encoded?: boolean;
 }
 
 // Minimal subset of the Lambda invocation context we rely on. The full type

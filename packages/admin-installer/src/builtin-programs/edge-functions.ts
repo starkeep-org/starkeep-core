@@ -471,11 +471,25 @@ var NOT_FOUND = {
 /**
  * The `/public-shares/*` behavior's function. Public-share pages are HTML, so
  * an own address must not serve them in the app's origin (CLOUD-RUN-078).
+ *
+ * The function also gives each link's preview picture one address, whatever
+ * version, ending or query a visitor asks for, so the edge keeps one copy of it
+ * and the cloud reads the picture once a minute. Any address but those of a
+ * link's items, file and picture answers 404 here, because the cache takes
+ * each other spelling, such as `%70review`, for a page of its own.
  */
 export function mainAddressOnlyFunctionCode(opts: EdgeFunctionOptions): string {
   return `${refuseOwnAddresses(opts)}
 function handler(event) {
-  return underDomain(event.request) ? NOT_FOUND : event.request;
+  var request = event.request;
+  if (underDomain(request)) return NOT_FOUND;
+  var m = request.uri.match(/^(\\/public-shares\\/[A-Za-z0-9_-]+\\/)(items|file\\/[^/]+|preview\\/[^/]+)$/);
+  if (!m) return NOT_FOUND;
+  if (m[2].indexOf("preview/") === 0) {
+    request.uri = m[1] + "preview";
+    request.querystring = {};
+  }
+  return request;
 }`;
 }
 

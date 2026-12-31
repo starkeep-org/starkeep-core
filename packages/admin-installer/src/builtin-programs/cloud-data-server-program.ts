@@ -1437,6 +1437,15 @@ export function buildCloudDataServerProgram(
       target: pulumi.interpolate`integrations/${integration.id}`,
     });
 
+    // The picture that a chat shows for a link. Anonymous likewise, and the
+    // handler answers it through CloudFront only, whose function drops the
+    // version that a page puts behind this path.
+    new aws.apigatewayv2.Route("route-public-share-preview", {
+      apiId: api.id,
+      routeKey: "GET /public-shares/{linkToken}/preview",
+      target: pulumi.interpolate`integrations/${integration.id}`,
+    });
+
     // The deployment's settings. The handler answers for Starkeep Drive only,
     // before any role is assumed.
     new aws.apigatewayv2.Route("route-deployment-settings", {
@@ -1618,11 +1627,12 @@ export function buildCloudDataServerProgram(
     });
 
     // The public-share pages' function: they are HTML, so no own address
-    // serves them.
+    // serves them. It also gives a link's preview picture one address.
     const mainAddressOnly = new aws.cloudfront.Function("main-address-only", {
       name: `${ctx.stackPrefix}-main-address-only`,
       runtime: "cloudfront-js-2.0",
-      comment: "Refuses the public-share pages on every own address.",
+      comment:
+        "Refuses the public-share pages on every own address, and gives a picture one address.",
       publish: true,
       code: mainAddressOnlyFunctionCode(edgeOpts),
     });
@@ -1994,7 +2004,8 @@ export function buildCloudDataServerProgram(
           // Public-share items pages. Anonymous by design: no trusted key
           // group and no signed-out redirect, which would send a visitor to
           // a sign-in page they have no account for. The function refuses
-          // them on every own address, as they are pages.
+          // them on every own address, as they are pages, and gives each
+          // link's preview picture one address, so the edge keeps one copy.
           pathPattern: "/public-shares/*",
           targetOriginId: gatewayOriginId,
           viewerProtocolPolicy: "redirect-to-https",

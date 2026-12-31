@@ -16,6 +16,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Kysely } from "kysely";
 import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { postgresCompiler, withOccRetry, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
+import { inTransaction } from "./in-transaction.js";
 import { forgetViewsOf, LIBRARY_VIEWS_ROUTE, offerOfManifest, VIEW_ID } from "./library-views.js";
 import type { OwnScope } from "./request-scope.js";
 
@@ -182,7 +183,7 @@ async function invite(
     created_at_ms: nowMs,
     accepted_at_ms: null,
   };
-  await inTransaction(client, async () => {
+  await inTransaction("library-views", client, async () => {
     await rowsOf(client, compiler.insertInto(TABLE).values(row).compile());
     // An expired invitation opens nothing, and nobody sees it any more.
     await rowsOf(
@@ -224,7 +225,7 @@ async function accept(
   if (code === null) return gone;
   const hash = hashOf(code);
 
-  const accepted = await inTransaction(client, async () => {
+  const accepted = await inTransaction("library-views", client, async () => {
     const [invitation] = await rowsOf<Pick<ViewRow, "owner_user_id">>(
       client,
       compiler
@@ -288,7 +289,7 @@ async function end(
   { personId, appId }: OwnScope,
   id: string,
 ): Promise<LibraryViewAnswer> {
-  const ended = await inTransaction(client, async () => {
+  const ended = await inTransaction("library-views", client, async () => {
     const [row] = await rowsOf<ViewRow>(
       client,
       compiler
@@ -318,19 +319,4 @@ async function end(
   });
   if (ended) forgetViewsOf([ended.owner_user_id, ended.viewer_user_id ?? ""]);
   return { status: 200, body: {} };
-}
-
-/** Run `work` in one transaction, again from its start when another writer came first. */
-function inTransaction<T>(client: DatabaseClient, work: () => Promise<T>): Promise<T> {
-  return withOccRetry("library-views", async () => {
-    await client.query("BEGIN");
-    try {
-      const result = await work();
-      await client.query("COMMIT");
-      return result;
-    } catch (err) {
-      await client.query("ROLLBACK").catch(() => {});
-      throw err;
-    }
-  });
 }
