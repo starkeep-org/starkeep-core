@@ -63,20 +63,31 @@ const carried = () => exchanges.map((one) => one.shared !== undefined);
 const fails = (error: Error) => () => {
   throw error;
 };
-/** A sync of the engine with this many exchanges. */
+/** An exchange that pushes a personal row. */
+const push = { watermarks: position, appSyncableRows: [{}] } as unknown as SyncExchangeRequest;
+/** A sync of the engine with this many exchanges that only fetch. */
 const rounds = (one: ReturnType<typeof transport>, count: number) => async () => {
   for (let i = 0; i < count; i += 1) await one.exchange({ watermarks: position, limit: 50 });
   return "done";
 };
 
 describe("a sync", () => {
-  it("carries the shared part in its first exchange, and sends no more at rest", async () => {
+  it("carries the shared part in each exchange without a personal row, and sends no more at rest", async () => {
     const one = transport();
-    expect(await one.sync(rounds(one, 3), running)).toBe("done");
-    expect(carried()).toEqual([true, false, false]);
-    expect(taken).toEqual([[0, answer]]);
+    const pushing = async () => {
+      await rounds(one, 2)();
+      await one.exchange(push);
+      return rounds(one, 1)();
+    };
+    expect(await one.sync(pushing, running)).toBe("done");
+    expect(carried()).toEqual([true, true, false, true]);
+    expect(taken).toEqual([
+      [0, answer],
+      [1, answer],
+      [3, answer],
+    ]);
     await one.sync(rounds(one, 1), running);
-    expect(carried()).toEqual([true, false, false, true]);
+    expect(carried().slice(4)).toEqual([true]);
     // The check of the engine compares personal rows alone.
     await one.exchange({ watermarks: {}, requestDigest: true });
     expect(carried().at(-1)).toBe(false);
@@ -89,9 +100,9 @@ describe("a sync", () => {
       { moved: true, more: true },
       { moved: true, more: false },
     ];
-    await one.sync(rounds(one, 2), running);
-    expect(carried()).toEqual([true, false, true, true]);
-    expect(exchanges[2]).toMatchObject({ watermarks: {}, limit: 0 });
+    await one.sync(rounds(one, 1), running);
+    expect(carried()).toEqual([true, true, true]);
+    expect(exchanges[1]).toMatchObject({ watermarks: {}, limit: 0 });
   });
 
   it("ends when a round moves nothing, so a change that the cloud puts off waits for the next sync", async () => {
@@ -156,6 +167,8 @@ describe("a fault", () => {
       "The app's shared entries did not sync: no",
     );
     expect(finished).toBe(true);
+    // The rest of the sync goes on without the part.
+    expect(carried().slice(1)).toEqual([false, false]);
     expect(exchanges).toHaveLength(3);
     expect(taken).toEqual([]);
   });
@@ -190,15 +203,16 @@ describe("a fault", () => {
     expect(taken).toHaveLength(3);
   });
 
-  it("of a personal row leaves the shared part a request of its own", async () => {
+  it("of a pushed row does not reach the shared part, which travels without it", async () => {
     cloud = [fails(new SyncRefusedError("the row"))];
     const one = transport();
     const splitting = async () => {
-      await rounds(one, 1)().catch(() => {});
-      return rounds(one, 1)();
+      await one.exchange(push).catch(() => {});
+      return one.exchange(push);
     };
     await one.sync(splitting, running);
-    expect(carried()).toEqual([true, false, true]);
+    // No exchange of the engine carried the part, so one follows for it alone.
+    expect(carried()).toEqual([false, false, true]);
     expect(taken).toHaveLength(1);
   });
 });

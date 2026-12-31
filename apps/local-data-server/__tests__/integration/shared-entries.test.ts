@@ -188,6 +188,68 @@ describe("the sync of an app with a copy", () => {
     }
   });
 
+  it("brings shared entries both ways while the app's own files still load (SYNC-1019)", async () => {
+    const wide = structuredClone(MANIFEST);
+    (wide.infraRequirements.appSpecificSyncable as { files?: boolean }).files = true;
+    const cloud = await startFakeCloud({ person: { id: "sam" }, sharedEntries: shared });
+    cloud.installApp(wide);
+    const server = await startLocalDataServer({
+      config: { apiGatewayUrl: cloud.url, pullIntervalMs: 600_000, pushDebounceMs: 50 },
+    });
+    try {
+      const app = await installApp(server, wide);
+      const fresh = { personId: "sam", cloud, server, app };
+      await syncNow(fresh);
+      // One request brings about 25 MB of files.
+      for (let i = 0; i < 40; i += 1) {
+        await cloud.setAppFile(APP, `f${i}`, Buffer.alloc(3_000_000, i + 1), "image/png");
+      }
+      cloud.latency.exchangeDelayMs = 300;
+      cloud.clearExchangeLog();
+      let over = false;
+      const sync = syncNow(fresh).then(() => (over = true));
+      await eventually(() => expect(cloud.exchangeLog.length).toBeGreaterThan(0));
+      await online("kim").add("todos", { id: "file1", title: "From Kim" });
+      await addSharedEntry(APP, "todos", { id: "file2", title: "From Sam" }, callerOf(fresh));
+      await eventually(async () => {
+        expect(titles(fresh)).toContain("From Kim");
+        const everywhere = await online("kim").list("todos");
+        expect(everywhere.map((row) => row["title"])).toContain("From Sam");
+      }, 20_000);
+      expect(over).toBe(false);
+      await sync;
+    } finally {
+      await server.stop();
+      await cloud.close();
+    }
+  }, 60_000);
+
+  it("sends a change that comes during a sync without another trigger, also after a restart", async () => {
+    const everywhere = async () => (await online("kim").list("todos")).map((row) => row["title"]);
+    sam.cloud.latency.exchangeDelayMs = 300;
+    try {
+      const sync = syncNow(sam);
+      await addSharedEntry(APP, "todos", { id: "own1", title: "During a sync" }, callerOf(sam));
+      await sync;
+      await eventually(async () => expect(await everywhere()).toContain("During a sync"));
+      // The server stops while the request without the second change is under way.
+      sam.cloud.clearExchangeLog();
+      await addSharedEntry(APP, "todos", { id: "own2", title: "First" }, callerOf(sam));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await addSharedEntry(APP, "todos", { id: "own3", title: "Stopped early" }, callerOf(sam));
+      await sam.server.stopKeepData();
+      expect(await everywhere()).not.toContain("Stopped early");
+      sam.server = await startLocalDataServer({
+        starkeepDir: sam.server.starkeepDir,
+        signIn: false,
+        env: { STARKEEP_COGNITO_ENDPOINT: sam.cloud.cognitoEndpoint },
+      });
+      await eventually(async () => expect(await everywhere()).toContain("Stopped early"));
+    } finally {
+      sam.cloud.latency.exchangeDelayMs = 0;
+    }
+  }, 60_000);
+
   it("takes the copy away with the app, and keeps the personal rows (ACCESS-995)", async () => {
     await syncNow(kim);
     await addDraft(kim, "d2");
