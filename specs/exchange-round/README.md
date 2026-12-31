@@ -153,7 +153,7 @@ The request now has the same limit in bytes as the answer. The models `request-*
 - A shorter version of the row ends the wait (`request-witness-shortened`). When the large version replaced one that never left, the older one is gone.
 - The deletion of the row does not end the wait. A deletion keeps the texts of the row, so it is too large as well (`finding-request-delete`, STA-639).
 
-`OutboundRepair.tla` puts such a row beside a repair (`repair-large`). A row that the cloud lost comes back, because the rows before the large one have a request of their own (`repair-finding-size` without the limit). A check judges beside the large row, because a 413 counts as the cloud's answer to the push (`repair-finding-outage` with a 413 as an outage).
+`OutboundRepair.tla` puts such a row beside a repair (`repair-large`). A row that the cloud lost comes back, because the rows before the large one have a request of their own. Without the limit, an earlier row shares the request of the large one (`repair-finding-size`). A lost row then never arrives, and an earlier new row keeps every check from judging. A check judges beside the large row, because a 413 counts as the cloud's answer to the push (`repair-finding-outage` with a 413 as an outage).
 
 A repair ends beside the large row. After some refusals the row stands still, and a round with a repair then leaves it out. Without that rule, two repairs would stay until the row gets shorter, and each sync would send them again:
 
@@ -319,7 +319,7 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | repair-mutant-away               | an outage counts as a refusal                                               | NoRowForgotten      | 2,323           | 22    |
 | repair-witness-gives-up          | a refused repair ended, and the new rows went out                           | reached             | 2,210           | 28    |
 | repair-large                     | a new row that is too large beside a repair; 2 losses, 1 stop               | pass                | 27,176          | 48    |
-| repair-finding-size              | before the limit: a lost row shares its request with the large row          | AllButBehindArrive  | 1,365           | -     |
+| repair-finding-size              | before the limit: an earlier row shares its request with the large row      | AllButBehindArrive  | 1,365           | -     |
 | repair-finding-outage            | before the change: a 413 counts as an outage, so no check judges            | AllButBehindArrive  | 1,119           | -     |
 | repair-proxy-outage              | a proxy answers 413 for a while, and a 413 counts as an outage              | pass                | 7,697           | 42    |
 | repair-limit-proxy               | the code today: the same proxy ends a repair, a known limit                 | NoRowForgotten      | about 4,300     | 29    |
