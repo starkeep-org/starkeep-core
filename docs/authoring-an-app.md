@@ -658,24 +658,44 @@ Follow these rules:
   without `"in": "groups"`.
 - Let the owner pick people from `listPeople` without `ids`. It lists the users of
   the app who have a name, and a right for anybody else gets a 400.
-- After a lost answer, call `createGroup` again with the same ID. You get the same
-  group.
+- Make the ID on the page when the page shows a new group before your server
+  answers. `newGroupId` and the check `isGroupId` also stand in
+  `@starkeep/app-client/browser`. After a lost answer, call `createGroup` again
+  with the same ID. You get the same group.
+- Pass the ID of a group from your own address as it is. A text that is no group's
+  ID gets the answer `no-group`, and the client sends no request.
 - Expect `no-group` at any time, because the owner can take a right away while the
   page is open. Show the list of groups again.
-- Tell entries of `listEntriesOfAllGroups` apart by `group_id` and the key. Two
-  groups can each hold an entry with one key. The function takes no joins and no
+- Name the group in each address of your app that leads to an entry, such as
+  `/projects/:project/tasks/:id`. A key is unique only inside its group, and
+  everybody who can write in a group can add an entry with a key from another
+  group. An address without the group can therefore open or change an entry of the
+  wrong group.
+- Tell entries apart by `group_id` and the key on a page that joins groups, also in
+  the keys of a list and in a cache. `listEntriesOfAllGroups` takes no joins and no
   aggregates. Follow `pageToken` until it is `null`, or some groups miss their
   entries.
+- Store an entry about two groups, such as a relation between the tasks of two
+  projects, in one of the groups. The people of the other group do not see the
+  entry, and only a person who can write in its own group removes it. The owner of
+  the other group cannot remove it either. Show on the page in which group the
+  entry stands and who can remove it.
 - To move an entry into another group, add it there and delete the old one. The
   person who moves the entry becomes its author.
 - Keep files out of groups. A shared file belongs to all users of the app, and
   Starkeep does not know to which group it belongs. If an entry of a group names a
   file, your app has to check the person's place in the group before each call.
 
-Groups need the cloud, so on a computer each call answers `cloudRequired`. A table
-cannot have both `"in": "groups"` and `"offline": true`. An update cannot turn a
-table with groups into a table of all users, or the reverse. When the app goes and
-its data stays, the groups and their people stay, too.
+Groups need the cloud, so on a computer each call for a group answers
+`cloudRequired`. **You cannot try groups on a computer today:** the local data
+server keeps none, and `createFakeSharedData` of Starkeep's test kit knows none.
+Install the app in your cloud and sign in as two people who may use it. For the
+tests of your app, put the calls for groups into one module and replace the module
+with a stand-in of your own.
+
+A table cannot have both `"in": "groups"` and `"offline": true`. An update cannot turn
+a table with groups into a table of all users, or the reverse. When the app goes
+and its data stays, the groups and their people stay, too.
 
 #### Files that all users of your app keep together (cloud target only)
 
