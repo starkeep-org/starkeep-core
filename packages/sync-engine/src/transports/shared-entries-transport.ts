@@ -20,11 +20,14 @@ import type { SyncExchangeRequest, SyncExchangeResponse, SyncTransport } from ".
 export interface SharedEntriesPart<Sent = unknown> {
   /** The part of the next exchange, or null when the app or the person wants none. */
   request(): { readonly request: SharedExchangeRequest; readonly sent: Sent } | null;
-  /** Lay an answer over the copy, whole or not at all. */
+  /**
+   * Lay an answer over the copy, whole or not at all. `unanswered` stands for an
+   * answer that tells the copy nothing. The next sync asks again.
+   */
   take(
     sent: Sent,
     answer: SharedExchangeAnswer,
-  ): { readonly moved: boolean; readonly more: boolean };
+  ): { readonly moved: boolean; readonly more: boolean; readonly unanswered?: true };
   /** The cloud refuses the app to the signed-in account. */
   refused(): void;
 }
@@ -38,8 +41,8 @@ export interface SharedEntriesTransport extends SyncTransport {
   sync<T>(personal: () => Promise<T>, signal: { readonly aborted: boolean }): Promise<T>;
   /**
    * Whether the last sync without a fault ended with an answer that leaves
-   * nothing. It is false when the cloud puts a change off, and when the sync
-   * stopped before the last entry.
+   * nothing. It is false when the cloud puts a change off or says nothing about
+   * the entries, and when the sync stopped before the last entry.
    */
   readonly inStep: boolean;
 }
@@ -90,9 +93,10 @@ export function createSharedEntriesTransport<Sent>(
     if (!carries) return response;
     outcome = { moved: false, more: false };
     const { shared } = response;
+    if (built === null) return response;
     // A cloud from before shared entries on computers answers without the part.
-    if (built === null || shared === undefined) return response;
-    if ("error" in shared) failure = shared.error;
+    if (shared === undefined) outcome = { ...outcome, unanswered: true };
+    else if ("error" in shared) failure = shared.error;
     else outcome = guarded(() => part.take(built.sent, shared)) ?? outcome;
     return response;
   }
@@ -121,7 +125,7 @@ export function createSharedEntriesTransport<Sent>(
         }
         if (failure !== null)
           throw new SyncError(`The app's shared entries did not sync: ${failure}`);
-        inStep = last !== null && !last.more;
+        inStep = last !== null && !last.more && !last.unanswered;
         return result;
       } finally {
         syncing = false;

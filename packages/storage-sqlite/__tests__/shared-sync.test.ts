@@ -471,7 +471,8 @@ describe("an answer", () => {
     const before = everything();
     deleteAppSyncableNamespace(db, APP);
     const kept = answerTo({ result: "kept", entry: cloudEntry("1", "Bread") });
-    expect(take(kept, sent)).toEqual({ changed: false, moved: false, more: false });
+    const nothing = { changed: false, moved: false, more: false, unanswered: true };
+    expect(take(kept, sent)).toEqual(nothing);
     expect(buildSharedRequest(db, ANNA)).toBeNull();
     expect(everything()).toEqual(before);
     // The app comes back, and both changes go to the cloud.
@@ -484,7 +485,7 @@ describe("an answer", () => {
     await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
     const { sent } = request();
     const late = answerWith({ news: [cloudEntry("2", "Salt")] });
-    const nothing = { changed: false, moved: false, more: false };
+    const nothing = { changed: false, moved: false, more: false, unanswered: true };
     deleteAppSyncableNamespace(db, APP);
     dropSharedCopies(db, APP);
     expect(take(late, sent)).toEqual(nothing);

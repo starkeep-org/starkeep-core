@@ -2420,9 +2420,11 @@ other devices: `POST /sync/now?rows_only=1` exchanges the rows of common data
 and of your app with the cloud. `perApp` in the answer holds `rowsComplete` for
 the two channels, `starkeep-drive` for common data and your app's id. The rows of
 your app include the entries of its shared tables with `"offline": true`.
-`rowsComplete` is false while sync is paused, and while the cloud has not taken a
-change of this computer. The request waits for no upload. It waits for a sync that
-already runs, which can still download files, so give the request a time limit.
+`rowsComplete` is false while sync is paused, while the cloud has not taken a
+change of this computer, and while the cloud does not answer about the shared
+entries, for example before its update. The request waits for no upload. It waits
+for a sync that already runs, which can still download files, and for all shared
+entries that the computer lacks, so give the request a time limit.
 
 ## 10. Who authenticates the end user in your app
 
