@@ -1546,7 +1546,7 @@ Scenario Outline: [APP-DATA-765] An app developer's page cannot reach shared fil
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > opens no shared file without the mark of the app's server (APP-DATA-765)"
   # Test: packages/app-client/__tests__/shared-files.test.ts › "a shared file > stays closed to a page that asks through the data proxy (APP-DATA-765)"
   # Note: The app's server decides who may open a file. The data proxy of the app client forwards what a page asks for, so it must not reach shared files, also when the app was built with an older app client.
-  Given an app developer's app keeps shared files and offers its page the data proxy
+  Given an app developer's app keeps files for all its users and in groups, and offers its page the data proxy
   And a member who is signed in to the app changes the page's program
   When the page <attempt> to start an upload, to confirm, to open or to remove a shared file
   Then the page receives a refusal
@@ -1703,6 +1703,157 @@ Scenario: [APP-DATA-775] A cloud operator can bring back a shared file that a me
   Given a member removed a shared file of 20 MB more than 30 days ago
   When the cloud operator looks at the earlier versions of the file in the AWS console
   Then the cloud operator finds the file's bytes
+```
+
+### Files that belong to a group
+
+An app that names groups under `files` of `infraRequirements.appSharedData` keeps files in its groups, such as the attachments of a private project. The app's server names the group in the same four requests as for a file of all users. Starkeep checks the person's place in the group at each one, so an app's own check only shapes the page. The refusals live in [users-and-access.md](users-and-access.md) (ACCESS-1184, ACCESS-1190 and ACCESS-1195), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-782 and APP-LIFE-1191 to APP-LIFE-1193).
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1180] A member who can only read a project opens the files that others attached to its tasks
+  # Intent: confirmed
+  Given another member attached "sketch.png" to a task of the project "Trip to Boston" before the member could see the project
+  When the project's owner gives the member the right to read, and the member opens the task
+  Then the page shows the picture with the bytes that the other member chose
+  And the member sees each file that somebody attaches later at the next load
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1181] An app developer's app adds and removes the files of a group for a person who can write in it
+  # Intent: confirmed
+  # Note: APP-DATA-1189 states what a person who can write may do with a file that somebody else uploaded.
+  Given an app developer's app keeps files in groups, and acts for a person who <right>
+  When the app <change>
+  Then the app receives a success
+  And at the next load everybody in the group <result>
+
+  Examples:
+    | right                  | change                                                   | result                 |
+    | can write in the group | starts an upload, sends the bytes and confirms the file  | opens the file         |
+    | can write in the group | removes a file that the person uploaded                  | no longer has the file |
+    | owns the group         | starts an upload, sends the bytes and confirms the file  | opens the file         |
+    | owns the group         | removes a file that another person in the group uploaded | no longer has the file |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1182] An app developer's app gets a refusal when a person who can only read a group changes its files
+  # Intent: confirmed
+  Given an app developer's app keeps files in groups, and acts for a person who can only read a group
+  And <situation>
+  When the app <attempt>
+  Then the app receives a forbidden answer with the code "read-only"
+  And everybody in the group opens the same files as before
+
+  Examples:
+    | situation                                                                        | attempt                       |
+    | the group holds a file that another person uploaded                              | starts an upload in the group |
+    | the group holds a file that another person uploaded                              | removes the file              |
+    | the group holds a file that the person uploaded while able to write              | removes the file              |
+    | the owner took the right to write after the bytes of the person's upload arrived | confirms the file             |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1183] A member whom the owner takes off a project reaches none of its files with the next request
+  # Intent: confirmed
+  # Note: A link that the member already holds ends by itself, as APP-DATA-766 states. Nobody can take back what the member saw or saved before.
+  Given the member can write in another member's project, uploaded one of its two files, and has the project open
+  When the other member takes the member off the project, and the member then <action>
+  Then the member learns that the project is not there
+  And the others in the project still open both files
+
+  Examples:
+    | action                                    |
+    | opens the task with the files again       |
+    | removes the file that the member uploaded |
+    | attaches another file to the task         |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1185] An app developer's app reaches a file only through the group to which the file belongs
+  # Intent: confirmed
+  # Note: The id of a file stands in every link, so a person can know the id of a file that the person may no longer open.
+  Given an app developer's app keeps files for all users of the app and in groups
+  And the app acts for a person who can write in the group "Garden", and knows the id of <file>
+  When the app names <address> and asks for a link to the file, confirms the file and removes it
+  Then the app receives no link, and a not-found answer to the other two requests
+  And the file still opens for everybody who could open it before
+
+  Examples:
+    | file                                                                   | address   |
+    | a file of the group "Trip", in which the person can write, too         | "Garden"  |
+    | a file of the group "Trip", which the person uploaded before losing it | "Garden"  |
+    | a file of the group "Trip"                                             | all users |
+    | a file of all users of the app                                         | "Garden"  |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1186] A member who deletes a project closes its files for everybody
+  # Intent: confirmed
+  # Note: A link that somebody already holds ends by itself, as APP-DATA-766 states.
+  Given the member owns the projects "Trip to Boston" and "Garden", each with a file, and another member can write in both
+  When the member deletes "Trip to Boston"
+  Then neither member gets the file of "Trip to Boston" from an open page or at the next load
+  And a file that the other member was attaching to "Trip to Boston" is not kept
+  And both members still open the file of "Garden"
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1187] A member attaches files again after the deletion of a project whose files had filled the app
+  # Intent: unclear
+  # Note: The storage of a real deployment keeps the deleted files as earlier versions, as for a file that somebody removes alone.
+  Given the files of the member's project "Trip" take almost all the room that the app has for files
+  And another member cannot attach a picture to a task of the project "Garden", because the room is full
+  When the member deletes "Trip"
+  And the other member attaches the picture again
+  Then the picture opens for everybody in "Garden"
+  And every file of the app's other projects still opens
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1188] A member cannot attach a file when the files of all projects together fill the app
+  # Intent: unclear
+  # Note: The app counts the files of every group and of all its users together. The refusal names no project and no person.
+  Given the files in another member's private project take almost 1 GB, and the member's own project holds no file
+  When the member attaches a picture that would exceed 1 GB to a task of the own project
+  Then the app says that the files of the app already hold 1 GB
+  And every file that was there still opens
+  When the other member removes enough files, and the member attaches the picture again
+  Then the picture opens
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1189] A member who can write in a project removes a file that another member attached
+  # Intent: unclear
+  # Note: An app can hold back more, such as the file of another person's comment.
+  Given two members can write in a third member's project, and one of them attached a picture to a task
+  When the other one removes the picture
+  Then nobody in the project sees the picture any more
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1194] An app developer's app that keeps files in groups alone stores and opens no file for all users
+  # Intent: confirmed
+  # Note: A forgotten group in one call therefore never puts the file of a private project where every user of the app could open it.
+  Given an app developer's manifest declares files in groups alone
+  When the app <request> and names no group
+  Then the app receives a not-found answer
+  And no upload starts, and no user of the app outside the group gets a link
+
+  Examples:
+    | request                              |
+    | starts an upload                     |
+    | asks for a link to a file of a group |
+    | removes a file of a group            |
 ```
 
 ## App-private files
