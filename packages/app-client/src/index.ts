@@ -73,6 +73,18 @@ export {
   signedInPerson,
 } from "./shared-data";
 export {
+  type AppGroup,
+  type GroupEntry,
+  type GroupRight,
+  createGroup,
+  deleteGroup,
+  listEntriesOfAllGroups,
+  listGroups,
+  newGroupId,
+  removeGroupMember,
+  setGroupMember,
+} from "./groups";
+export {
   keepSharedFile,
   removeSharedFile,
   sharedFileLinks,
