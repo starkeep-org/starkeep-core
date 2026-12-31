@@ -382,6 +382,13 @@ describe("the owner of a group", () => {
       expect(answer.body["error"]).toEqual(expect.any(String));
     }
     expect((await ask("olga", "DELETE", `/${TRIP}/members/olga`)).status).toBe(400);
+    // Max may use the app, but no admin typed a name, so no list of people shows Max.
+    await cloud.allow("max", undefined);
+    const nameless = await ask("olga", "PUT", `/${TRIP}/members/max`, { can: "read" });
+    expect(nameless).toEqual({
+      status: 400,
+      body: { error: "The app's list of people does not name this person" },
+    });
     expect(await everything()).toEqual(before);
   });
 

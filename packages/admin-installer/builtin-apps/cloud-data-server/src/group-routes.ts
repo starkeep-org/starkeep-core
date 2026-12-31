@@ -167,7 +167,8 @@ async function answerGroup(
   return overTheLists(async () => {
     const platform = await connections.openPlatform();
     const [account] = await loadAccountNames(platform, appId, [person]);
-    if (!account?.hasApp) return clientErr("This person does not use the app", 400);
+    if (!account?.hasApp)
+      return clientErr("The app's list of people does not name this person", 400);
     await setPlace(platform, group, person, can as GroupRight);
     return ok({});
   });
