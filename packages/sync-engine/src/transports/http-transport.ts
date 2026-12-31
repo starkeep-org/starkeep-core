@@ -231,12 +231,14 @@ function sanitizeExchangeResponse(body: unknown): SyncExchangeResponse {
 }
 
 /**
- * Whether an error answer comes from the cloud's own code, which names an
+ * Whether an error answer refuses the push itself. The cloud's own code names an
  * `error` in a JSON body. A gateway's own answer, such as the one for a
- * function that ran out of time, names none.
+ * function that ran out of time, names none and says nothing about the push. The
+ * one exception is 413: the same push is too large at every try.
  */
 function isRefusal(status: number, body: string): boolean {
   if (status === 429 || status === 503) return false;
+  if (status === 413) return true;
   try {
     return typeof (JSON.parse(body) as { error?: unknown } | null)?.error === "string";
   } catch {
