@@ -261,12 +261,6 @@ export async function createWorld(pg: PGlite) {
           where: { id },
         });
       },
-      async remove(id: string, table: Table = "albums"): Promise<void> {
-        const timestamp = clock.now();
-        const time = serializeHLC(timestamp);
-        const row = { deleted_at: time, updated_at: time };
-        await applier.apply({ timestamp, appId: APP, table, op: "delete", row, where: { id } });
-      },
       async add(
         id: string,
         title: string,
