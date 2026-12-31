@@ -175,6 +175,7 @@ import {
   type StoredStop,
 } from "./check-schedule.js";
 import { SyncRefusedError } from "./errors.js";
+import { MAX_REQUEST_BYTES, bytesInReply } from "./answer-size.js";
 import { mergeRecord } from "./merge-record.js";
 import { advanceWatermark, justBelow, mergeWatermarks } from "./watermarks.js";
 import {
@@ -1261,7 +1262,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // that nothing older is still owed for its author. See `round-cut.ts`.
     const truncations: StreamTruncation[] = [];
     const candidates: RoundItem<OutboundItem>[] = [];
+    let metadataById: Awaited<ReturnType<typeof loadMetadataForRecords>> = new Map();
     let unreadableStream = false;
+
+    const withMetadata = (record: AnyRecord): SyncRecordItem => {
+      const metadata = metadataById.get(record.id);
+      return metadata ? { ...record, metadata } : record;
+    };
 
     // The marks of every table, before the first scan: rows that this node's
     // apps store during the scans wait for the next round. See `scanBound`.
@@ -1319,28 +1326,35 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       try {
         const page = await localDatabaseAdapter.querySince(peerWatermarks, maxItems);
         truncations.push(page.truncated);
+        // Read before the cut, because the metadata travels with its record and
+        // counts for the size of the request. A failed read does not fail the
+        // round: the record is the thing that must move, and metadata that
+        // missed this round rides the next one.
+        try {
+          metadataById = await loadMetadataForRecords(localDatabaseAdapter, page.rows);
+        } catch (err) {
+          console.warn(`[sync] outbound metadata read failed: ${(err as Error).message}`);
+        }
         for (const rec of page.rows) {
           candidates.push({
             value: { kind: "record", record: rec },
             hlc: rec.updatedAt,
-            // Rows travel ahead of their files, so a row costs no byte
-            // budget: its upload is the uploader's business, paced
-            // there. Charging rows for their files would make a row wait
-            // behind every earlier file from its author.
-            bytes: 0,
+            // The row and its metadata, and never the file: its upload is the
+            // uploader's business, paced there. Charging rows for their files
+            // would make a row wait behind every earlier file from its author.
+            bytes: bytesInReply(withMetadata(rec)),
           });
         }
 
         // Labels are common data too, so the same channel rule and the same
-        // delta scan apply. A label is a row, never a blob, so it costs no
-        // byte budget.
+        // delta scan apply.
         const labelPage = await localDatabaseAdapter.queryLabelsSince(peerWatermarks, maxItems);
         truncations.push(labelPage.truncated);
         for (const label of labelPage.rows) {
           candidates.push({
             value: { kind: "label", label },
             hlc: label.updatedAt,
-            bytes: 0,
+            bytes: bytesInReply(label),
           });
         }
       } catch (err) {
@@ -1370,7 +1384,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
               candidates.push({
                 value: { kind: "appRow", entry },
                 hlc: entry.timestamp,
-                bytes: 0,
+                bytes: bytesInReply(entry),
               });
             }
           } catch (err) {
@@ -1437,7 +1451,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           mayShip.filter((c) => !suppressedThisRound.has(c.hlc.nodeId)),
           ceilings,
           bound,
-          { maxBytes, maxItems },
+          { maxBytes: MAX_REQUEST_BYTES, maxItems },
         );
     // Rows that wait are still owed. Without them in this answer, a repair floor
     // below retires over a hole that nothing filled.
@@ -1487,28 +1501,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       );
     }
 
-    // Attach each shipping record's metadata row, read once for the whole
-    // shipment rather than per record.
-    //
-    // Read here, after the cut, rather than at scan time: only the records that
-    // actually ship need a row, and reading at scan time would pay for metadata
-    // of records the round's budget cut off. A read failure is not allowed to fail the round — the
-    // record row is the thing that must move, and metadata that missed this
-    // round rides the next one.
-    let outboundItems: SyncRecordItem[] = outboundRecords;
-    if (outboundRecords.length > 0) {
-      try {
-        const metadataById = await loadMetadataForRecords(localDatabaseAdapter, outboundRecords);
-        if (metadataById.size > 0) {
-          outboundItems = outboundRecords.map((record) => {
-            const metadata = metadataById.get(record.id);
-            return metadata ? { ...record, metadata } : record;
-          });
-        }
-      } catch (err) {
-        console.warn(`[sync] outbound metadata read failed: ${(err as Error).message}`);
-      }
-    }
+    const outboundItems = outboundRecords.map(withMetadata);
 
     await offerFilesOf(repairs, outboundRecords, outboundAppRows);
 

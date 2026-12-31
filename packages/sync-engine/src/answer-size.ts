@@ -1,7 +1,7 @@
 /**
- * The size of one answer. The cloud's function answers with at most 6 MB and
- * has 256 MB for everything, so an answer holds a part of what waits, and the
- * caller asks again.
+ * The size of one request and of one answer. The cloud's function takes and
+ * sends at most 6 MB and has 256 MB for everything, so each message holds a part
+ * of what waits, and the device sends or asks again.
  */
 
 /**
@@ -15,8 +15,14 @@
 export const MAX_ANSWER_BYTES = 3_000_000;
 
 /**
+ * The bytes that the rows of a request may take together. The answer brings
+ * these rows back, so a larger request would need a larger answer.
+ */
+export const MAX_REQUEST_BYTES = MAX_ANSWER_BYTES;
+
+/**
  * The bytes of `rows` in the function's reply, which holds the answer's JSON as
- * a string inside JSON. The second JSON would only escape quotation marks and
+ * a string inside JSON. The function receives a request in the same form. The second JSON would only escape quotation marks and
  * backslashes, and a copy of a large row costs memory, so this counts instead.
  */
 export function bytesInReply(rows: unknown): number {
