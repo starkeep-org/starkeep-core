@@ -7,7 +7,14 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
-import { createWorld, type Device, type World } from "../answer-size-world.js";
+import { MAX_REQUEST_BYTES } from "../../../sync-engine/src/answer-size.js";
+import {
+  createWorld,
+  replyBytes,
+  type Device,
+  type DeviceOptions,
+  type World,
+} from "../answer-size-world.js";
 
 const pg = new PGlite();
 afterAll(() => pg.close());
@@ -26,6 +33,20 @@ const expectSameRows = (one: Device, other: Device) => {
   }
 };
 
+/** Whether each request that carries more than one time keeps the limit. */
+const expectWithinLimit = () => {
+  for (const { rows, refused } of w.seen.requests) {
+    expect(refused).toBe(false);
+    if (new Set(rows.map((r) => JSON.stringify(r.timestamp))).size < 2) continue;
+    expect(replyBytes(rows)).toBeLessThanOrEqual(MAX_REQUEST_BYTES);
+  }
+};
+
+const LONG = "x".repeat(8_000);
+const addMany = async (device: Device, count: number, text: string, prefix = "row") => {
+  for (let i = 0; i < count; i += 1) await device.add(`${prefix}-${i}`, text);
+};
+
 describe("an app's long entries", () => {
   /** 1,000 entries of an import, each with a text of `letters(i)` letters, reach another computer. */
   const leave = async (letters: (i: number) => number): Promise<void> => {
@@ -38,7 +59,7 @@ describe("an app's long entries", () => {
     await desktop.engine.sync();
     expect(desktop.rows("albums")).toHaveLength(1_000);
     expectSameRows(laptop, desktop);
-    expect(w.seen.requests.filter(({ refused }) => refused)).toEqual([]);
+    expectWithinLimit();
   };
 
   it("[SYNC-1060] all leave a computer with 8,000 letters each", async () => {
@@ -51,5 +72,183 @@ describe("an app's long entries", () => {
 
   it("[SYNC-1060] all leave a computer as short texts and very long ones", async () => {
     await leave((i) => (i % 100 === 0 ? 900_000 : 40));
+  }, 120_000);
+
+  const broken: [string, () => DeviceOptions][] = [
+    [
+      "the answer gets lost",
+      () => {
+        let sent = 0;
+        return {
+          answer(_answer, { appSyncableRows }) {
+            if (appSyncableRows && ++sent <= 2) throw new Error("the connection broke");
+          },
+        };
+      },
+    ],
+    [
+      "the cloud stops halfway",
+      () => {
+        let sent = 0;
+        return {
+          request: (request) =>
+            request.appSyncableRows && ++sent <= 2
+              ? { ...request, appSyncableRows: request.appSyncableRows.slice(0, 100) }
+              : request,
+          answer(_answer, { appSyncableRows }) {
+            if (appSyncableRows && sent <= 2) throw new Error("the connection broke");
+          },
+        };
+      },
+    ],
+  ];
+  it.each(broken)(
+    "[SYNC-1061] all leave a computer although %s",
+    async (_name, options) => {
+      const laptop = await w.createDevice("laptop", options());
+      await addMany(laptop, 1_000, LONG);
+      for (let i = 0; i < 2; i += 1) {
+        await expect(laptop.engine.sync()).rejects.toThrow("the connection broke");
+        const stored = (await w.cloudRows("albums")).length;
+        expect(stored).toBeGreaterThan(0);
+        expect(stored).toBeLessThan(1_000);
+      }
+
+      expect(await laptop.engine.sync()).toMatchObject({ complete: true });
+
+      const desktop = await w.createDevice("desktop");
+      await desktop.engine.sync();
+      expect(desktop.rows("albums")).toHaveLength(1_000);
+      expectSameRows(laptop, desktop);
+      expectWithinLimit();
+    },
+    120_000,
+  );
+
+  it("count as rows to upload in a check, not as missing, while they leave", async () => {
+    const laptop = await w.createDevice("laptop");
+    await addMany(laptop, 1_000, LONG);
+    await laptop.engine.sync({ maxRounds: 2 });
+    const stored = (await w.cloudRows("albums")).length;
+    expect(stored).toBeGreaterThan(0);
+
+    expect(await laptop.engine.verify()).toMatchObject({
+      settled: false,
+      pendingUpload: 1_000 - stored,
+      missingAtPeer: 0,
+      missingLocally: 0,
+    });
+  }, 120_000);
+
+  it("leave again after the cloud lost them, also those of another computer", async () => {
+    await w.fill(w.clockOf("phone"), 1_000, () => LONG);
+    const laptop = await w.createDevice("laptop");
+    await addMany(laptop, 1_000, LONG);
+    await laptop.engine.sync();
+    const [mine, theirs] = [laptop.rows("albums"), laptop.rows("photos")];
+    await w.lose(
+      "albums",
+      mine.slice(100, 900).map((r) => r.id),
+    );
+    await w.lose(
+      "photos",
+      theirs.slice(100, 900).map((r) => r.id),
+    );
+    w.seen.requests.length = 0;
+
+    expect(await laptop.engine.verify()).toMatchObject({ missingAtPeer: 1_600 });
+    expect(await laptop.engine.sync()).toMatchObject({ complete: true });
+
+    expect(JSON.stringify(await w.cloudRows("albums")) === JSON.stringify(mine)).toBe(true);
+    expect(JSON.stringify(await w.cloudRows("photos")) === JSON.stringify(theirs)).toBe(true);
+    expectWithinLimit();
+  }, 120_000);
+});
+
+describe("an entry that is too large for every request", () => {
+  /** 20 entries, one of 7 million letters, and 20 more, on a computer that then syncs. */
+  const waiting = async () => {
+    const laptop = await w.createDevice("laptop");
+    await addMany(laptop, 20, "older", "older");
+    await laptop.add("large", "x".repeat(7_000_000));
+    await addMany(laptop, 20, "newer", "newer");
+    await w.store(w.clockOf("phone").now(), [{ table: "photos", id: "other", title: "phone" }]);
+
+    await expect(laptop.engine.sync()).rejects.toThrow(/413/);
+
+    const desktop = await w.createDevice("desktop");
+    await desktop.engine.sync();
+    expect(desktop.rows("albums").map((r) => r.title)).toEqual(Array(20).fill("older"));
+    expect(laptop.rows("albums").find((r) => r.id === "large")!.title).toHaveLength(7_000_000);
+    expect(laptop.rows("photos").map((r) => r.id)).toEqual(["other"]);
+    return { laptop, desktop };
+  };
+
+  it("[SYNC-1064] lets the older entries leave, and the newer ones once it is short", async () => {
+    const { laptop, desktop } = await waiting();
+
+    await laptop.change("large", "short");
+    expect(await laptop.engine.sync()).toMatchObject({ complete: true });
+
+    await desktop.engine.sync();
+    expect(desktop.rows("albums")).toHaveLength(41);
+    expectSameRows(laptop, desktop);
+  });
+
+  // STA-637: a deletion travels with the whole row, so the cloud refuses it as well.
+  it.fails("[SYNC-1065] holds back no entry that the member adds after its deletion", async () => {
+    const { laptop, desktop } = await waiting();
+
+    await laptop.remove("large");
+    await laptop.add("after", "written after the deletion");
+    await laptop.engine.sync();
+
+    await desktop.engine.sync();
+    expect(desktop.rows("albums").map((r) => r.id)).toContain("after");
+  });
+});
+
+describe("a request", () => {
+  it.each([
+    ["quotation marks", '"'.repeat(4_000)],
+    ["letters of two bytes", "é".repeat(4_000)],
+    ["emoji", "🏔".repeat(2_000)],
+  ])("keeps the limit with %s", async (_name, text) => {
+    const laptop = await w.createDevice("laptop");
+    await addMany(laptop, 1_000, text);
+
+    await laptop.engine.sync();
+
+    expect((await w.cloudRows("albums")).every((row) => row.title === text)).toBe(true);
+    expect(await w.cloudRows("albums")).toHaveLength(1_000);
+    expect(w.seen.requests.filter(({ rows }) => rows.length > 0).length).toBeGreaterThan(1);
+    expectWithinLimit();
+  });
+
+  it("carries an entry above the limit alone, and the ones behind it follow", async () => {
+    const laptop = await w.createDevice("laptop");
+    await laptop.add("older", "short");
+    await laptop.add("large", "x".repeat(MAX_REQUEST_BYTES + 1));
+    await laptop.add("newer", "short");
+
+    expect(await laptop.engine.sync()).toMatchObject({ complete: true });
+
+    const sent = w.seen.requests.map(({ rows }) => rows.map((r) => r.row!["id"]));
+    expect(sent.filter((ids) => ids.length > 0)).toEqual([["older"], ["large"], ["newer"]]);
+  });
+
+  it("is no more frequent for short entries than their number asks for", async () => {
+    const laptop = await w.createDevice("laptop");
+    const requests = async () => {
+      w.seen.requests.length = 0;
+      await laptop.engine.sync();
+      return w.seen.requests.length;
+    };
+    await addMany(laptop, 2_500, "x".repeat(300));
+
+    expect(await requests()).toBe(4);
+    expect(await requests()).toBe(1);
+    await laptop.add("one", "more");
+    expect(await requests()).toBe(2);
   }, 120_000);
 });
