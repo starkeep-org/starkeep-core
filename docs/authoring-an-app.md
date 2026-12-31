@@ -582,6 +582,84 @@ Build the page with these rules:
 
 `test-apps/league` in this repository is the worked example.
 
+#### Entries that belong to groups (cloud target only)
+
+For entries that only some users of your app may see, such as the tasks of a
+project, add `"in": "groups"` to a table of `appSharedData`:
+
+```json
+"protocolMinVersion": "1.9.0",
+"infraRequirements": {
+  "appSharedData": {
+    "tables": [
+      { "name": "tasks", "in": "groups", "changeBy": "everyone", "columns": [ … ] },
+      { "name": "labels", "changeBy": "everyone", "columns": [ … ] }
+    ]
+  }
+}
+```
+
+Any user of your app creates a group and is its one owner. The owner lets other
+users of the app read, or read and write, and takes a right back. **Starkeep
+keeps the list of people and checks it at every request,** so the checks of your
+app only shape the page. A right ends with the next request.
+
+`changeBy` counts inside the group. With `"everyone"`, everybody who may write in
+the group changes and deletes each entry. With `"author"`, only the person who
+added an entry changes it, and the owner of the group may delete it. An admin has
+no more rights in a group than its list gives.
+
+| Function                 | What it does                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `listGroups`             | Answers every group of the person, with the person's right, the owner and the people.    |
+| `createGroup`            | Creates a group with an ID of `newGroupId()`. The signed-in person owns it.              |
+| `setGroupMember`         | Gives a person the right `"read"` or `"write"`, or changes it. For the owner alone.      |
+| `removeGroupMember`      | Takes a person off the list. The person's entries stay. For the owner alone.             |
+| `deleteGroup`            | Deletes the group for everybody, for good. For the owner alone.                          |
+| `listEntriesOfAllGroups` | Reads one table over all groups of the person. `group_id` names the group of each entry. |
+
+The functions for shared entries work in a group when the caller names it:
+
+```ts
+const caller = { userToken };
+const project = newGroupId();
+await createGroup("my-app", project, caller);
+await setGroupMember("my-app", project, personId, "write", caller);
+
+const inProject = { ...caller, group: project };
+await addSharedEntry("my-app", "tasks", { id: crypto.randomUUID(), title }, inProject);
+const page = await listSharedEntries("my-app", "tasks", inProject);
+const names = await listPeople("my-app", inProject, {
+  ids: page.value.entries.map((e) => e.created_by),
+});
+```
+
+Four more values of `reason` exist: `read-only`, `not-owner`, `no-group` for a
+group that is not there for the person, and `group-exists`.
+
+Follow these rules:
+
+- Store the name of a group and everything else about it as an entry of the group,
+  in a table with the rule `"author"`. Take the entry that the group's owner added,
+  because every writer can add another one.
+- Let the owner pick people from `listPeople` without `ids`. It lists the users of
+  the app who have a name, and a right for anybody else gets a refusal.
+- After a lost answer, call `createGroup` again with the same ID. You get the same
+  group.
+- Expect `no-group` at any time, because the owner can take a right away while the
+  page is open. Show the list of groups again.
+- Tell entries of `listEntriesOfAllGroups` apart by `group_id` and the key. Two
+  groups can each hold an entry with one key. The function takes no joins and no
+  aggregates.
+- Keep files out of groups. A shared file belongs to all users of the app, and
+  Starkeep does not know to which group it belongs. If an entry of a group names a
+  file, your app has to check the person's place in the group before each call.
+
+Groups need the cloud, so on a computer each call answers `cloudRequired`. A table
+cannot have both `"in": "groups"` and `"offline": true`. An update cannot turn a
+table with groups into a table of all users, or the reverse. When the app goes and
+its data stays, the groups and their people stay, too.
+
 #### Files that all users of your app keep together (cloud target only)
 
 An app whose entries name files, such as a picture of a todo, sets
@@ -731,16 +809,18 @@ version stops for your users. A pre-release such as `1.0.0-beta` is lower than
 A table can change in no other way. These updates stop before anything changes,
 and the message names the table and the field:
 
-| Change                                                               | Do this instead                                                |
-| -------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Another type of a field                                              | Add a new field with the new type.                             |
-| Another primary key                                                  | Add a new table.                                               |
-| A new required field (`"notNull": true`)                             | Make the field optional, and treat an empty value in your app. |
-| A new field with the name `user_id` or `node_id`                     | Choose another name, because the platform uses these two.      |
-| Another `notNull` on a field that exists                             | Keep the declaration.                                          |
-| A field that is left out under a higher `version`                    | Keep the field.                                                |
-| A required field that is left out, also in a step back               | Keep the field, because the table refuses rows without it.     |
-| A table that moves between `appSpecificSyncable` and `appSharedData` | Add a new table.                                               |
+| Change                                                               | Do this instead                                                    |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Another type of a field                                              | Add a new field with the new type.                                 |
+| Another primary key                                                  | Add a new table.                                                   |
+| A new required field (`"notNull": true`)                             | Make the field optional, and treat an empty value in your app.     |
+| A new field with the name `user_id` or `node_id`                     | Choose another name, because the platform uses these two.          |
+| A new field with the name `group_id` in a table with groups          | Choose another name, because the platform names the group with it. |
+| Another `notNull` on a field that exists                             | Keep the declaration.                                              |
+| A field that is left out under a higher `version`                    | Keep the field.                                                    |
+| A required field that is left out, also in a step back               | Keep the field, because the table refuses rows without it.         |
+| A table that moves between `appSpecificSyncable` and `appSharedData` | Add a new table.                                                   |
+| A shared table that gets or loses `"in": "groups"`                   | Add a new table.                                                   |
 
 The rules hold for the tables of `appSharedData` too.
 

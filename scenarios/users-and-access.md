@@ -3494,7 +3494,7 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
   # Suboptimal: Phones, offline copies, jobs and outside clients gain access in later versions.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
-  # Coverage: partial. No test asks for a group.
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a group of an app > answers no door but the app's server, also with the mark (ACCESS-635)"
   # Note: ACCESS-994 to ACCESS-1000 and ACCESS-1014 state what a member's computer may keep.
   Given an app developer's app keeps shared entries that a member may read, for all users and in a group that the member owns
   When <caller> asks for the shared entries or the group, or tries to change one
@@ -3746,6 +3746,10 @@ Scenario: [ACCESS-1000] An app developer's shared table without an offline copy 
 @cloud
 Scenario Outline: [ACCESS-957] An app developer's app learns nothing about a group from a person who is not in it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "a person outside a group's list > learns nothing of a group to which the person never belonged (ACCESS-957)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "a person outside a group's list > learns nothing after the owner took the person off the list (ACCESS-957)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "a person outside a group's list > learns nothing of a deleted group, not even as its owner (ACCESS-957)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "a person outside a group's list > learns nothing at another app's address, also with a place in the group (ACCESS-957)"
   Given an app developer's app acts for a member, and knows the id of <group>
   When the app reads, adds, changes or deletes an entry of the group, asks for its people, changes them, or deletes the group
   Then the app receives the same not-found answer to each request as for an id that no group ever had
@@ -3763,6 +3767,7 @@ Scenario Outline: [ACCESS-957] An app developer's app learns nothing about a gro
 @cloud
 Scenario Outline: [ACCESS-958] A member's place in a project pauses while the member may not use the app
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "a person without the app > pauses in the group and comes back with the right (ACCESS-958)"
   # Note: The app closes within two minutes, as ACCESS-263 states. The project's owner still sees the member on the list and can take the right away in the meantime.
   Given a member <right> another member's project
   When a cloud operator takes the app away from the member
@@ -3781,6 +3786,8 @@ Scenario Outline: [ACCESS-958] A member's place in a project pauses while the me
 @cloud
 Scenario: [ACCESS-959] A cloud operator who deletes an account takes it off the list of every group and leaves its entries
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "a group whose people lose an account > keeps the entries of a member who is gone (ACCESS-959)"
+  # Test: packages/admin-installer/__tests__/clear-user-cloud-data-script.test.ts › "takes the member off the lists of groups, and touches no group (ACCESS-959)"
   Given a disabled member could write in another person's project and added tasks to it
   When the cloud operator deletes the member's account and cloud library
   Then the app no longer lists the member among the people of the project
@@ -3792,6 +3799,7 @@ Scenario: [ACCESS-959] A cloud operator who deletes an account takes it off the 
 @cloud
 Scenario: [ACCESS-960] A member goes on working in a project whose owner lost the app
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the owner of a group > is missed by nobody while the account has no app (ACCESS-960)"
   Given the member can write in a project, a second member can read it, and a cloud operator took the app away from its owner
   When the member loads the page again
   Then the member still sees the project and can add and change tasks, and the second member can still read it
@@ -3804,6 +3812,7 @@ Scenario: [ACCESS-960] A member goes on working in a project whose owner lost th
 @cloud
 Scenario: [ACCESS-961] A cloud operator who deletes the account of a group's owner leaves the group to its people
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "a group whose people lose an account > goes on without its owner, and nobody manages it (ACCESS-961)"
   Given a disabled member owns the project "Trip", in which another member can write, and the project "Diary" without other people
   When the cloud operator deletes the disabled member's account and cloud library
   Then the other member still sees "Trip" and can add and change tasks

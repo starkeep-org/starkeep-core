@@ -466,6 +466,48 @@ describe("the owner of a group", () => {
   });
 });
 
+describe("a group whose people lose an account", () => {
+  /** What `clear-user-cloud-data.ts` and the deletion of the account leave. */
+  async function deleteAccount(who: Person) {
+    await cloud.database.query(`DELETE FROM platform.app_group_members WHERE user_id = $1`, [who]);
+    await cloud.database.query(
+      `UPDATE platform.accounts SET display_name = NULL WHERE user_id = $1`,
+      [who],
+    );
+    await cloud.allow(who, []);
+  }
+
+  it("keeps the entries of a member who is gone (ACCESS-959)", async () => {
+    done(await add("will", TRIP, "tasks", { id: "t2", title: "Will's" }));
+    await deleteAccount("will");
+    const { groups } = (await ask("rita", "GET", "/groups")).body as {
+      groups: { people: object[] }[];
+    };
+    expect(groups[0]!.people).toEqual([{ id: "rita", can: "read" }]);
+    expect(await titles("rita", TRIP)).toEqual(["Book hotel", "Will's"]);
+    // An account of a new person, also with the same email address, has another ID.
+    expect(await groupsOf("nora")).toEqual([]);
+  });
+
+  it("goes on without its owner, and nobody manages it (ACCESS-961)", async () => {
+    done(await ask("olga", "POST", "/groups", { id: DIARY }));
+    done(await add("olga", DIARY, "tasks", { id: "t1", title: "Alone" }));
+    await deleteAccount("olga");
+    done(await add("will", TRIP, "tasks", { id: "t2", title: "Pack" }));
+    expect(await titles("will", TRIP)).toEqual(["Book hotel", "Pack"]);
+    for (const who of ["will", "ada"] as const) {
+      const wanted = who === "will" ? 403 : 404;
+      expect((await ask(who, "DELETE", `/${TRIP}`)).status).toBe(wanted);
+      expect((await right(TRIP, "nora", "read", who)).status).toBe(wanted);
+      expect(await titles(who, DIARY)).toBe(404);
+    }
+    const { rows } = await cloud.database.query(
+      "SELECT title FROM app_data.league___starkeep_group_tasks WHERE title = 'Alone'",
+    );
+    expect(rows).toHaveLength(1);
+  });
+});
+
 describe("an admin who uses the app", () => {
   it("has the rights of the list and no more (APP-DATA-954)", async () => {
     done(await right(TRIP, "ada", "write"));
