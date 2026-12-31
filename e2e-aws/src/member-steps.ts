@@ -44,7 +44,12 @@ import {
 } from "@starkeep/e2e";
 import type { AppCredentials } from "@starkeep/app-client";
 import { getIdentityPoolCredentials, regionFromUserPoolId } from "@starkeep/admin-installer";
-import { USER_TOKEN_HEADER } from "@starkeep/protocol-primitives";
+import {
+  NO_COMMON_DATA,
+  SYNC_PROTOCOL_VERSION,
+  SYNC_VERSION_HEADER,
+  USER_TOKEN_HEADER,
+} from "@starkeep/protocol-primitives";
 import { callUsersRoute, type UsersRoute } from "./admin-web-users.js";
 import { cloudAppTokens } from "./cloud-app-session.js";
 import { NewPasswordRequired, passwordSignIn } from "./password-sign-in.js";
@@ -312,18 +317,32 @@ export function defineMemberSteps(m: MemberStepsContext): void {
     });
   });
 
-  it("taking the member out of the data group refuses a fresh device token, and adding them back restores it", async () => {
-    const settingsAsDevice = async () => {
+  it("taking the member out of the data group ends the library's sync with a fresh device token, and adding them back restores it", async () => {
+    const asDevice = async (path: string, body?: object) => {
       const { idToken } = await passwordSignIn(m.config(), m.config().deviceUserPoolClientId, {
         email: MEMBER_EMAIL,
         password: chosenPassword,
       });
-      return fetch(`${m.config().apiGatewayUrl}/apps/starkeep-drive/deployment/settings`, {
-        headers: { [USER_TOKEN_HEADER]: idToken },
+      return fetch(`${m.config().apiGatewayUrl}/apps/starkeep-drive${path}`, {
+        method: body ? "POST" : "GET",
+        headers: {
+          [USER_TOKEN_HEADER]: idToken,
+          [SYNC_VERSION_HEADER]: String(SYNC_PROTOCOL_VERSION),
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
       });
     };
+    const syncLibrary = () => asDevice("/sync/exchange", { watermarks: {}, limit: 1 });
+    /** What the cloud tells the computer about the account (STA-634). */
+    const account = async () => {
+      const res = await asDevice("/account");
+      expect(res.status, await res.clone().text()).toBe(200);
+      return (await res.json()) as { commonData: boolean };
+    };
 
-    expect((await settingsAsDevice()).status).toBe(200);
+    expect((await syncLibrary()).status).toBe(200);
+    expect(await account()).toMatchObject({ commonData: true });
 
     const out = await callUsers("SET_GROUP", {
       username: memberSub,
@@ -331,8 +350,12 @@ export function defineMemberSteps(m: MemberStepsContext): void {
       member: false,
     });
     expect(out.status, JSON.stringify(out.body)).toBe(200);
-    const refused = await settingsAsDevice();
-    expect(refused.status, await refused.text()).toBe(403);
+    const refused = await syncLibrary();
+    expect(refused.status, await refused.clone().text()).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: NO_COMMON_DATA });
+    expect(await account()).toMatchObject({ commonData: false });
+    // The settings belong to no library, and a computer without common data needs them.
+    expect((await asDevice("/deployment/settings")).status).toBe(200);
 
     const back = await callUsers("SET_GROUP", {
       username: memberSub,
@@ -340,7 +363,7 @@ export function defineMemberSteps(m: MemberStepsContext): void {
       member: true,
     });
     expect(back.status, JSON.stringify(back.body)).toBe(200);
-    expect((await settingsAsDevice()).status).toBe(200);
+    expect((await syncLibrary()).status).toBe(200);
   });
 
   it("disabling the member ends the member machine's session at its next start", async () => {
