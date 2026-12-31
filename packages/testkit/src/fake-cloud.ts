@@ -863,7 +863,8 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
         // The real reply holds the answer's JSON as a string inside JSON.
         const reply = JSON.stringify({ body: JSON.stringify(answer) });
         if (Buffer.byteLength(reply) > FUNCTION_REPLY_MAX_BYTES) {
-          sendJson(res, 502, { error: "the reply is too large for the function" });
+          // The gateway answers for the function, so no `error` names a refusal.
+          sendJson(res, 502, { message: "Internal Server Error" });
           return;
         }
         sendJson(res, 200, answer);
