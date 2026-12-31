@@ -19,6 +19,7 @@ import {
   offlineConsent,
   publicSharingConsent,
   publicSiteConsent,
+  groupsConsent,
   sharedDataConsent,
   type ConsentAddress,
   type DependencyPlan,
@@ -136,6 +137,7 @@ describe("the consent dialog and the terminal install say the same words", () =>
           tables: [
             { name: "results", changeBy: "author" },
             { name: "todos", changeBy: "everyone" },
+            { name: "tasks", changeBy: "everyone", in: "groups" },
           ],
           files: "everyone",
         },
@@ -167,6 +169,8 @@ describe("the consent dialog and the terminal install say the same words", () =>
     for (const line of jobsConsent(app.manifest)) expect(text).toContain(line);
     for (const line of libraryViewsConsent(app.manifest)) expect(text).toContain(line);
     for (const line of sharedDataConsent(app.manifest)) expect(text).toContain(line);
+    for (const line of groupsConsent(app.manifest)) expect(text).toContain(line);
+    expect(text.includes("Shared in groups")).toBe(groupsConsent(app.manifest).length > 0);
     const site = publicSiteConsent(app.manifest);
     if (site) expect(text).toContain(site);
     const dependencies = dependencyConsent(plan);

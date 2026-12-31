@@ -14,6 +14,7 @@ export {
   jobsConsent,
   libraryViewsConsent,
   offlineConsent,
+  groupsConsent,
   sharedDataConsent,
   SHARED_ADDRESS_MOVE_CONSENT,
   updateProblems,
