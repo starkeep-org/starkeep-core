@@ -283,29 +283,51 @@ function domainLiteral(domain: string): string {
 }
 
 /**
- * `stepsUp(uri)`: whether an address holds a step up, a segment `..`. A function
- * on a behavior that leads to the gateway asks it first, unless the function
- * passes exact addresses alone. `cloudfront-distribution.test.ts` checks each
- * such behavior.
+ * `stepsUp(uri)`: whether the edge refuses an address because it holds a step
+ * up, a segment `..`. A function on a behavior that leads to the gateway asks it
+ * first, unless the function passes exact addresses alone.
+ * `cloudfront-distribution.test.ts` checks each such behavior.
  *
- * The rule covers every spelling. It undoes percent encoding until nothing
- * changes, takes a backslash for a slash, ignores control characters and
- * spaces, and ends the path at an encoded `?` or `#`. A `%` that encodes no
- * ASCII character stays as it is, so a name such as `100%.jpg` or one in
- * another script never throws.
+ * The rule covers every spelling. It undoes the percent encoding once, takes a
+ * backslash for a slash, ignores control characters and spaces beside the dots,
+ * and ends the path at an encoded `?` or `#`. It also refuses a character that
+ * is still encoded then and could become part of a step up: a dot, a slash, a
+ * backslash, `?`, `#`, `%`, a hex digit or a control character. So it refuses a
+ * few names without a step up too (ACCESS-1174), and it never needs a second
+ * round. Letters beyond ASCII and spaces may stay encoded.
  *
- * Each round costs one pass over the address, which CloudFront caps at 8 KB. A
- * repeated `%25` counts as one, so an address that programs encoded several
- * times over takes three rounds. The function answers 404 to an address that
- * still changes in the fifth, which bounds the cost of a request.
+ * CloudFront limits a function in ways that Node does not show. Measured with
+ * CloudFront's test tool in December 2026:
+ * - Steps: a loop over the characters stopped at an address of 438 characters
+ *   ("Instruction limit exceeded").
+ * - Steps of an expression: one that replaced each encoded byte stopped at the
+ *   120 bytes of 40 Japanese letters ("Regex execute instruction limit
+ *   exceeded").
+ * - Depth of an expression: a repeated group stopped at 2,690 spaces ("Regex
+ *   match recursion limit exceeded").
+ * - Work: up to six decodings took the full 100 of 100 for some addresses of
+ *   8 KB, and 29 of 96 ordinary requests sent beside those failed.
+ * A scan costs little. So the rule has no loop, and no expression that
+ * replaces. The longest ordinary addresses cost up to 51 of 100. A function that
+ * CloudFront stops answers 503, so nothing passes that way.
+ *
+ * The rule needs four things from the runtime's `unescape`, and the cloud test
+ * checks them (ACCESS-1170):
+ * - It decodes each encoded ASCII character, except one behind an incomplete
+ *   UTF-8 letter, which it may drop.
+ * - It leaves U+FFFD where it drops one. The rule then reads the address as sent.
+ * - It leaves a `%` that encodes nothing as it is, and never throws.
+ * - It may turn `+` into a space, so each `+` becomes a `-` first.
  */
 const STEP_UP_SOURCE = String.raw`function stepsUp(s) {
-  for (var i = 0; i < 5; i++) {
-    var t = decodeURIComponent(s.replace(/%(25)+/g, "%25").replace(/%(?![0-7][0-9a-f])/gi, "%25")).replace(/[\x00-\x20]+/g, "");
-    if (t === s) return /(^|[\/\\])\.\.([\/\\?#]|$)/.test(s);
-    s = t;
+  if (/%/.test(s)) {
+    var sent = s;
+    s = require("querystring").unescape(s.replaceAll("+", "-"));
+    if (/%(?:\d?[\0-\x1f]|[01].|2[35ef]|3[\df]|[46][1-6]|5c)/i.test(s)) return true;
+    if (/\ufffd/.test(s) && /%[c-f].(?:%[89ab].)?(?:%[89ab].)?%(?:[013].|2[35ef]|[46][1-6]|5c)/i.test(sent)) return true;
+    s = s.replaceAll("%20", " ");
   }
-  return true;
+  return /[\/\\][\0- ]*\.[\0- ]*\.[\0- ]*(?:[\/\\?#]|$)/.test(s);
 }`;
 
 /**
@@ -399,13 +421,18 @@ async function forward(request, host, appId) {
 ${retiredAddressSource()}`;
 }
 
+/** Indentation counts toward CloudFront's 10 KB, and the address map needs the room. */
+function withoutIndentation(code: string): string {
+  return code.replace(/^ +/gm, "");
+}
+
 /**
  * The default behavior's function: the refusal of a step up, the headers the
  * origin trusts, the host rules, and the signed-out redirect. See the module
  * comment.
  */
 export function edgeRouterFunctionCode(map: AddressMap, opts: EdgeFunctionOptions): string {
-  return `${mapPrelude(map, opts)}
+  return withoutIndentation(`${mapPrelude(map, opts)}
 ${STEP_UP_SOURCE}
 function scrub(cookies) {
   for (var n in cookies) {
@@ -458,7 +485,7 @@ async function handler(event) {
   var signIn = "/apps/" + appId + "/sign-in";
   if (uri === signIn) return request;
   return answer(302, "location", signIn);
-}`;
+}`);
 }
 
 /**

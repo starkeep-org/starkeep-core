@@ -39,7 +39,7 @@ import { SITE_HEADERS_FUNCTION_CODE } from "../src/builtin-programs/site-headers
 import { COMMON_DATA_HEADERS_FUNCTION_CODE } from "../src/builtin-programs/common-data-headers-function";
 import { SITE_PATHS_FUNCTION_CODE } from "../src/builtin-programs/site-paths-function";
 import { awaitsInArguments, cfRequest, loadFunction, outcome } from "./helpers/cf-function";
-import { STEP_UPS } from "./helpers/step-up-addresses";
+import { STEP_UPS, STEP_UPS_BEHIND_A_BROKEN_LETTER } from "./helpers/step-up-addresses";
 
 interface CreatedResource {
   type: string;
@@ -455,7 +455,7 @@ describe("every way from the edge to the gateway", () => {
       const fn = created.find((r) => viewer?.functionArn === `arn:fake:${r.name}`);
       expect(fn, `${pattern} runs a function on each request`).toBeDefined();
       const handler = loadFunction(fn!.inputs.code as string);
-      for (const segment of STEP_UPS) {
+      for (const segment of [...STEP_UPS, ...STEP_UPS_BEHIND_A_BROKEN_LETTER]) {
         for (const inside of [`x/${segment}/x`, `x/file/${segment}`]) {
           const uri = pattern.replaceAll("?", "A").replace("*", () => inside);
           const request = cfRequest(uri, { host: "d111.cloudfront.net" });

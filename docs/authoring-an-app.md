@@ -1130,10 +1130,11 @@ that hostname serves the platform's consent pages (§7b).
 
 The CloudFront address answers 404 to a path that holds a step up, which is a
 segment `..`. The rule covers every spelling: percent-encoded once or several
-times, after a backslash, or with a space or a control character inside. A name
-such as `a..b.js`, `100%.jpg` or `AC\DC.jpg` passes once `encodeURIComponent`
-has encoded it. Put a value that may hold `/../`, such as a file's path, into
-the query, which the rule does not read.
+times, after a backslash, or with a space or a control character inside. It also
+covers a name that holds the code of a dot, a slash or a percent sign, such as
+`100%25.jpg`. Encode a name once with `encodeURIComponent`, and prefer an ID in
+an address. Put a value that may hold `/../`, such as a file's path, into the
+query, which the rule does not read.
 
 A route entry may also take the object form, `{ "route": "POST /mcp", "auth":
 "delegated" }`, to override the handler's `auth` on one path. API Gateway
