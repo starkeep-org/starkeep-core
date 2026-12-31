@@ -3065,6 +3065,60 @@ Scenario: [SHARED-217] A visitor opens a public link created before the cloud's 
   Then the visitor sees the photo
 ```
 
+### The preview picture of a link
+
+A chat app shows a small picture beside a link's title. The app that makes the link sends the picture, and the cloud keeps the picture with the link.
+
+```gherkin
+@cloud
+Scenario: [SHARED-1114] A visitor's chat app gets the picture that an app sent with its public link
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the picture that a chat shows for a link > arrives with the link, and every visitor of the link gets it as it was sent"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the picture that a chat shows for a link > keeps the transparency of a PNG"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the public-share pages > take every version, ending and query of a link's picture for one address"
+  # Note: The owner decided on 2026-12-31 (STA-64) that the member's device makes the picture, and that the cloud keeps the picture beside the link.
+  Given an app made a public link to a photo and sent a preview picture with it
+  When a visitor's chat app reads the picture's address
+  Then the chat app gets the picture as the app sent it
+```
+
+```gherkin
+@cloud
+Scenario: [SHARED-1115] An app still gets its public link when the cloud refuses the preview picture
+  # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the picture that a chat shows for a link > never stops the link when the cloud refuses it, and the answer says why"
+  When an app creates a public link with a preview picture that holds the place where the photo was taken
+  Then the app receives the link
+  And the app receives the reason why the link has no picture
+```
+
+```gherkin
+@cloud
+Scenario: [SHARED-1116] An app that changes a preview picture after another device did changes nothing
+  # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the picture that a chat shows for a link > changes on one device only when that device saw the picture that is there"
+  Given two devices of a member read the same public link
+  And the app on the first device replaced the link's preview picture
+  When the app on the second device replaces the picture that it read
+  Then the app on the second device learns that the picture changed, and receives the link as it is
+  And visitors keep getting the first device's picture
+```
+
+```gherkin
+@cloud
+Scenario: [SHARED-1117] A visitor gets no preview picture once the link ends or its photo leaves the album
+  # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the picture that a chat shows for a link > ends with the link, and none stays stored"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the picture that a chat shows for a link > is out of reach, with one answer, whatever ended the link or the photo's place in it"
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "/public-shares/* — anonymous public-share items pages > caches for a minute, keyed by path and query string"
+  # Coverage: partial. No test reads the picture from a real edge after the minute.
+  # Note: A chat app that read the picture before keeps its own copy.
+  Given an app made a public link to an album and sent a preview picture of "beach.jpg" with it
+  When the member stops the link, or takes "beach.jpg" out of the album
+  And a minute passes
+  Then the picture's address shows nothing
+```
+
 ### Refusals and unavailable content
 
 ```gherkin
