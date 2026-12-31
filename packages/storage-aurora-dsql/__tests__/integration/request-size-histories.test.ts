@@ -23,9 +23,12 @@ import { bytesInReply } from "../../../sync-engine/src/answer-size.js";
 import { SyncRefusedError } from "../../../sync-engine/src/index.js";
 import { TABLES, createWorld, type Device, type Table, type World } from "../answer-size-world.js";
 
+const actual = await vi.importActual<typeof import("../../../sync-engine/src/answer-size.js")>(
+  "../../../sync-engine/src/answer-size.js",
+);
 const LIMIT = 20_000;
 /** What the function takes, in the proportion of 6 MB to the limit. */
-const FUNCTION_LIMIT = 31_000;
+const FUNCTION_LIMIT = (LIMIT * 6 * 1024 * 1024) / actual.MAX_REQUEST_BYTES;
 const cloud = vi.hoisted(() => ({ earlier: false }));
 vi.mock("../../../sync-engine/src/answer-size.js", async (original) => ({
   ...(await original<object>()),

@@ -1475,7 +1475,7 @@ export interface SyncEngineOptions {
    *
    * The primary budget on any channel carrying files, because bytes are what a
    * round actually costs — six photos is ~18 MB, six labels is nothing. Rows
-   * spend none of it. {@link maxItems} and a fixed limit of 4,000,000 bytes for
+   * spend none of it. {@link maxItems} and a fixed limit of 3,000,000 bytes for
    * each request and answer (`answer-size.ts`) bound them instead, which is what
    * lets one pair of numbers suit both a photo channel and a channel of captions
    * with no per-app tuning.
