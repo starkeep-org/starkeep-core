@@ -3119,6 +3119,53 @@ Scenario: [SHARED-1117] A visitor gets no preview picture once the link ends or 
   Then the picture's address shows nothing
 ```
 
+```gherkin
+@cloud
+Scenario: [SHARED-1118] A visitor's chat app reads the link's title and picture from the page that the link opens
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the page that a public link opens > names the link's title and its picture, at the cloud's main address"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the page of a public link > has one address on the main hosts, whatever query a chat app adds"
+  # Coverage: partial. No test reads the page through a real edge.
+  # Note: The owner decided on 2026-12-31 (STA-64) that the platform writes the title into the app's page.
+  Given an app that names its page for public links made a link with the title "Summer" and a preview picture
+  When a visitor's chat app reads the link
+  Then the chat app finds the title "Summer" and the picture's address
+```
+
+```gherkin
+@cloud
+Scenario: [SHARED-1119] A link's title never runs as a script in the visitor's browser
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the page that a public link opens > keeps a title a text"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/link-preview-tags.test.ts › "the head of a public link's page > puts a space in the place of each control character"
+  # Coverage: partial. `__tests__/browser/link-page.spec.ts` of the cloud data server opens hostile titles in Chromium, Firefox and WebKit, with each of the two protections alone. No test opens the page through a real edge.
+  Given a public link has the title "</title><script>alert(1)</script>"
+  When a visitor opens the link in a browser
+  Then the visitor sees the title as this text
+  And no script from the title runs
+```
+
+```gherkin
+@cloud
+Scenario Outline: [SHARED-1120] A visitor still opens a link when <case>
+  # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the page that a public link opens > is left to the app when the last install brought no page"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the page that a public link opens > opens without its preview when the cloud cannot read the link, and the edge keeps no copy"
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the page of a public link > comes from the cloud data server first, and from the app when that has none or fails"
+  # Coverage: partial. No test turns from the cloud to the app at a real edge.
+  Given a member made a public link in an app
+  And <case>
+  When a visitor opens the link
+  Then the visitor sees the app's page for the link
+  And a chat app may find no title and no picture there
+
+  Examples:
+    | case                                                   |
+    | the app does not name its page for public links        |
+    | the cloud was updated and the app was not              |
+    | the cloud cannot read the link's title at the moment   |
+```
+
 ### Refusals and unavailable content
 
 ```gherkin
