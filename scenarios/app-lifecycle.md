@@ -1875,7 +1875,8 @@ Scenario Outline: [APP-LIFE-640] A cloud operator cannot install an update that 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install with tables that all users of the app keep together (STA-463) > refuses to turn a stored table from personal to shared, or back (APP-LIFE-640)"
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > never take over a personal table, whatever the versions in between declared (APP-LIFE-640)"
-  # Coverage: partial. No test turns a table into one with groups, or back.
+  # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install with tables that all users of the app keep together (STA-463) > refuses to turn %s into any other kind (APP-LIFE-640)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > with groups (STA-625) > never become a table of all users, whatever the versions in between declared (APP-LIFE-640)"
   # Note: The refusal also covers a table that a version in between no longer declared, and the kept data of an uninstalled app. The app developer gives the new table a new name.
   Given the cloud holds an app's table "notes" as <before>
   When the cloud operator installs a version that declares "notes" as <after>
@@ -4421,6 +4422,7 @@ Scenario: [APP-LIFE-783] A cloud operator uninstalls an app and gets its shared 
 Scenario: [APP-LIFE-963] A cloud operator uninstalls an app and gets its groups back with their people, or deletes them after seeing the number of entries
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > with groups (STA-625) > come back with their people after an uninstall, and go after a count of their entries (APP-LIFE-963)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > with groups (STA-625) > open to nobody else after a deletion stopped anywhere, also when the app comes back (APP-LIFE-963)"
   Given the users of an app created groups with entries, and the cloud operator uninstalled the app and kept its data
   When the cloud operator installs the app again
   Then every person finds the same groups with the same right and the same entries as before
@@ -4854,7 +4856,7 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
   # Intent: confirmed
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses shared tables that break a rule, naming the field or the table (APP-LIFE-639)"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > says in plain words that the rule "app" does not exist yet (APP-LIFE-639)"
-  # Coverage: partial. No test covers the two problems about groups.
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses a table with groups that breaks a rule, naming the table (APP-LIFE-639)"
   # Note: APP-LIFE-176 states the rules that hold for every table. The error says when a rule or an entry is planned and not available yet, as for the rule "app". APP-LIFE-782 states the rules for shared files.
   Given an app developer's manifest declares a shared table where <problem>
   When the app developer installs the app
