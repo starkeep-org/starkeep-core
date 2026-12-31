@@ -23,7 +23,12 @@ import {
   putSharedEntry,
   type SharedDataCaller,
 } from "../src/shared-data";
-import { sharedFileLinks } from "../src/shared-files";
+import {
+  keepSharedFile,
+  removeSharedFile,
+  sharedFileLinks,
+  startSharedFile,
+} from "../src/shared-files";
 
 const caller = {
   userToken: "token",
@@ -85,11 +90,72 @@ it("asks for names in the group, and for the people of the app at the address of
   ]);
 });
 
-it("opens no file for a group, because every user of the app can open a shared file", async () => {
-  await expect(
-    sharedFileLinks("planner", [{ id: "a", name: "x" }], { ...caller, group: GROUP }),
-  ).rejects.toThrow("A group has no files");
-  expect(asked).toEqual([]);
+const FILE = { mimeType: "image/png", sizeBytes: 7, contentHash: "ab".repeat(32) };
+/** The four calls about files, for one caller. */
+const FILE_CALLS = {
+  startSharedFile: (who: SharedDataCaller) => startSharedFile("planner", FILE, who),
+  keepSharedFile: (who: SharedDataCaller) => keepSharedFile("planner", "a", who),
+  sharedFileLinks: (who: SharedDataCaller) =>
+    sharedFileLinks("planner", [{ id: "a", name: "x" }], who),
+  removeSharedFile: (who: SharedDataCaller) => removeSharedFile("planner", "a", who),
+};
+
+describe("the calls about files", () => {
+  const refusal = (reason: string, status: number) => ({
+    ok: false,
+    cloudRequired: false,
+    reason,
+    status,
+  });
+
+  it("go to the group that the caller names, and to all users without one (APP-DATA-1194)", async () => {
+    answer = { status: 200, body: { links: [] } };
+    for (const [group, address] of [
+      [GROUP, GROUP],
+      [undefined, EVERYONE_SET_ID],
+    ] as const) {
+      asked.length = 0;
+      for (const ask of Object.values(FILE_CALLS)) await ask({ ...caller, group });
+      const files = `/apps/planner/app-data/sets/${address}/files`;
+      expect(asked).toEqual([files, `${files}/a/keep`, `${files}/links`, `${files}/a`]);
+    }
+  });
+
+  it.each(Object.entries(FILE_CALLS))("name the reason of a refusal (%s)", async (_name, ask) => {
+    const inGroup = { ...caller, group: GROUP };
+    answer = { status: 403, body: { error: "You can only read this group", code: "read-only" } };
+    expect(await ask(inGroup)).toMatchObject(refusal("read-only", 403));
+    answer = { status: 404, body: { error: "Not found" } };
+    expect(await ask(inGroup)).toMatchObject(refusal("no-group", 404));
+    answer = { status: 404, body: { error: "No such file", code: "no-such-file" } };
+    expect(await ask(inGroup)).toMatchObject(refusal("missing", 404));
+    answer = { status: 503, body: { error: "The cloud could not check the group. Try again." } };
+    expect(await ask(inGroup)).toMatchObject(refusal("other", 503));
+    // Without a group, the same 404 is about the app.
+    answer = { status: 404, body: { error: "This app keeps no shared files" } };
+    expect(await ask(caller)).toMatchObject(refusal("other", 404));
+  });
+
+  it.each(Object.entries(FILE_CALLS))("report a computer's answer (%s)", async (_name, ask) => {
+    vi.stubEnv("STARKEEP_APP_CLIENT_MODE", "local");
+    for (const status of [401, 404, 501]) {
+      answer = { status, body: { error: "Not found" } };
+      expect(await ask({ ...caller, group: GROUP })).toEqual({ ok: false, cloudRequired: true });
+    }
+  });
+
+  it.each(Object.entries(FILE_CALLS))(
+    "send nothing for a text that is no group's ID (%s)",
+    async (_name, ask) => {
+      for (const group of NO_IDS) {
+        expect(await ask({ ...caller, group }), group).toMatchObject(refusal("no-group", 404));
+      }
+      expect(await sharedFileLinks("planner", [], { ...caller, group: "groups" })).toMatchObject(
+        refusal("no-group", 404),
+      );
+      expect(asked).toEqual([]);
+    },
+  );
 });
 
 /** What an app may find in its own address in the place of a group's ID. */
