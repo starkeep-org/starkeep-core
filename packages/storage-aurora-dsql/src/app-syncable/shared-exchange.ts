@@ -94,7 +94,7 @@ export async function answerSharedExchange(
   if (sent.length > 0) {
     const tables = await tablesWithCopy(client, appId);
     if (tables === null) return nothing;
-    // The computer sends the rest again, because no answer names it.
+    // The computer sends the rest again: no answer names it, and the news says `more` without room.
     for (const change of sent.slice(0, SHARED_EXCHANGE_MAX_CHANGES)) {
       if (roomBytes <= 0) break;
       const answer = await judge(change, tables, input);
