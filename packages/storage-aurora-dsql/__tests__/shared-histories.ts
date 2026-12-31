@@ -508,7 +508,7 @@ export class World {
     return loose ? null : this.missingRefusal();
   }
 
-  /** P2: a refused action stands in the list of its computer, unless a later one replaced it. */
+  /** A refused action stands in the list of its computer, unless a later one replaced it. */
   private missingRefusal(): string | null {
     for (const action of this.truth.refused) {
       const { by, key } = action;

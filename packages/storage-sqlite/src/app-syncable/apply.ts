@@ -544,9 +544,8 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
  * the app-data plane.
  *
  * Compiled by the shared builder rather than here, so the SQL this emits and
- * the SQL the DSQL applier emits are one piece of code — the two hand-written
- * read grammars this replaces had already drifted on their limit defaults
- * alone.
+ * the SQL the DSQL applier emits come from one piece of code and cannot drift,
+ * for example on their limit defaults.
  */
 export async function runSqliteAppQuery(
   db: RawDatabase,

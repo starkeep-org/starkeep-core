@@ -431,7 +431,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
   // Rounds and uploads wait while this node's sync version differs from the
   // cloud's. Changes made meanwhile stay queued here, and sync resumes
-  // without a restart once the versions match (STA-295, plan D13).
+  // without a restart once the versions match (STA-295).
   const versionGate = createSyncVersionGate({
     healthUrl: `${cloudUrlBase}/health`,
     onChange: (state) => {
@@ -901,7 +901,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         clearTimeout(entry.tickTimer);
         entry.tickTimer = null;
       } else if (!covered && before.has(entry.appId) && !entry.tickTimer) {
-        // The connection went: the channel's timer starts again (R13).
+        // The connection went: the channel's timer starts again.
         scheduleTick(entry);
       }
     }
