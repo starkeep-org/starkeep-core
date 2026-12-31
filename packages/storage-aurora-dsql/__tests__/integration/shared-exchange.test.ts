@@ -504,6 +504,13 @@ describe("the news", () => {
     expect((await sync()).news.length).toBeLessThan(70);
   });
 
+  it("says that more is to come when the judged changes leave no room for the rest", async () => {
+    const adds = ["1", "2", "3"].map((id) => change("todos", id, { title: "Milk" }, at(), true));
+    // The computer asks again for this word alone.
+    expect(await sync(adds, { roomBytes: 10 })).toMatchObject({ answers: [{}], more: true });
+    expect(await sync(adds)).toMatchObject({ answers: [{}, {}, {}], more: false });
+  });
+
   it("loads few entries at once, because 500 large ones nearly fill the function's memory", async () => {
     await fill("todos", 1200, "repeat('x', 16000)");
     const loaded: number[] = [];
