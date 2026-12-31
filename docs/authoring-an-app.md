@@ -2426,6 +2426,20 @@ entries, for example before its update. The request waits for no upload. It wait
 for a sync that already runs, which can still download files, and for all shared
 entries that the computer lacks, so give the request a time limit.
 
+A member's account can have your app and no common data. The computer then syncs
+your app's rows and shared entries, and the library stays on the computer. Your
+app still reads and adds files there. `GET /sync/status` tells your app about it
+in `library`:
+
+- `{ "syncs": true }`: the library syncs.
+- `{ "syncs": false, "reason": "no-common-data" }`: the account has no common
+  data. Every file stays on the computer until an admin gives the account common
+  data. The library then syncs by itself.
+
+The field is missing on a computer that nobody signed in. `rowsComplete` of
+`starkeep-drive` is false while the library does not sync. An app that needs the
+field declares `"protocolMinVersion": "1.10.0"`.
+
 ## 10. Who authenticates the end user in your app
 
 **You do.** This is the single most important thing to know before you deploy

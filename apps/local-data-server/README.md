@@ -36,11 +36,12 @@ Watch configuration is persisted to `~/.starkeep/watches.json` and restored on s
 
 ### Authentication
 
-The data-server manages Cognito credentials for connecting to the user's cloud infrastructure. Tokens are stored at `~/.starkeep/auth.json` and refreshed automatically.
+The data-server keeps the sync sign-in of this computer in `~/.starkeep/device-session.json` and refreshes it automatically. The `/auth/*` routes refuse requests from web pages.
 
-- `POST /auth/tokens` — store a Cognito token
-- `GET /auth/status` — check authentication state
-- `POST /auth/logout` — clear stored credentials
+- `POST /auth/login` — sign the computer in with a code of the managed login page
+- `POST /auth/confirm` — make the library the property of the account that signed in first
+- `GET /auth/status` — the account, the state of the sign-in, and whether the library syncs (`library`)
+- `POST /auth/sign-out` — sign the computer out
 
 ### Configuration
 
@@ -56,6 +57,8 @@ When cloud credentials and configuration are available, the data-server syncs au
 - **Push** — sends local changes to the cloud shortly after they occur (default: 500ms debounce)
 
 Sync runs in the background. Apps do not need to trigger it manually.
+
+An account without common data syncs its apps alone, and the library stays on this computer. `GET /sync/status` tells an app so in `library`.
 
 ### File Storage
 
@@ -81,6 +84,6 @@ Only three env vars are recognised — none of them runtime settings, which belo
 | ------------------------------------ | ------------------------------------------ |
 | `~/.starkeep/data.db`                | SQLite database (all records and metadata) |
 | `~/.starkeep/objects/`               | File attachments                           |
-| `~/.starkeep/auth.json`              | Cognito tokens                             |
+| `~/.starkeep/device-session.json`    | The sync sign-in of this computer          |
 | `~/.starkeep/watches.json`           | File watch configuration                   |
 | `~/.starkeep/cloud-credentials.json` | STS credentials for cloud access           |
