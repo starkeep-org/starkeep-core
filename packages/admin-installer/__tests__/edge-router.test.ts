@@ -709,6 +709,8 @@ describe("an address that holds a step up", () => {
       's.replaceAll(/%25/g, "%");',
       "s.match(/%/g);",
       's.split("").some(function (c) { return c; });',
+      "/x(?: |%20)*y/.test(s);",
+      "/^x.*y/.test(s);",
     ];
     for (const line of costly) {
       expect(
