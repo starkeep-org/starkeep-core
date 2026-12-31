@@ -26,8 +26,14 @@
 (*   - With DeviceApply = "rows", the device applies a response one row at *)
 (*     a time, and its own writes and a crash can land in between.         *)
 (*                                                                         *)
-(* What is not modelled: app-syncable tables (a third stream behaves like  *)
-(* the label stream), byte budgets (rows cost 0 bytes in both cuts),       *)
+(*   - With CloudScan = "measured", the cloud's answer has a limit in bytes *)
+(*     as well (Room). The cloud reads records and labels, measures the    *)
+(*     rows of an app table, cuts, loads the app rows that the cut chose,  *)
+(*     and cuts again by the bytes of the loaded rows. Other rounds write  *)
+(*     between these reads, and the app table can fail in both.            *)
+(*   - An answer above ReplyMax is lost, and lost again in the next round. *)
+(*                                                                         *)
+(* What is not modelled: a limit in bytes for what a device sends,         *)
 (* repair floors, digests, the uploader and bytes watermark,              *)
 (* coverageComplete = FALSE, rows that wait (RepeatedRows.tla),            *)
 (* keepLiveOnTombstone and stand-in re-authoring on the cloud, deletion    *)
@@ -46,6 +52,7 @@ CONSTANTS
   NumNodes,      \* devices; each is also an author
   NumRec,        \* primary keys in the records stream
   NumLab,        \* primary keys in the labels stream
+  NumApp,        \* primary keys in the stream of one app table
   MaxTime,       \* HLC values 1..MaxTime; also bounds the number of writes
   MaxWrites,     \* write actions (a batch is one action)
   Limit,         \* request.limit = maxItems: per-stream scan limit and cut budget
@@ -83,26 +90,52 @@ CONSTANTS
                  \* "atomic":  both tables at one moment (a snapshot).
                  \* "tables":  one table after the other (without the bound).
                  \* "bounded": the marks first, then one table after the other,
-                 \*        and the round drops every row above the marks (today).
-  DeviceScan,    \* The same three ways for a device's own two tables.
+                 \*        and the round drops every row above the marks
+                 \*        (before the limit in bytes).
+                 \* "measured": as "bounded", and the answer has a limit in
+                 \*        bytes. The app table is measured first, and only what
+                 \*        the cut chose is loaded (today).
+  DeviceScan,    \* The first three ways for a device's own tables.
+  BigTimes,      \* rows written at any of these times can be large
+  BigSize,       \* the bytes of a large row in the answer. Every other row has 1
+  BigMeasured,   \* the bytes of a large app row as the database measures it
+  Room,          \* MAX_ANSWER_BYTES
+  ReplyMax,      \* the most bytes that the cloud's function can send
+  FirstMeasured, \* FIRST_MEASURED_ROWS
+  MaxTableFails, \* failed reads of the app table
+  TableDown,     \* TRUE: every read of the app table fails
   \* Mutants. Each one breaks a single rule; TLC must catch every one.
   MutPerStreamCeiling, \* ceiling per stream instead of the minimum
   MutSplitTimestamps,  \* cutRound takes items, not whole timestamps
   MutNoTrim,           \* collectSince does not trim back to an HLC boundary
-  MutNoCoverageCap     \* "deferred" without the cap on the cloud's scans
+  MutNoCoverageCap,    \* "deferred" without the cap on the cloud's scans
+  MutAnswer            \* one rule of the answer's limit taken out, or "none":
+                       \* "nofirst": a first time above the limit does not go
+                       \* "nosecond": no second cut after the load
+                       \* "noceiling": the measuring stops without a ceiling
+                       \* "measurefail": a failed measuring reads as complete
+                       \* "loadfail": a failed load holds nothing back
+                       \* "keys": the load brings the measured rows alone
+                       \* "loadall": the load has no upper end
+                       \* "nomore": the second cut does not report what waits
+                       \* "holdall": a table that fails holds back every writer
 
 ASSUME ApplyUnit \in {"statement", "timestamp", "deferred"}
 ASSUME DeviceApply \in {"atomic", "rows"}
-ASSUME CloudScan \in {"atomic", "tables", "bounded"}
+ASSUME CloudScan \in {"atomic", "tables", "bounded", "measured"}
+ASSUME CloudScan = "atomic" => BigTimes = {}
+ASSUME CloudScan = "measured" => ApplyUnit # "deferred"
+ASSUME MutAnswer \in {"none", "nofirst", "nosecond", "noceiling", "measurefail",
+                     "loadfail", "keys", "loadall", "nomore", "holdall"}
 ASSUME DeviceScan \in {"atomic", "tables", "bounded"}
 ASSUME MaxDeviceFails > 0 => DeviceApply = "rows"
 ASSUME ~GuardedWrite => ApplyUnit = "statement"
 ASSUME NumNodes >= 1 /\ Limit >= 1 /\ BatchMax >= 1 /\ Writers \subseteq 1..NumNodes
 
 Nodes   == 1..NumNodes
-Keys    == 1..(NumRec + NumLab)
-Stream(k) == IF k <= NumRec THEN "rec" ELSE "lab"
-Streams == {"rec", "lab"}
+Keys    == 1..(NumRec + NumLab + NumApp)
+Stream(k) == IF k <= NumRec THEN "rec" ELSE IF k <= NumRec + NumLab THEN "lab" ELSE "app"
+Streams == {"rec", "lab"} \cup (IF NumApp > 0 THEN {"app"} ELSE {})
 ASSUME DeviceFails \subseteq Streams
 KeysOf(s) == {k \in Keys : Stream(k) = s}
 Times   == 0..MaxTime          \* 0: no row / no coverage
@@ -130,10 +163,16 @@ VARIABLES
   halts,    \* rows the cloud has refused so far
   dfails,   \* rows devices have refused so far
   st,       \* st[n]: what the scans of n's round have read so far, by key
-  upto      \* upto[n]: the bound of those scans, per author (Inf: none)
+  upto,     \* upto[n]: the bound of those scans, per author (Inf: none)
+  big,      \* the times whose rows are large
+  thru,     \* thru[n][a]: the last time of author a's app rows that the first
+            \* cut of n's round chose (0: none)
+  tfails    \* failed reads of the app table so far
+
+sizing == <<big, thru, tfails>>
 
 vars == <<author, nwrites, written, db, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes,
-          inbox, adv, brk, halts, dfails, st, upto>>
+          inbox, adv, brk, halts, dfails, st, upto, sizing>>
 
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -147,6 +186,8 @@ Used == {t \in 1..MaxTime : author[t] # 0}
 \* Rows of stream s, by author a, above the peer's watermark W[a].
 Owed(T, W, s, a) == {k \in KeysOf(s) : T[k] > 0 /\ Author(T[k]) = a /\ T[k] > W[a]}
 OwingAuthors(T, W, s) == {a \in Nodes : Owed(T, W, s, a) # {}}
+
+Owes(T, W) == \E s \in Streams : OwingAuthors(T, W, s) # {}
 
 \* collectSince: share = max(1, ceil(limit / authors owing)).
 Share(T, W, s) ==
@@ -184,7 +225,7 @@ Scan(T, W, s) ==
 Ceiling(scans, a) == Min({scans[s][a].trunc : s \in Streams})
 
 Eligible(T, W, cap) ==
-  LET scans == [s \in Streams |-> Scan(T, W, s)]
+  LET scans == TLCEval([s \in Streams |-> Scan(T, W, s)])
       cand  == UNION {scans[s][a].keep : s \in Streams, a \in Nodes}
   IN  {k \in cand : T[k] <= cap[Author(T[k])] /\
          IF MutPerStreamCeiling
@@ -200,6 +241,23 @@ Cut(T, E) ==
            cutoff == IF ok = {} THEN Min(H) ELSE Max(ok)
        IN  {k \in E : T[k] <= cutoff}
 
+\* The bytes of a row version in the answer, and as the database measures it.
+Size(t) == IF t \in big THEN BigSize ELSE 1
+Measured(t) == IF t \in big THEN BigMeasured ELSE 1
+RECURSIVE Sum(_, _)
+Sum(f, S) == IF S = {} THEN 0 ELSE LET x == CHOOSE y \in S : TRUE IN f[x] + Sum(f, S \ {x})
+AnswerBytes(items) == Sum([it \in items |-> Size(it[2])], items)
+
+\* The same cut under both budgets, where row k costs cost[k] bytes. Its first
+\* time goes whatever it costs.
+CutBytes(T, E, cost) ==
+  LET H       == {T[k] : k \in E}
+      Upto(h) == {k \in E : T[k] <= h}
+      ok      == {h \in H : Cardinality(Upto(h)) <= Limit /\ Sum(cost, Upto(h)) <= Room}
+  IN  IF ok # {} THEN Upto(Max(ok))
+      ELSE IF E = {} \/ MutAnswer = "nofirst" THEN {}
+      ELSE Upto(Min(H))
+
 NoCap == [a \in Nodes |-> Inf]
 ShipmentCapped(T, W, cap) == {<<k, T[k]>> : k \in Cut(T, Eligible(T, W, cap))}
 Shipment(T, W) == ShipmentCapped(T, W, NoCap)
@@ -213,7 +271,7 @@ CloudShipment(W) ==
 (* Apply order on the responder                                            *)
 (***************************************************************************)
 
-SRank(k) == IF Stream(k) = "rec" THEN 0 ELSE 1
+SRank(k) == IF Stream(k) = "rec" THEN 0 ELSE IF Stream(k) = "lab" THEN 1 ELSE 2
 \* Sort key of an item, compared lexicographically.
 OrderKey(it) ==
   IF MergedApply
@@ -240,6 +298,7 @@ SortItems(S) ==
 (* Actions                                                                 *)
 (***************************************************************************)
 
+NoResp == [items |-> {}, cov |-> [a \in Nodes |-> 0], more |-> FALSE]
 Init ==
   /\ author  = [t \in 1..MaxTime |-> 0]
   /\ nwrites = 0
@@ -253,7 +312,7 @@ Init ==
   /\ queue   = [n \in Nodes |-> << >>]
   /\ rd      = [n \in Nodes |-> -1]
   /\ pr      = [n \in Nodes |-> 0]
-  /\ resp    = [n \in Nodes |-> [items |-> {}, cov |-> [a \in Nodes |-> 0]]]
+  /\ resp    = [n \in Nodes |-> NoResp]
   /\ crashes = 0
   /\ inbox   = [n \in Nodes |-> << >>]
   /\ adv     = [n \in Nodes |-> [a \in Nodes |-> 0]]
@@ -262,6 +321,9 @@ Init ==
   /\ dfails  = 0
   /\ st      = [n \in Nodes |-> [k \in Keys |-> 0]]
   /\ upto    = [n \in Nodes |-> [a \in Nodes |-> 0]]
+  /\ big     \in SUBSET BigTimes
+  /\ thru    = [n \in Nodes |-> [a \in Nodes |-> 0]]
+  /\ tfails  = 0
 
 \* An app on device n writes the rows S under one HLC t. clock.now() is above
 \* everything the device holds, because every applied row went through
@@ -276,7 +338,7 @@ Write(n, S, t) ==
   /\ nwrites' = nwrites + 1
   /\ written' = written \cup {<<k, t>> : k \in S}
   /\ db'      = [db EXCEPT ![n] = [k \in Keys |-> IF k \in S THEN t ELSE @[k]]]
-  /\ UNCHANGED <<own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+  /\ UNCHANGED <<sizing, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* sync-engine.ts exchange(): scan, cut, send. A pull-only round
 \* (push = FALSE) ships nothing.
@@ -286,7 +348,7 @@ Start(n, push) ==
   /\ pc'    = [pc EXCEPT ![n] = "applying"]
   /\ queue' = [queue EXCEPT ![n] =
                  IF push THEN SortItems(Shipment(db[n], peer[n])) ELSE << >>]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* The same round with the device's tables read one after the other: the marks
 \* (used only by "bounded"), the records, then the labels, the cut and the send.
@@ -295,26 +357,28 @@ Start(n, push) ==
 NoBound == [a \in Nodes |-> Inf]
 Marks(T) == [a \in Nodes |-> Max({0} \cup {T[k] : k \in {j \in Keys : T[j] > 0 /\ Author(T[j]) = a}})]
 Read(T, old, s) == [k \in Keys |-> IF Stream(k) = s THEN T[k] ELSE old[k]]
+\* The labels, and the app table in the same step.
+ReadRest(T, old) == [k \in Keys |-> IF Stream(k) = "rec" THEN old[k] ELSE T[k]]
 DeviceBound(n) == IF DeviceScan = "bounded" THEN Marks(db[n]) ELSE NoBound
 DeviceMarks(n) ==
   /\ pc[n] = "idle"
   /\ DeviceScan # "atomic"
   /\ upto' = [upto EXCEPT ![n] = DeviceBound(n)]
   /\ pc'   = [pc EXCEPT ![n] = "devrec"]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st>>
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st>>
 DeviceScanRec(n) ==
   /\ pc[n] = "devrec"
   /\ st' = [st EXCEPT ![n] = Read(db[n], [k \in Keys |-> 0], "rec")]
   /\ pc' = [pc EXCEPT ![n] = "devlab"]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, upto>>
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, upto>>
 DeviceScanLab(n) ==
   /\ pc[n] = "devlab"
-  /\ LET T == Read(db[n], st[n], "lab")
+  /\ LET T == ReadRest(db[n], st[n])
      IN  queue' = [queue EXCEPT ![n] = SortItems(ShipmentCapped(T, peer[n], upto[n]))]
   /\ pc' = [pc EXCEPT ![n] = "applying"]
   /\ st' = [st EXCEPT ![n] = [k \in Keys |-> 0]]
   /\ upto' = [upto EXCEPT ![n] = [a \in Nodes |-> 0]]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails>>
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails>>
 
 \* in-process-transport.ts step 1: one put, LWW on HLC. A put that wins
 \* raises its author's coverage entry in the same transaction
@@ -352,7 +416,7 @@ CloudApply(n) ==
          /\ pr' = IF ApplyUnit = "deferred"
                      /\ (len = Len(queue[n]) \/ queue[n][len + 1][2] # t)
                   THEN [pr EXCEPT ![n] = t] ELSE pr
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, pc, rd, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, pc, rd, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* in-process-transport.ts step 1: an app row that fails, or names an app the
 \* cloud does not know, halts its author for the round. The model lets any row
@@ -369,7 +433,7 @@ CloudHalt(n) ==
   /\ LET a == Author(Head(queue[n])[2])
      IN  queue' = [queue EXCEPT ![n] = SelectSeq(@, LAMBDA it : Author(it[2]) # a)]
   /\ halts' = halts + 1
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, pc, rd, pr, resp, crashes,
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, pc, rd, pr, resp, crashes,
                  inbox, adv, brk, dfails, st, upto>>
 
 \* "deferred": the coverage raise, its own statement after the HLC's rows.
@@ -377,7 +441,7 @@ CloudRaise(n) ==
   /\ pr[n] # 0
   /\ cwm' = [cwm EXCEPT ![Author(pr[n])] = IF pr[n] > @ THEN pr[n] ELSE @]
   /\ pr'  = [pr EXCEPT ![n] = 0]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, pc, queue, rd, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, pc, queue, rd, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* Today's apply, in two transactions: `databaseAdapter.get` (or getLabel),
 \* the LWW comparison in JavaScript, then `put` (or putLabel), an upsert that
@@ -389,7 +453,7 @@ CloudRead(n) ==
   /\ queue[n] # << >>
   /\ rd[n] = -1
   /\ rd' = [rd EXCEPT ![n] = cdb[Head(queue[n])[1]]]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, pc, queue, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, pc, queue, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 CloudWrite(n) ==
   /\ ~GuardedWrite
@@ -403,7 +467,7 @@ CloudWrite(n) ==
          ELSE UNCHANGED <<cdb, cwm>>
   /\ queue' = [queue EXCEPT ![n] = Tail(@)]
   /\ rd'    = [rd EXCEPT ![n] = -1]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, pc, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, pc, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* in-process-transport.ts steps 2-4: scan above the requester's advertised
 \* watermarks, cut, and report coverage over the post-apply state, all at one
@@ -413,43 +477,150 @@ CloudRespond(n) ==
   /\ pc[n] = "applying"
   /\ queue[n] = << >>
   /\ pr[n] = 0
-  /\ resp' = [resp EXCEPT ![n] = [items |-> CloudShipment(own[n]), cov |-> cwm]]
+  /\ resp' = [resp EXCEPT ![n] = [items |-> CloudShipment(own[n]), cov |-> cwm, more |-> FALSE]]
   /\ pc'   = [pc EXCEPT ![n] = "responded"]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* The same with the cloud's tables read one after the other. Other containers
 \* may write between any two of these steps. The coverage report comes from the
 \* marks, because the DSQL store reads them once and keeps them.
-CloudBound == IF CloudScan = "bounded" THEN cwm ELSE NoBound
+CloudBound == IF CloudScan \in {"bounded", "measured"} THEN cwm ELSE NoBound
+\* With "measured", a round that owes the device nothing at the marks answers at
+\* once. Whatever lands during its reads lies above the marks and stays out.
 CloudMarks(n) ==
   /\ CloudScan # "atomic"
   /\ pc[n] = "applying"
   /\ queue[n] = << >>
   /\ pr[n] = 0
-  /\ upto' = [upto EXCEPT ![n] = CloudBound]
-  /\ resp' = [resp EXCEPT ![n] = [items |-> {}, cov |-> cwm]]
-  /\ pc'   = [pc EXCEPT ![n] = "cloudrec"]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, st>>
+  /\ LET none == CloudScan = "measured" /\ ~Owes(cdb, own[n])
+     IN  /\ upto' = IF none THEN upto ELSE [upto EXCEPT ![n] = CloudBound]
+         /\ pc'   = [pc EXCEPT ![n] = IF none THEN "responded" ELSE "cloudrec"]
+  /\ resp' = [resp EXCEPT ![n] = [items |-> {}, cov |-> cwm, more |-> FALSE]]
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, st>>
+\* The function sends the answer, or fails when the answer is too large. The
+\* device then keeps its positions, and asks for the same rows again.
+Answer(n, its, more) ==
+  IF AnswerBytes(its) <= ReplyMax
+  THEN /\ resp' = [resp EXCEPT ![n].items = its, ![n].more = more]
+       /\ pc'   = [pc EXCEPT ![n] = "responded"]
+  ELSE /\ resp' = [resp EXCEPT ![n] = NoResp]
+       /\ pc'   = [pc EXCEPT ![n] = "idle"]
 CloudScanRec(n) ==
   /\ pc[n] = "cloudrec"
   /\ st' = [st EXCEPT ![n] = Read(cdb, [k \in Keys |-> 0], "rec")]
-  /\ pc' = [pc EXCEPT ![n] = "cloudlab"]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, upto>>
+  /\ pc' = [pc EXCEPT ![n] = IF CloudScan = "measured" /\ NumLab = 0 THEN "measuring" ELSE "cloudlab"]
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, upto>>
 CloudScanLab(n) ==
+  /\ CloudScan # "measured"
   /\ pc[n] = "cloudlab"
-  /\ LET T == Read(cdb, st[n], "lab")
-     IN  resp' = [resp EXCEPT ![n].items = ShipmentCapped(T, own[n], upto[n])]
-  /\ pc' = [pc EXCEPT ![n] = "responded"]
+  /\ LET T   == ReadRest(cdb, st[n])
+         its == ShipmentCapped(T, own[n], upto[n])
+     IN  Answer(n, its, FALSE)
   /\ st' = [st EXCEPT ![n] = [k \in Keys |-> 0]]
   /\ upto' = [upto EXCEPT ![n] = [a \in Nodes |-> 0]]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails>>
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails>>
+
+(***************************************************************************)
+(* The answer with a limit in bytes: in-process-transport.ts steps 2 to 4  *)
+(* with a store that measures.                                             *)
+(***************************************************************************)
+
+CloudScanLabels(n) ==
+  /\ CloudScan = "measured"
+  /\ pc[n] = "cloudlab"
+  /\ st' = [st EXCEPT ![n] = Read(cdb, @, "lab")]
+  /\ pc' = [pc EXCEPT ![n] = "measuring"]
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, upto>>
+
+\* since-queries.ts measureSince for one author: each read takes twice as many
+\* rows as the one before, until the sizes reach Room or the share is full. The
+\* next read starts above the last time, so it skips the rest of a time that a
+\* read divided. The result has the form of Collect.
+RECURSIVE Measure(_, _, _, _, _)
+Measure(T, ks, step, left, bytes) ==
+  LET w == Min({step, left})
+  IN  IF Cardinality(ks) <= w THEN [keep |-> ks, trunc |-> Inf]
+      ELSE LET page == FirstN(T, ks, w)
+               last == Max({T[k] : k \in page})
+               sum  == bytes + Sum([k \in page |-> Measured(T[k])], page)
+           IN  IF left - w <= 0 \/ sum >= Room
+               THEN [keep |-> page, trunc |-> IF MutAnswer = "noceiling" THEN Inf ELSE last]
+               ELSE LET next == Measure(T, {k \in ks : T[k] > last}, 2 * step, left - w, sum)
+                    IN  [keep |-> page \cup next.keep, trunc |-> next.trunc]
+
+\* A table that does not read has a ceiling of 0 for each author that owes in it.
+MeasuredScan(T, W, fails) ==
+  [a \in Nodes |->
+     LET ks == Owed(T, W, "app", a)
+         holds == fails /\ MutAnswer = "holdall" /\ OwingAuthors(T, W, "app") # {}
+     IN  IF ks = {} THEN [keep |-> {}, trunc |-> IF holds THEN 0 ELSE Inf]
+         ELSE IF fails THEN [keep |-> {}, trunc |-> IF MutAnswer = "measurefail" THEN Inf ELSE 0]
+         ELSE Measure(T, ks, FirstMeasured, Share(T, W, "app"), 0)]
+
+\* Whether a read of the app table may fail or must.
+Fails(fails) == IF TableDown THEN fails ELSE fails => tfails < MaxTableFails
+Failed(fails) == IF fails /\ ~TableDown THEN tfails + 1 ELSE tfails
+
+\* The first cut. A loaded row costs nothing here, because the second cut
+\* counts it. The round keeps the records and labels that the cut chose, and
+\* the last chosen time of each author's app rows.
+CloudMeasure(n, fails) ==
+  /\ pc[n] = "measuring"
+  /\ Fails(fails)
+  /\ LET T      == TLCEval(Read(cdb, st[n], "app"))
+         W      == own[n]
+         scans  == TLCEval([s \in Streams |-> IF s = "app" THEN MeasuredScan(T, W, fails) ELSE Scan(T, W, s)])
+         cand   == {k \in UNION {scans[s][a].keep : s \in Streams, a \in Nodes} :
+                      T[k] <= upto[n][Author(T[k])]}
+         elig   == {k \in cand : T[k] <= Ceiling(scans, Author(T[k]))}
+         cost   == [k \in elig |-> IF Stream(k) = "app" THEN Measured(T[k]) ELSE 0]
+         chosen == CutBytes(T, elig, cost)
+         apps(a) == {T[k] : k \in {j \in chosen : Stream(j) = "app" /\ Author(T[j]) = a}}
+     IN  /\ st'   = [st EXCEPT ![n] = [k \in Keys |->
+                       IF k \in chosen /\ (Stream(k) # "app" \/ MutAnswer = "keys") THEN T[k] ELSE 0]]
+         /\ thru' = [thru EXCEPT ![n] = [a \in Nodes |-> Max({0} \cup apps(a))]]
+         /\ resp' = [resp EXCEPT ![n].more =
+                       chosen # cand \/ \E a \in Nodes : Ceiling(scans, a) < Inf]
+  /\ tfails' = Failed(fails)
+  /\ upto'   = [upto EXCEPT ![n] = [a \in Nodes |-> 0]]
+  /\ pc'     = [pc EXCEPT ![n] = "loading"]
+  /\ UNCHANGED <<big, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails>>
+
+\* readThrough for each author that the first cut chose in the app table, the
+\* second cut over the bytes in the answer, and the answer. A row that changed
+\* since the measuring lies above the end of the read, and stays out.
+CloudLoad(n, fails) ==
+  /\ pc[n] = "loading"
+  /\ LET reads == {a \in Nodes : thru[n][a] > 0}
+     IN  IF reads = {} THEN ~fails ELSE Fails(fails)
+  /\ LET InRange(k) == LET a == Author(cdb[k]) IN
+                         /\ thru[n][a] > 0 /\ cdb[k] > own[n][a]
+                         /\ cdb[k] <= thru[n][a] \/ MutAnswer = "loadall"
+                         /\ MutAnswer = "keys" => cdb[k] = st[n][k]
+         T      == TLCEval([k \in Keys |->
+                      IF Stream(k) # "app" THEN st[n][k]
+                      ELSE IF cdb[k] > 0 /\ ~fails /\ InRange(k) THEN cdb[k] ELSE 0])
+         loaded == {k \in Keys : T[k] > 0}
+         free   == {k \in loaded : ~fails \/ MutAnswer = "loadfail" \/ thru[n][Author(T[k])] = 0}
+         cost   == [k \in free |-> Size(T[k])]
+         taken  == IF MutAnswer = "nosecond" THEN free ELSE CutBytes(T, free, cost)
+     IN  Answer(n, {<<k, T[k]>> : k \in taken},
+                resp[n].more \/ (MutAnswer # "nomore" /\ (fails \/ taken # loaded)))
+  /\ tfails' = Failed(fails)
+  /\ st'     = [st EXCEPT ![n] = [k \in Keys |-> 0]]
+  /\ thru'   = [thru EXCEPT ![n] = [a \in Nodes |-> 0]]
+  /\ UNCHANGED <<big, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, upto>>
+
+\* An answer that nobody reads any more. Only the models of the limit in bytes
+\* forget it, which saves states.
+Spent(n) == IF CloudScan = "measured" THEN [resp EXCEPT ![n] = NoResp] ELSE resp
 
 \* The Lambda dies mid-apply, or the response never arrives. Whatever was
 \* applied stays applied; the device keeps its previous watermarks.
 \* With DeviceApply = "rows", the device may also die while it applies the
 \* response: the rows it wrote stay written, and no watermark moves.
 Crash(n) ==
-  /\ pc[n] \in {"applying", "cloudrec", "cloudlab", "responded", "receiving"}
+  /\ pc[n] \in {"applying", "cloudrec", "cloudlab", "measuring", "loading", "responded", "receiving"}
   /\ crashes < MaxCrashes
   /\ pc'      = [pc EXCEPT ![n] = "idle"]
   /\ queue'   = [queue EXCEPT ![n] = << >>]
@@ -457,7 +628,8 @@ Crash(n) ==
   /\ pr'      = [pr EXCEPT ![n] = 0]
   /\ inbox'   = [inbox EXCEPT ![n] = << >>]
   /\ crashes' = crashes + 1
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, resp, adv, brk, halts, dfails, st, upto>>
+  /\ resp'    = Spent(n)
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, adv, brk, halts, dfails, st, upto>>
 
 \* sync-engine.ts inbound: LWW apply, advance the own watermark per author to
 \* the last item applied (ownSafeAdvance), replace the peer cache with the
@@ -475,7 +647,8 @@ Receive(n) ==
                         Max({@[a]} \cup {it[2] : it \in {i \in its : Author(i[2]) = a}})]]
   /\ peer' = [peer EXCEPT ![n] = resp[n].cov]
   /\ pc'   = [pc EXCEPT ![n] = "idle"]
-  /\ UNCHANGED <<author, nwrites, written, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+  /\ resp' = Spent(n)
+  /\ UNCHANGED <<sizing, author, nwrites, written, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* DeviceApply = "rows": the same, one row at a time. ReceiveStart sorts the
 \* response per author in HLC order; ReceiveRow writes one row under LWW (a
@@ -492,7 +665,7 @@ ReceiveStart(n) ==
   /\ inbox' = [inbox EXCEPT ![n] = SortMerged(resp[n].items)]
   /\ adv'   = [adv EXCEPT ![n] = [a \in Nodes |-> 0]]
   /\ brk'   = [brk EXCEPT ![n] = {}]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes,
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes,
                  halts, dfails, st, upto>>
 
 ReceiveRow(n) ==
@@ -504,7 +677,7 @@ ReceiveRow(n) ==
      IN  /\ db'  = [db EXCEPT ![n][k] = IF t > @ THEN t ELSE @]
          /\ adv' = IF a \in brk[n] THEN adv ELSE [adv EXCEPT ![n][a] = t]
   /\ inbox' = [inbox EXCEPT ![n] = Tail(@)]
-  /\ UNCHANGED <<author, nwrites, written, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes,
+  /\ UNCHANGED <<sizing, author, nwrites, written, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes,
                  brk, halts, dfails, st, upto>>
 
 ReceiveFail(n) ==
@@ -521,7 +694,7 @@ ReceiveFail(n) ==
          /\ adv' = IF BelowBroken /\ a \notin brk[n] THEN [adv EXCEPT ![n][a] = below] ELSE adv
   /\ inbox'  = [inbox EXCEPT ![n] = Tail(@)]
   /\ dfails' = dfails + 1
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes,
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes,
                  halts, st, upto>>
 
 ReceiveEnd(n) ==
@@ -530,7 +703,7 @@ ReceiveEnd(n) ==
   /\ own'  = [own EXCEPT ![n] = [a \in Nodes |-> IF adv[n][a] > @[a] THEN adv[n][a] ELSE @[a]]]
   /\ peer' = [peer EXCEPT ![n] = resp[n].cov]
   /\ pc'   = [pc EXCEPT ![n] = "idle"]
-  /\ UNCHANGED <<author, nwrites, written, db, cdb, cwm, queue, rd, pr, resp, crashes,
+  /\ UNCHANGED <<sizing, author, nwrites, written, db, cdb, cwm, queue, rd, pr, resp, crashes,
                  inbox, adv, brk, halts, dfails, st, upto>>
 
 Next ==
@@ -540,10 +713,27 @@ Next ==
   \/ \E n \in Nodes : \/ CloudApply(n) \/ CloudRead(n) \/ CloudWrite(n) \/ CloudRaise(n)
                      \/ CloudRespond(n) \/ Crash(n) \/ Receive(n) \/ CloudHalt(n)
                      \/ DeviceMarks(n) \/ DeviceScanRec(n) \/ DeviceScanLab(n)
-                     \/ CloudMarks(n) \/ CloudScanRec(n) \/ CloudScanLab(n)
+                     \/ CloudMarks(n) \/ CloudScanRec(n) \/ CloudScanLab(n) \/ CloudScanLabels(n)
+                     \/ \E fails \in BOOLEAN : CloudMeasure(n, fails) \/ CloudLoad(n, fails)
                      \/ ReceiveStart(n) \/ ReceiveRow(n) \/ ReceiveFail(n) \/ ReceiveEnd(n)
 
 Spec == Init /\ [][Next]_vars
+
+\* For progress: each device goes on with rounds that push, and crashes are the
+\* only steps that end one early. A device always has a next step, so fairness
+\* says that its round changes again and again. Stated this way, TLC does not
+\* evaluate the steps a second time.
+FairNext ==
+  \/ \E n \in Nodes, t \in 1..MaxTime, S \in SUBSET Keys :
+        S # {} /\ Cardinality(S) <= BatchMax /\ Write(n, S, t)
+  \/ \E n \in Nodes : \/ Start(n, TRUE) \/ CloudApply(n) \/ CloudRaise(n) \/ CloudRespond(n)
+                     \/ Crash(n) \/ Receive(n)
+                     \/ DeviceMarks(n) \/ DeviceScanRec(n) \/ DeviceScanLab(n)
+                     \/ CloudMarks(n) \/ CloudScanRec(n) \/ CloudScanLab(n) \/ CloudScanLabels(n)
+                     \/ \E fails \in BOOLEAN : CloudMeasure(n, fails) \/ CloudLoad(n, fails)
+                     \/ ReceiveStart(n) \/ ReceiveRow(n) \/ ReceiveEnd(n)
+RoundOf(n) == <<pc[n], queue[n], pr[n], inbox[n]>>
+FairSpec == Init /\ [][FairNext]_vars /\ \A n \in Nodes : []<><<RoundOf(n)' # RoundOf(n)>>_vars
 
 (***************************************************************************)
 (* Invariants                                                              *)
@@ -557,7 +747,7 @@ TypeOK ==
   /\ peer \in [Nodes -> [Nodes -> Times]]
   /\ cdb \in [Keys -> Times]
   /\ cwm \in [Nodes -> Times]
-  /\ pc \in [Nodes -> {"idle", "devrec", "devlab", "applying", "cloudrec", "cloudlab", "responded", "receiving"}]
+  /\ pc \in [Nodes -> {"idle", "devrec", "devlab", "applying", "cloudrec", "cloudlab", "measuring", "loading", "responded", "receiving"}]
 
 \* A device's rows watermark never claims a version it lacks. The cloud ships
 \* author a's rows only above own[n][a], so a claimed version that is missing
@@ -586,11 +776,23 @@ CloudNoLoss ==
 \* one in a round during which nobody writes, whatever it holds. A table left
 \* out of the marks breaks this and loses no row, so the two invariants above
 \* stay silent about it.
-Owes(T, W) == \E s \in Streams : OwingAuthors(T, W, s) # {}
 QuietRoundShips ==
   \A n \in Nodes :
     /\ Owes(db[n], peer[n]) => ShipmentCapped(db[n], peer[n], DeviceBound(n)) # {}
     /\ Owes(cdb, own[n]) => ShipmentCapped(cdb, own[n], CloudBound) # {}
+
+\* An answer that reports nothing more holds every row that the device lacks up
+\* to the marks. The device ends its sync at such an answer, and a repair too.
+AnswerSaysWhatWaits ==
+  \A n \in Nodes : (CloudScan = "measured" /\ pc[n] = "responded" /\ ~resp[n].more) =>
+    \A k \in Keys : LET t == cdb[k] IN
+      (t > 0 /\ t > own[n][Author(t)] /\ t <= resp[n].cov[Author(t)]) => <<k, t>> \in resp[n].items
+
+\* The rows of an answer keep to its limit, or they all have one time.
+AnswerFits ==
+  \A n \in Nodes : (CloudScan = "measured" /\ pc[n] = "responded") =>
+    \/ AnswerBytes(resp[n].items) <= Room
+    \/ \A x, y \in resp[n].items : x[2] = y[2]
 
 \* Coverage never runs ahead of the cloud's own holdings except while a
 \* shipment is in flight. Not a loss on its own (see CloudNoLoss); this is the
@@ -603,6 +805,15 @@ CloudCoverageHonestAtRest ==
       (/\ cwm[Author(w[2])] >= w[2]
        /\ ~ \E w2 \in written : w2[1] = w[1] /\ w2[2] > w[2])
         => cdb[w[1]] >= w[2]
+
+\* Progress. Every write reaches the cloud and every device, or a newer version
+\* of the row does.
+Arrived(w) == cdb[w[1]] >= w[2] /\ \A n \in Nodes : db[n][w[1]] >= w[2]
+EveryRowArrives == <>[](\A w \in written : Arrived(w))
+\* The same for the rows of each author without a row in the app table.
+OtherWritersArrive ==
+  <>[](\A w \in written :
+         (\A v \in written : Author(v[2]) = Author(w[2]) => Stream(v[1]) # "app") => Arrived(w))
 
 (***************************************************************************)
 (* Witnesses: list one as an INVARIANT and TLC must report it violated,    *)
@@ -621,6 +832,24 @@ WitnessCrash == crashes = 0
 WitnessHalt == halts = 0
 WitnessDeviceFail == dfails = 0
 \* Every write reaches every device and the cloud after a refusal on each side.
+\* A chosen app row changes between the measuring and the load.
+WitnessChangedBetween ==
+  ~ \E n \in Nodes : /\ pc[n] = "loading"
+                     /\ \E w \in written : /\ Stream(w[1]) = "app" /\ w[2] = thru[n][Author(w[2])]
+                                           /\ cdb[w[1]] > w[2]
+\* A row above the limit travels by itself while others wait.
+WitnessLargeAlone ==
+  ~ \E n \in Nodes : /\ pc[n] = "responded" /\ resp[n].more
+                     /\ AnswerBytes(resp[n].items) > Room
+\* The second cut holds back a row that the first cut chose.
+WitnessSecondCut ==
+  ~ \E n \in Nodes : /\ pc[n] = "loading"
+                     /\ AnswerBytes({<<k, st[n][k]>> : k \in {j \in Keys : st[n][j] > 0}}) > Room
+                     /\ Cardinality({st[n][k] : k \in {j \in Keys : st[n][j] > 0}}) > 1
+\* A record, a label and an app row share an answer.
+WitnessMixedAnswer ==
+  ~ \E n \in Nodes : pc[n] = "responded" /\ {Stream(it[1]) : it \in resp[n].items} = {"rec", "lab", "app"}
+WitnessTableFail == tfails = 0
 WitnessConvergedAfterFailures ==
   ~ (/\ halts = MaxHalts /\ dfails = MaxDeviceFails
      /\ nwrites = MaxWrites

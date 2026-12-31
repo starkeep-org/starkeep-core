@@ -121,6 +121,19 @@ These limits remain, and "Check now" ends each:
 - A sync stops between an answer that left a version out and the next push (`repeat-limit-stop`). The next sync asks for the cloud's true position.
 - Stuck rows fill the places that a scan gives to their writer. A new row behind them waits (`repeat-limit-pages`).
 
+### 9. An answer above what the cloud can send was lost each time
+
+The cloud cut its answer by the number of rows alone. An answer of long rows passed the 6 MB that the function can send, so the device got nothing, kept its positions, and asked for the same rows again. `answer-size.test.ts` in `packages/storage-aurora-dsql/__tests__/integration/` replays it on the real engine. No row is lost for good, so `DeviceNoGap` and `CloudNoLoss` stay silent. `models/finding-answer-size.cfg` shows the round that repeats for ever, with progress as a property (`EveryRowArrives`).
+
+The answer now has a limit in bytes beside the one in rows. The cloud measures the rows of an app table, cuts, loads what the cut chose, and cuts again by the bytes of the loaded rows. Other devices write between these reads. The models `answer-*` check the rules of these steps:
+
+- A time that is larger than the limit travels by itself (`answer-mutant-first` stops without the rule).
+- The second cut keeps the limit, because the first one knows only the sizes from the database, and no size of a record or a label (`answer-mutant-second` stops).
+- A table that does not measure or load holds back its own writers. The rows of other writers arrive although the table fails for ever (`answer-down`, and `answer-mutant-hold` without the rule). An answer that ignores the failure loses a row (`answer-mutant-measure`, `answer-mutant-load`).
+- A measuring that stops early names the last time that it read (`answer-mutant-ceiling` loses a row).
+- The load reads a range of times, so it brings every row of a time that the measuring divided (`answer-mutant-time` loses a row). The range ends at the last chosen time (`answer-mutant-end` loses a row that landed meanwhile).
+- The answer says that more waits when either cut held a row back (`answer-mutant-more`).
+
 ### Does anything heal these?
 
 Not automatically. `verify()` compares per-bucket row counts across records and labels, and on the right device it repairs findings 1, 2 and 6: on the writer for a label the cloud lacks, and on the reader for a label a second device lacks. However, it runs only when someone presses the button in the admin UI (`sync-supervisor.ts` says "on request only", with no timer), and no app calls it. Finding 3 is invisible to it, because both sides hold the same number of rows. In findings 1, 2 and 6, `sync()` returned `complete: true` and logs nothing.
@@ -137,149 +150,173 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 
 `./check-all.sh` compares each model's verdict with `expected.txt`. Every `pass` row is exhaustive: TLC explored every reachable state.
 
-| Model                            | Shape                                                                       | Expected and got | Distinct states | Depth |
-| -------------------------------- | --------------------------------------------------------------------------- | ---------------- | --------------- | ----- |
-| finding-crash                    | records then labels, guarded writes, 1 crash                                | CloudNoLoss      | 349             | 13    |
-| finding-concurrent               | records then labels, guarded writes, 2 devices                              | DeviceNoGap      | 464             | 10    |
-| merged-crash                     | before fix C: merged, one statement per row, scans under the bound; 1 crash | pass             | 1,102           | 24    |
-| merged-concurrent                | as above, 2 devices                                                         | pass             | 7,794           | 38    |
-| finding-batch-crash              | batch of 2 sharing an HLC, guarded writes, 1 crash                          | CloudNoLoss      | 96              | 11    |
-| finding-batch-concurrent         | batch of 2 sharing an HLC, guarded writes, 2 devices                        | DeviceNoGap      | 153             | 12    |
-| finding-lww-race                 | read-then-write LWW before fix A, 2 writers, one key                        | CloudNoLoss      | 721             | 13    |
-| fixed-crash                      | guarded, merged, one transaction per HLC; 1 crash                           | pass             | 404             | 14    |
-| fixed-concurrent                 | as above, 2 devices                                                         | pass             | 1,435           | 22    |
-| fixed-batches                    | 3 records, batches of 2, 1 crash                                            | pass             | 174,688         | 20    |
-| fixed-labelbatch                 | 2 devices, label batch, Limit 1, 1 crash                                    | pass             | 36,102          | 25    |
-| fixed-two-writers                | 2 writers, 2 records + 1 label, Limit 1, 1 crash                            | pass             | 1,294,812       | 33    |
-| fixed-hlc-skew                   | 2 writers, HLCs not in real-time order                                      | pass             | 381,993         | 33    |
-| fixed-relay                      | 2 writers, batches, Limit 2, 1 crash                                        | pass             | 11,432,190      | 33    |
-| deferred-crash                   | guarded, merged, deferred coverage; 1 crash                                 | pass             | 582             | 17    |
-| deferred-concurrent              | as above, 2 devices                                                         | pass             | 1,657           | 24    |
-| deferred-batch-crash             | batch of 2, 1 crash                                                         | pass             | 120             | 14    |
-| deferred-batch-concurrent        | batch of 2, 2 devices                                                       | pass             | 246             | 19    |
-| deferred-batches                 | 3 records, batches of 2, 1 crash                                            | pass             | 315,125         | 27    |
-| deferred-labelbatch              | 2 devices, label batch, Limit 1, 1 crash                                    | pass             | 56,814          | 29    |
-| deferred-two-writers             | 2 writers, Limit 1, 1 crash                                                 | pass             | 2,109,054       | 36    |
-| deferred-relay                   | 2 writers, batches, Limit 2                                                 | pass             | 4,411,065       | 38    |
-| halt-relay                       | the code today; 2 writers, Limit 2, the cloud halts one author              | pass             | 1,193,105       | 57    |
-| halt-crash                       | as above with Limit 1 and 1 crash                                           | pass             | 6,518,414       | 60    |
-| rows-concurrent                  | the code today: the device applies row by row; 2 writers, 1 crash           | pass             | 9,710,258       | 70    |
-| rows-fail                        | as above, the device fails one row                                          | pass             | 3,316,791       | 71    |
-| rows-fail-record-batch           | before fix E: a record and its labels under one HLC; a record fails         | pass             | 118,831         | 45    |
-| finding-device-batch             | before fix E: a label batch, and a label fails on the device                | DeviceNoGap      | 603             | 16    |
-| fixed-device-batch               | the code today: as above with fix E                                         | pass             | 1,544           | 33    |
-| fixed-device-wide                | fix E; 2 writers, label batches, 1 crash                                    | pass             | 3,304,535       | 47    |
-| finding-scan-cloud               | before fix F: the cloud reads one table after the other, 2 devices          | DeviceNoGap      | 859             | 11    |
-| finding-scan-device              | before fix F: a device reads one table after the other                      | CloudNoLoss      | 145             | 12    |
-| bound-cloud                      | fix F on the cloud alone, 2 devices                                         | pass             | 3,944           | 32    |
-| bound-device                     | fix F on the device alone                                                   | pass             | 271             | 17    |
-| bound-crash                      | fix F on both sides, as in the code today; 1 crash                          | pass             | 35,581          | 38    |
-| bound-writers                    | fix F on the cloud alone, 2 writers, 2 records + 1 label, Limit 2           | pass             | 1,008,445       | 44    |
-| bound-relay                      | as above, 2 writers, Limit 2                                                | pass             | 597,385         | 52    |
-| bound-limit1                     | as above, 2 writers, Limit 1, 1 crash                                       | pass             | 3,259,926       | 57    |
-| bound-hlc-skew                   | as above, 2 writers, HLCs not in real-time order                            | pass             | 2,186,305       | 52    |
-| bound-rows-fail                  | as above, rows fail on the device and in the cloud                          | pass             | 551,722         | 73    |
-| finding-batch-bound              | before fix C: fix F, and a batch of 2 sharing an HLC                        | DeviceNoGap      | 468             | 13    |
-| finding-scan-deferred            | deferred coverage, the cloud reads one table after the other                | DeviceNoGap      | 1,181           | 13    |
-| deferred-bound                   | deferred coverage and fix F, label batch, 1 crash                           | pass             | 397,966         | 46    |
-| one-cloud                        | the code today: one transaction per HLC (fix C); 2 records, 1 label         | pass             | 32,939          | 37    |
-| one-crash                        | as above, a label batch, 1 crash                                            | pass             | 309,869         | 43    |
-| one-writers                      | as above, 2 writers                                                         | pass             | 84,277          | 43    |
-| mutant-nocap                     | deferred coverage without the scan cap                                      | DeviceNoGap      | 170             | 11    |
-| mutant-notrim                    | `collectSince` without the HLC-boundary trim                                | CloudNoLoss      | about 145       | 8     |
-| mutant-split                     | `cutRound` cutting items, not whole timestamps                              | CloudNoLoss      | about 123       | 7     |
-| mutant-perstream                 | ceiling per stream instead of the minimum                                   | CloudNoLoss      | 15,912          | 9     |
-| witness-relayed-label            | a device holds another device's label                                       | reached          | 14,038          | 9     |
-| witness-truncated                | a round ships less than it owes                                             | reached          | 399             | 5     |
-| witness-batch                    | a batch arrives whole on another device                                     | reached          | 2,086           | 8     |
-| witness-crash                    | a crash happens                                                             | reached          | 486             | 5     |
-| witness-converged                | every write done, everyone holds the same rows                              | reached          | 20,334          | 10    |
-| witness-halt                     | the cloud halts an author                                                   | reached          | 350             | 6     |
-| witness-device-fail              | a row fails on a device                                                     | reached          | 3,824           | 9     |
-| witness-converged-bound          | as witness-converged, with fix F and Limit 1                                | reached          | 137,740         | 17    |
-| witness-converged-after-failures | as witness-converged, after a halt and a device failure                     | reached          | 9,706           | 16    |
-| bytes-full-rounds                | `BytesWatermark`: full rounds, upgrade, 1 crash, 1 repair                   | pass             | 66,238          | 33    |
-| bytes-rows-only                  | the code today: and rows-only rounds, 2 crashes, a failed scan, three rows  | pass             | 370,143         | 40    |
-| bytes-rows-only-wide             | as above, four rows                                                         | pass             | 2,219,358       | 43    |
-| bytes-finding-scan-seed          | a failed scan saves nothing; no bytes watermark yet                         | NoFileForgotten  | 87              | 6     |
-| bytes-finding-scan-floor         | a failed scan saves nothing; during a repair                                | NoFileForgotten  | 264             | 5     |
-| bytes-mutant-noseed              | a rows-only round does not save a missing bytes watermark                   | NoFileForgotten  | 98              | 6     |
-| bytes-mutant-nofloor             | a rows-only round does not lower to the repair floor                        | NoFileForgotten  | 7,332           | 14    |
-| bytes-mutant-end                 | a repair ends at the first damaged row                                      | NoRowForgotten   | about 32,000    | 19    |
-| bytes-mutant-join                | a second check moves the floor of a repair under way                        | NoFileForgotten  | about 30,000    | 15    |
-| bytes-witness-owed               | every row held, a file owed, after a rows-only round                        | reached          | 2,423           | 13    |
-| bytes-witness-all                | every file held after rounds ending rows-only                               | reached          | 5,721           | 25    |
-| bytes-witness-repaired           | a repair finished with files still owed                                     | reached          | about 24,000    | 19    |
-| bytes-witness-end                | a repair ends before the newest row                                         | reached          | 6,914           | 14    |
-| repair-finding-wait              | `OutboundRepair`: the floor waits for the cloud's bytes watermark           | RepairEnds       | 1,069           | -     |
-| repair-finding-owed              | the floor waits for files that the device owes                              | RepairEnds       | 10,710          | -     |
-| repair-finding-file              | the uploader reads again only after a drop of the watermark                 | NoFileForgotten  | 4,610           | 15    |
-| repair-finding-single            | single rounds do not have the uploader read again                           | NoFileForgotten  | 3,778           | 15    |
-| repair-fixed                     | the code today: 1 loss, 1 stop, single rounds, two rows per request         | pass             | 169,811         | 43    |
-| repair-fixed-ends                | as above, one row per request, and every repair ends                        | pass             | 55,963          | 49    |
-| repair-fixed-two                 | as repair-fixed, 2 losses, 2 stops, a file for every row                    | pass             | 10,906,849      | 65    |
-| repair-mutant-early              | the floor ends after the first round that pushes                            | NoRowForgotten   | 1,578           | 31    |
-| repair-mutant-end                | a repair ends at the first damaged row                                      | NoRowForgotten   | 2,685           | 32    |
-| repair-mutant-flag               | the flag is stored before the uploader's marks                              | NoFileForgotten  | about 38,000    | 18    |
-| repair-witness-second            | two losses, both repaired                                                   | reached          | 1,540           | 21    |
-| repair-witness-file              | a repair finished with its file still owed                                  | reached          | about 23,000    | 20    |
-| repair-witness-end               | a repair ends before the newest row                                         | reached          | 492             | 21    |
-| repair-refused                   | a row that the cloud never takes, 1 stop, and every repair ends             | pass             | 76,499          | 52    |
-| repair-away                      | the cloud goes away and comes back, twice                                   | pass             | 44,770          | 47    |
-| repair-finding-refused           | a refused repair never ends                                                 | RepairEnds       | 2,742           | -     |
-| repair-mutant-away               | an outage counts as a refusal                                               | NoRowForgotten   | 2,323           | 22    |
-| repair-witness-gives-up          | a refused repair ended, and the new rows went out                           | reached          | 2,210           | 28    |
-| cloudrows-fields-writers         | `CloudRows`: an app row merged field by field, 2 writes                     | pass             | 10,279          | 17    |
-| cloudrows-fields-writes          | as above, 3 writes                                                          | pass             | 426,131         | 25    |
-| cloudrows-fields-rows            | as above, 2 rows                                                            | pass             | 38,845          | 17    |
-| cloudrows-fields-crash           | as above, 1 crash, and rounds that only pull                                | pass             | 59,265          | 20    |
-| cloudrows-fields-skew            | as above, HLCs not in real-time order                                       | pass             | 34,087          | 17    |
-| cloudrows-fields-settles         | as above, and the exchanges end                                             | pass             | 10,279          | 17    |
-| cloudrows-record-merge           | a record that two devices delete, restore or change, 3 writes               | pass             | 15,335          | 25    |
-| cloudrows-record-refused         | the cloud refuses the deletion of a record; 1 crash                         | pass             | 7,925           | 19    |
-| cloudrows-record-slot            | two stand-ins for one slot; 1 crash                                         | pass             | 33,161          | 22    |
-| cloudrows-slot-settles           | as above with one container, and the exchanges end                          | pass             | 921             | 21    |
-| cloudrows-refused-settles        | a refused deletion with one container, and the exchanges end                | pass             | 331             | 17    |
-| cloudrows-finding-change         | before fix C: a record and its label land in two transactions               | EqualAtRest      | 221             | 10    |
-| cloudrows-change-whole           | the code today: a record and its label land in one; 1 crash                 | pass             | 53,517          | 19    |
-| cloudrows-change-refused         | as above, and the cloud refuses the deletion                                | pass             | 77,381          | 24    |
-| cloudrows-parts                  | the code today: the same change in two parts; 1 stop, and a repeat          | pass             | 51,049          | 21    |
-| cloudrows-parts-refused          | as above, and the cloud refuses the deletion                                | pass             | 93,841          | 26    |
-| cloudrows-finding-few            | a repeat raises only the marks of the rows that it writes                   | EqualAtRest      | 837             | 12    |
-| cloudrows-finding-many           | a push raises the mark of another device's unfinished change                | EqualAtRest      | 22,001          | 12    |
-| cloudrows-mutant-time            | a merged row keeps the higher of the two times                              | EqualAtRest      | 4,947           | 11    |
-| cloudrows-mutant-raise           | a merged row does not raise the cloud's mark                                | Settles          | 13,479          | -     |
-| cloudrows-witness-cloud          | the cloud merges fields of two devices                                      | reached          | 911             | 7     |
-| cloudrows-witness-device         | a device merges fields                                                      | reached          | -               | -     |
-| cloudrows-witness-rest           | nobody owes a row after all writes                                          | reached          | 4,992           | 11    |
-| repeat-finding-loop              | `RepeatedRows`: the guard before, without a limit inside one sync           | SyncsEnd         | 51              | -     |
-| repeat-finding-author            | the guard before, which stops a writer                                      | NewRowsArrive    | 79              | -     |
-| repeat-finding-file              | the guard before, beside a file that never downloads                        | VainRoundsEnd    | 87              | 19    |
-| repeat-answer                    | the code today: 2 missed edits, 1 restart                                   | pass             | 315             | 11    |
-| repeat-answer-pages              | 3 missed edits, one row per request                                         | pass             | 174             | 14    |
-| repeat-answer-writers            | as above, two writers                                                       | pass             | 71              | 13    |
-| repeat-answer-refused            | the cloud refuses the writer by name, once                                  | pass             | 322             | 14    |
-| repeat-answer-left               | one answer leaves versions out, beside rows to pull                         | pass             | 1,009           | 13    |
-| repeat-answer-both               | as above, two writers                                                       | pass             | 630             | 13    |
-| repeat-promise-full              | no answer has room for a version: both promises                             | pass             | 1,492           | 21    |
-| repeat-promise-lost              | as above, and any number of answers gets lost                               | pass             | 3,499           | 24    |
-| repeat-answer-drops              | the cloud loses 2 pushes without a word                                     | pass             | 168             | 15    |
-| repeat-answer-unstorable         | the device cannot store one of two versions                                 | pass             | 304             | 19    |
-| repeat-limit-left                | two answers in a row leave a version out: a known limit                     | VersionsArrive   | 515             | -     |
-| repeat-limit-lost                | an answer gets lost beside a newer row: a known limit                       | VersionsArrive   | 131             | -     |
-| repeat-limit-stop                | a stop after an answer that left a version out: a known limit               | VersionsArrive   | 457             | -     |
-| repeat-mutant-lowered            | the cloud reports its true position beside a version left out               | VersionsArrive   | 193             | -     |
-| repeat-fixed                     | an older cloud: rows to pull, 1 restart                                     | pass             | 1,373           | 20    |
-| repeat-fixed-file                | as above, beside a file that never downloads                                | pass             | 691             | 20    |
-| repeat-fixed-writers             | an older cloud, three writers                                               | pass             | 2,284           | 25    |
-| repeat-fixed-refused             | an older cloud refuses the writer by name, twice                            | pass             | 2,848           | 24    |
-| repeat-fixed-pages               | an older cloud, the rows of two writers fill a page                         | pass             | 5,702           | 49    |
-| repeat-fixed-drops               | the cloud loses 6 pushes without a word                                     | pass             | 1,211           | 23    |
-| repeat-limit-pages               | an older cloud, stuck rows fill a page: a known limit                       | NewRowsArrive    | 1,610           | -     |
-| repeat-mutant-newest             | the third sync counts only with the newest row                              | OffersEnd        | 83              | 21    |
-| repeat-mutant-room               | rows without a place always keep a sync going                               | SyncsEnd         | 100             | -     |
-| repeat-witness-back              | a missed edit arrives with an answer                                        | reached          | 4               | 3     |
-| repeat-witness-rest              | rows rest after three syncs in vain                                         | reached          | 63              | 12    |
+| Model                            | Shape                                                                       | Expected and got    | Distinct states | Depth |
+| -------------------------------- | --------------------------------------------------------------------------- | ------------------- | --------------- | ----- |
+| finding-crash                    | records then labels, guarded writes, 1 crash                                | CloudNoLoss         | 349             | 13    |
+| finding-concurrent               | records then labels, guarded writes, 2 devices                              | DeviceNoGap         | 464             | 10    |
+| merged-crash                     | before fix C: merged, one statement per row, scans under the bound; 1 crash | pass                | 1,102           | 24    |
+| merged-concurrent                | as above, 2 devices                                                         | pass                | 7,794           | 38    |
+| finding-batch-crash              | batch of 2 sharing an HLC, guarded writes, 1 crash                          | CloudNoLoss         | 96              | 11    |
+| finding-batch-concurrent         | batch of 2 sharing an HLC, guarded writes, 2 devices                        | DeviceNoGap         | 153             | 12    |
+| finding-lww-race                 | read-then-write LWW before fix A, 2 writers, one key                        | CloudNoLoss         | 721             | 13    |
+| fixed-crash                      | guarded, merged, one transaction per HLC; 1 crash                           | pass                | 404             | 14    |
+| fixed-concurrent                 | as above, 2 devices                                                         | pass                | 1,435           | 22    |
+| fixed-batches                    | 3 records, batches of 2, 1 crash                                            | pass                | 174,688         | 20    |
+| fixed-labelbatch                 | 2 devices, label batch, Limit 1, 1 crash                                    | pass                | 36,102          | 25    |
+| fixed-two-writers                | 2 writers, 2 records + 1 label, Limit 1, 1 crash                            | pass                | 1,294,812       | 33    |
+| fixed-hlc-skew                   | 2 writers, HLCs not in real-time order                                      | pass                | 381,993         | 33    |
+| fixed-relay                      | 2 writers, batches, Limit 2, 1 crash                                        | pass                | 11,432,190      | 33    |
+| deferred-crash                   | guarded, merged, deferred coverage; 1 crash                                 | pass                | 582             | 17    |
+| deferred-concurrent              | as above, 2 devices                                                         | pass                | 1,657           | 24    |
+| deferred-batch-crash             | batch of 2, 1 crash                                                         | pass                | 120             | 14    |
+| deferred-batch-concurrent        | batch of 2, 2 devices                                                       | pass                | 246             | 19    |
+| deferred-batches                 | 3 records, batches of 2, 1 crash                                            | pass                | 315,125         | 27    |
+| deferred-labelbatch              | 2 devices, label batch, Limit 1, 1 crash                                    | pass                | 56,814          | 29    |
+| deferred-two-writers             | 2 writers, Limit 1, 1 crash                                                 | pass                | 2,109,054       | 36    |
+| deferred-relay                   | 2 writers, batches, Limit 2                                                 | pass                | 4,411,065       | 38    |
+| halt-relay                       | the code today; 2 writers, Limit 2, the cloud halts one author              | pass                | 1,193,105       | 57    |
+| halt-crash                       | as above with Limit 1 and 1 crash                                           | pass                | 6,518,414       | 60    |
+| rows-concurrent                  | the code today: the device applies row by row; 2 writers, 1 crash           | pass                | 9,710,258       | 70    |
+| rows-fail                        | as above, the device fails one row                                          | pass                | 3,316,791       | 71    |
+| rows-fail-record-batch           | before fix E: a record and its labels under one HLC; a record fails         | pass                | 118,831         | 45    |
+| finding-device-batch             | before fix E: a label batch, and a label fails on the device                | DeviceNoGap         | 603             | 16    |
+| fixed-device-batch               | the code today: as above with fix E                                         | pass                | 1,544           | 33    |
+| fixed-device-wide                | fix E; 2 writers, label batches, 1 crash                                    | pass                | 3,304,535       | 47    |
+| finding-scan-cloud               | before fix F: the cloud reads one table after the other, 2 devices          | DeviceNoGap         | 859             | 11    |
+| finding-scan-device              | before fix F: a device reads one table after the other                      | CloudNoLoss         | 145             | 12    |
+| bound-cloud                      | fix F on the cloud alone, 2 devices                                         | pass                | 3,944           | 32    |
+| bound-device                     | fix F on the device alone                                                   | pass                | 271             | 17    |
+| bound-crash                      | fix F on both sides, as in the code today; 1 crash                          | pass                | 35,581          | 38    |
+| bound-writers                    | fix F on the cloud alone, 2 writers, 2 records + 1 label, Limit 2           | pass                | 1,008,445       | 44    |
+| bound-relay                      | as above, 2 writers, Limit 2                                                | pass                | 597,385         | 52    |
+| bound-limit1                     | as above, 2 writers, Limit 1, 1 crash                                       | pass                | 3,259,926       | 57    |
+| bound-hlc-skew                   | as above, 2 writers, HLCs not in real-time order                            | pass                | 2,186,305       | 52    |
+| bound-rows-fail                  | as above, rows fail on the device and in the cloud                          | pass                | 551,722         | 73    |
+| finding-batch-bound              | before fix C: fix F, and a batch of 2 sharing an HLC                        | DeviceNoGap         | 468             | 13    |
+| finding-scan-deferred            | deferred coverage, the cloud reads one table after the other                | DeviceNoGap         | 1,181           | 13    |
+| deferred-bound                   | deferred coverage and fix F, label batch, 1 crash                           | pass                | 397,966         | 46    |
+| one-cloud                        | the code today: one transaction per HLC (fix C); 2 records, 1 label         | pass                | 32,939          | 37    |
+| one-crash                        | as above, a label batch, 1 crash                                            | pass                | 309,869         | 43    |
+| one-writers                      | as above, 2 writers                                                         | pass                | 84,277          | 43    |
+| finding-answer-size              | before the limit in bytes: 2 app rows, every choice of large rows           | EveryRowArrives     | 29,520          | -     |
+| answer-size                      | the code today: as above with the limit, and every row arrives              | pass                | 18,600          | 33    |
+| answer-rewrites                  | as above, 3 writes, so a row changes between the measuring and the load     | pass                | 155,960         | 44    |
+| answer-mixed                     | as above, a record, a label and an app row, Limit 3                         | pass                | 342,532         | 53    |
+| answer-fails                     | as above, the app table fails once; a record and an app row                 | pass                | 257,675         | 47    |
+| answer-crash                     | as above, 2 writes, 1 crash                                                 | pass                | 265,528         | 39    |
+| answer-down                      | the app table fails for ever, 2 writers, and other writers' rows arrive     | pass                | 448,274         | 53    |
+| answer-writers                   | the code today: 2 writers                                                   | pass                | 387,614         | 47    |
+| answer-measures-more             | the database measures more than the answer holds                            | pass                | 90,810          | 44    |
+| answer-one-time                  | batches of 2 sharing an HLC, larger than the limit                          | pass                | 62,565          | 33    |
+| answer-mutant-first              | a first time above the limit does not go                                    | EveryRowArrives     | 19,056          | -     |
+| answer-mutant-second             | no second cut after the load                                                | EveryRowArrives     | 15,740          | -     |
+| answer-mutant-hold               | a table that fails holds back every writer                                  | OtherWritersArrive  | 114,504         | -     |
+| answer-mutant-measure            | a failed measuring reads as complete                                        | DeviceNoGap         | about 7,300     | 12    |
+| answer-mutant-load               | a failed load holds nothing back                                            | DeviceNoGap         | about 7,000     | 12    |
+| answer-mutant-ceiling            | the measuring stops without a ceiling                                       | DeviceNoGap         | about 48,000    | 20    |
+| answer-mutant-time               | the load brings the measured rows alone, not the whole time                 | DeviceNoGap         | about 160       | 11    |
+| answer-mutant-end                | the load has no upper end                                                   | DeviceNoGap         | about 25,000    | 21    |
+| answer-mutant-more               | the second cut does not report what waits                                   | AnswerSaysWhatWaits | about 3,000     | 10    |
+| answer-witness-changed           | a chosen row changes between the measuring and the load                     | reached             | about 41,000    | 16    |
+| answer-witness-alone             | a row above the limit travels alone while others wait                       | reached             | about 3,000     | 10    |
+| answer-witness-second            | the second cut holds back a row that the first one chose                    | reached             | about 2,300     | 9     |
+| answer-witness-mixed             | a record, a label and an app row share an answer                            | reached             | about 6,700     | 13    |
+| answer-witness-fails             | the app table fails                                                         | reached             | about 1,400     | 7     |
+| mutant-nocap                     | deferred coverage without the scan cap                                      | DeviceNoGap         | 170             | 11    |
+| mutant-notrim                    | `collectSince` without the HLC-boundary trim                                | CloudNoLoss         | about 145       | 8     |
+| mutant-split                     | `cutRound` cutting items, not whole timestamps                              | CloudNoLoss         | about 123       | 7     |
+| mutant-perstream                 | ceiling per stream instead of the minimum                                   | CloudNoLoss         | 15,912          | 9     |
+| witness-relayed-label            | a device holds another device's label                                       | reached             | 14,038          | 9     |
+| witness-truncated                | a round ships less than it owes                                             | reached             | 399             | 5     |
+| witness-batch                    | a batch arrives whole on another device                                     | reached             | 2,086           | 8     |
+| witness-crash                    | a crash happens                                                             | reached             | 486             | 5     |
+| witness-converged                | every write done, everyone holds the same rows                              | reached             | 20,334          | 10    |
+| witness-halt                     | the cloud halts an author                                                   | reached             | 350             | 6     |
+| witness-device-fail              | a row fails on a device                                                     | reached             | 3,824           | 9     |
+| witness-converged-bound          | as witness-converged, with fix F and Limit 1                                | reached             | 137,740         | 17    |
+| witness-converged-after-failures | as witness-converged, after a halt and a device failure                     | reached             | 9,706           | 16    |
+| bytes-full-rounds                | `BytesWatermark`: full rounds, upgrade, 1 crash, 1 repair                   | pass                | 66,238          | 33    |
+| bytes-rows-only                  | the code today: and rows-only rounds, 2 crashes, a failed scan, three rows  | pass                | 370,143         | 40    |
+| bytes-rows-only-wide             | as above, four rows                                                         | pass                | 2,219,358       | 43    |
+| bytes-finding-scan-seed          | a failed scan saves nothing; no bytes watermark yet                         | NoFileForgotten     | 87              | 6     |
+| bytes-finding-scan-floor         | a failed scan saves nothing; during a repair                                | NoFileForgotten     | 264             | 5     |
+| bytes-mutant-noseed              | a rows-only round does not save a missing bytes watermark                   | NoFileForgotten     | 98              | 6     |
+| bytes-mutant-nofloor             | a rows-only round does not lower to the repair floor                        | NoFileForgotten     | 7,332           | 14    |
+| bytes-mutant-end                 | a repair ends at the first damaged row                                      | NoRowForgotten      | about 32,000    | 19    |
+| bytes-mutant-join                | a second check moves the floor of a repair under way                        | NoFileForgotten     | about 30,000    | 15    |
+| bytes-witness-owed               | every row held, a file owed, after a rows-only round                        | reached             | 2,423           | 13    |
+| bytes-witness-all                | every file held after rounds ending rows-only                               | reached             | 5,721           | 25    |
+| bytes-witness-repaired           | a repair finished with files still owed                                     | reached             | about 24,000    | 19    |
+| bytes-witness-end                | a repair ends before the newest row                                         | reached             | 6,914           | 14    |
+| repair-finding-wait              | `OutboundRepair`: the floor waits for the cloud's bytes watermark           | RepairEnds          | 1,069           | -     |
+| repair-finding-owed              | the floor waits for files that the device owes                              | RepairEnds          | 10,710          | -     |
+| repair-finding-file              | the uploader reads again only after a drop of the watermark                 | NoFileForgotten     | 4,610           | 15    |
+| repair-finding-single            | single rounds do not have the uploader read again                           | NoFileForgotten     | 3,778           | 15    |
+| repair-fixed                     | the code today: 1 loss, 1 stop, single rounds, two rows per request         | pass                | 169,811         | 43    |
+| repair-fixed-ends                | as above, one row per request, and every repair ends                        | pass                | 55,963          | 49    |
+| repair-fixed-two                 | as repair-fixed, 2 losses, 2 stops, a file for every row                    | pass                | 10,906,849      | 65    |
+| repair-mutant-early              | the floor ends after the first round that pushes                            | NoRowForgotten      | 1,578           | 31    |
+| repair-mutant-end                | a repair ends at the first damaged row                                      | NoRowForgotten      | 2,685           | 32    |
+| repair-mutant-flag               | the flag is stored before the uploader's marks                              | NoFileForgotten     | about 38,000    | 18    |
+| repair-witness-second            | two losses, both repaired                                                   | reached             | 1,540           | 21    |
+| repair-witness-file              | a repair finished with its file still owed                                  | reached             | about 23,000    | 20    |
+| repair-witness-end               | a repair ends before the newest row                                         | reached             | 492             | 21    |
+| repair-refused                   | a row that the cloud never takes, 1 stop, and every repair ends             | pass                | 76,499          | 52    |
+| repair-away                      | the cloud goes away and comes back, twice                                   | pass                | 44,770          | 47    |
+| repair-finding-refused           | a refused repair never ends                                                 | RepairEnds          | 2,742           | -     |
+| repair-mutant-away               | an outage counts as a refusal                                               | NoRowForgotten      | 2,323           | 22    |
+| repair-witness-gives-up          | a refused repair ended, and the new rows went out                           | reached             | 2,210           | 28    |
+| cloudrows-fields-writers         | `CloudRows`: an app row merged field by field, 2 writes                     | pass                | 10,279          | 17    |
+| cloudrows-fields-writes          | as above, 3 writes                                                          | pass                | 426,131         | 25    |
+| cloudrows-fields-rows            | as above, 2 rows                                                            | pass                | 38,845          | 17    |
+| cloudrows-fields-crash           | as above, 1 crash, and rounds that only pull                                | pass                | 59,265          | 20    |
+| cloudrows-fields-skew            | as above, HLCs not in real-time order                                       | pass                | 34,087          | 17    |
+| cloudrows-fields-settles         | as above, and the exchanges end                                             | pass                | 10,279          | 17    |
+| cloudrows-record-merge           | a record that two devices delete, restore or change, 3 writes               | pass                | 15,335          | 25    |
+| cloudrows-record-refused         | the cloud refuses the deletion of a record; 1 crash                         | pass                | 7,925           | 19    |
+| cloudrows-record-slot            | two stand-ins for one slot; 1 crash                                         | pass                | 33,161          | 22    |
+| cloudrows-slot-settles           | as above with one container, and the exchanges end                          | pass                | 921             | 21    |
+| cloudrows-refused-settles        | a refused deletion with one container, and the exchanges end                | pass                | 331             | 17    |
+| cloudrows-finding-change         | before fix C: a record and its label land in two transactions               | EqualAtRest         | 221             | 10    |
+| cloudrows-change-whole           | the code today: a record and its label land in one; 1 crash                 | pass                | 53,517          | 19    |
+| cloudrows-change-refused         | as above, and the cloud refuses the deletion                                | pass                | 77,381          | 24    |
+| cloudrows-parts                  | the code today: the same change in two parts; 1 stop, and a repeat          | pass                | 51,049          | 21    |
+| cloudrows-parts-refused          | as above, and the cloud refuses the deletion                                | pass                | 93,841          | 26    |
+| cloudrows-finding-few            | a repeat raises only the marks of the rows that it writes                   | EqualAtRest         | 837             | 12    |
+| cloudrows-finding-many           | a push raises the mark of another device's unfinished change                | EqualAtRest         | 22,001          | 12    |
+| cloudrows-mutant-time            | a merged row keeps the higher of the two times                              | EqualAtRest         | 4,947           | 11    |
+| cloudrows-mutant-raise           | a merged row does not raise the cloud's mark                                | Settles             | 13,479          | -     |
+| cloudrows-witness-cloud          | the cloud merges fields of two devices                                      | reached             | 911             | 7     |
+| cloudrows-witness-device         | a device merges fields                                                      | reached             | -               | -     |
+| cloudrows-witness-rest           | nobody owes a row after all writes                                          | reached             | 4,992           | 11    |
+| repeat-finding-loop              | `RepeatedRows`: the guard before, without a limit inside one sync           | SyncsEnd            | 51              | -     |
+| repeat-finding-author            | the guard before, which stops a writer                                      | NewRowsArrive       | 79              | -     |
+| repeat-finding-file              | the guard before, beside a file that never downloads                        | VainRoundsEnd       | 87              | 19    |
+| repeat-answer                    | the code today: 2 missed edits, 1 restart                                   | pass                | 315             | 11    |
+| repeat-answer-pages              | 3 missed edits, one row per request                                         | pass                | 174             | 14    |
+| repeat-answer-writers            | as above, two writers                                                       | pass                | 71              | 13    |
+| repeat-answer-refused            | the cloud refuses the writer by name, once                                  | pass                | 322             | 14    |
+| repeat-answer-left               | one answer leaves versions out, beside rows to pull                         | pass                | 1,009           | 13    |
+| repeat-answer-both               | as above, two writers                                                       | pass                | 630             | 13    |
+| repeat-promise-full              | no answer has room for a version: both promises                             | pass                | 1,492           | 21    |
+| repeat-promise-lost              | as above, and any number of answers gets lost                               | pass                | 3,499           | 24    |
+| repeat-answer-drops              | the cloud loses 2 pushes without a word                                     | pass                | 168             | 15    |
+| repeat-answer-unstorable         | the device cannot store one of two versions                                 | pass                | 304             | 19    |
+| repeat-limit-left                | two answers in a row leave a version out: a known limit                     | VersionsArrive      | 515             | -     |
+| repeat-limit-lost                | an answer gets lost beside a newer row: a known limit                       | VersionsArrive      | 131             | -     |
+| repeat-limit-stop                | a stop after an answer that left a version out: a known limit               | VersionsArrive      | 457             | -     |
+| repeat-mutant-lowered            | the cloud reports its true position beside a version left out               | VersionsArrive      | 193             | -     |
+| repeat-fixed                     | an older cloud: rows to pull, 1 restart                                     | pass                | 1,373           | 20    |
+| repeat-fixed-file                | as above, beside a file that never downloads                                | pass                | 691             | 20    |
+| repeat-fixed-writers             | an older cloud, three writers                                               | pass                | 2,284           | 25    |
+| repeat-fixed-refused             | an older cloud refuses the writer by name, twice                            | pass                | 2,848           | 24    |
+| repeat-fixed-pages               | an older cloud, the rows of two writers fill a page                         | pass                | 5,702           | 49    |
+| repeat-fixed-drops               | the cloud loses 6 pushes without a word                                     | pass                | 1,211           | 23    |
+| repeat-limit-pages               | an older cloud, stuck rows fill a page: a known limit                       | NewRowsArrive       | 1,610           | -     |
+| repeat-mutant-newest             | the third sync counts only with the newest row                              | OffersEnd           | 83              | 21    |
+| repeat-mutant-room               | rows without a place always keep a sync going                               | SyncsEnd            | 100             | -     |
+| repeat-witness-back              | a missed edit arrives with an answer                                        | reached             | 4               | 3     |
+| repeat-witness-rest              | rows rest after three syncs in vain                                         | reached             | 63              | 12    |
 
 The mutants show the model catches the rules the code's comments call load-bearing. `mutant-notrim` and `mutant-split` break `DeviceNoGap` too, and check `CloudNoLoss` alone. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
 
@@ -290,6 +327,10 @@ The mutants show the model catches the rules the code's comments call load-beari
 - **CloudCoverageHonestAtRest.** With nothing in flight, the cloud's coverage claims no version it lacks, apart from superseded ones. This is not a loss in itself. It is the window both findings come through, and it fails first whenever either loss is possible, so the finding and mutant models leave it out to show the loss itself.
 
 - **QuietRoundShips.** A side that owes rows ships at least one in a round during which nobody writes, so the bound of fix F holds no row back for good. The models `bound-cloud`, `bound-device`, `bound-crash` and `bound-writers` check it. A table left out of the marks breaks it, and breaks none of the invariants above.
+- **EveryRowArrives**, a liveness property of the `answer-*` models. Every write reaches the cloud and every device, or a newer version of the row does. It assumes that each device goes on with rounds, and that the cloud answers all but a bounded number of them. An answer above what the cloud can send gets lost each time.
+- **OtherWritersArrive**, the same for the rows of each writer without a row in the app table, which fails for ever.
+- **AnswerSaysWhatWaits**. An answer that reports nothing more holds every row that the device lacks up to the cloud's marks. A device ends its sync, and a repair of its own rows, at such an answer.
+- **AnswerFits**. The rows of an answer keep to the limit in bytes, or they all have one time.
 - **NoFileForgotten** (`BytesWatermark.tla`). A row held without its file sits above where a later full round starts looking. The rows watermark has passed the row, so nothing else remembers the file.
 - **NoRowForgotten** (`OutboundRepair.tla`). A lost row that a check has seen, or that its damaged spans cover, is in the cloud, or lies above the armed floor or the cloud's rows watermark, where a later round sends it.
 - **NoRowForgotten** (`BytesWatermark.tla`). A lost row that the armed repair covers is back on the device, or lies above the position that the device advertises. A row that the device loses behind the repair waits for the next check.
@@ -306,7 +347,7 @@ The mutants show the model catches the rules the code's comments call load-beari
 - **NewRowsArrive**, **VersionsArrive** and **SyncsEnd** (`RepeatedRows.tla`), three liveness properties. Every new row reaches the cloud, every version that the device can store reaches the device, and every sync ends. They assume weak fairness for the steps of a sync, and for a cloud that refused a writer's rows to take them again.
 - **RepairEnds** (`OutboundRepair.tla`), a liveness property. Every armed repair ends. It assumes weak fairness for the steps of a sync alone: a step that stays possible happens. Uploads get no fairness, so any upload may fail for ever. Stops and losses are bounded.
 
-`ExchangeRound.tla` does not check convergence as a liveness property. `witness-converged` shows that convergence is reachable, not that it is guaranteed. `CloudRows.tla` checks it as `Settles`, for a few small shapes.
+`ExchangeRound.tla` checks convergence as a liveness property only in the `answer-*` models, which take one step for each scan and for the device's apply. For the other models, `witness-converged` shows that convergence is reachable, not that it is guaranteed. `CloudRows.tla` checks it as `Settles`, for a few small shapes.
 
 ## Action-to-code map
 
@@ -322,6 +363,11 @@ The mutants show the model catches the rules the code's comments call load-beari
 | `CloudRaise(n)`                        | `store-change.ts`: the last part of a large change raises the marks                                                                                                                                                                           |
 | `DeviceMarks(n)` to `DeviceScanLab(n)` | `exchange()`, outbound half, one read at a time: `scanBound` over the marks of all tables, the scans in their order, and `cutRound` with the bound                                                                                            |
 | `CloudMarks(n)` to `CloudScanLab(n)`   | `in-process-transport.ts`, steps 2 to 4, one read at a time. On DSQL the coverage report comes from the marks, which the store keeps                                                                                                          |
+| `CloudScanLabels(n)`                   | `in-process-transport.ts`, step 2, with a store that measures: `queryLabelsSince`                                                                                                                                                             |
+| `Measure`, `MeasuredScan`              | `measureSince` in `since-queries.ts`, with its growing reads, and `unread` in `storage-aurora-dsql/src/app-syncable/apply.ts` for a table that fails                                                                                          |
+| `CloudMeasure(n, fails)`               | `in-process-transport.ts`: `measureSince` for each app table, the first `cutRound` (`chosen`), and `through`                                                                                                                                  |
+| `CloudLoad(n, fails)`                  | `in-process-transport.ts`: `readThrough`, `bytesInReply`, the second `cutRound` with the ceilings of `unread`, and `hasMore`                                                                                                                  |
+| `Answer(n, its, more)`                 | The function's reply, which fails above 6 MB (`ReplyMax`)                                                                                                                                                                                     |
 | `CloudRespond(n)`                      | The same steps 2 to 4 at one moment, for the models with `CloudScan = "atomic"`                                                                                                                                                               |
 | `Crash(n)`                             | A Lambda timeout, or a response lost on the way back                                                                                                                                                                                          |
 | `CloudHalt(n)`                         | `in-process-transport.ts`, step 1: an app row that fails, or names an unknown app, halts its author (`haltedAuthors`). The model lets any row halt, which admits more behaviours than the code has                                            |
@@ -356,8 +402,18 @@ The mutants show the model catches the rules the code's comments call load-beari
 
 ## What is not modelled
 
-- App-syncable tables. A third stream would behave like the label stream; the responder merges it into the same per-author order. Its rows can fail on a device, which labels cannot, but each app write takes its own HLC.
-- Byte budgets. Rows cost 0 bytes in both cuts.
+- App-syncable tables, outside the `answer-*` models. A third stream behaves like the label stream; the responder merges it into the same per-author order. Its rows can fail on a device, which labels cannot, but each app write takes its own HLC.
+- A limit in bytes for what a device sends. The device's cut counts rows alone.
+- These parts of the limit of an answer:
+  - A second app table. The failure of the one table also holds back its writers' records, as it would hold back their rows in another table.
+  - A write between two reads of one measuring, or between the loads of two writers. Each of them is one step.
+  - More than three writes and four rows, so no measuring takes more than two reads. A large row has one size.
+  - One time above what the cloud can send. It never arrives, and it holds back the rows behind it.
+  - The memory of the function, the metadata of a record, and a failed read of it.
+  - The versions that won over a push. `RepeatedRows.tla` lets an answer have no room for them, without sizes.
+  - Rows that fail on the device, a cloud that refuses a writer, and a device that writes between its own scans. The `answer-*` models take the device's scan and apply as one step.
+  - A round that owes the device nothing. The model answers it at once.
+  - A device's stop after rounds that bring nothing, while a table fails and the answer says each time that more waits.
 - Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a refused new row, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`. `RepeatedRows.tla` models the rows that wait (`refusedAuthors`) for one device. It leaves out repairs, single rounds, a version that is larger than an answer, the read rights of the caller, and the way that a scan shares its places among the writers. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots, a merged app row), in `ExchangeRound.tla`. `CloudRows.tla` models it with each side's scans as one step, a round that ships all that a side owes, two fields for each row, and at most three writes. No change in it holds two stand-ins for one slot: the responder reads the slot before the change's transaction, and every writer gives each record a time of its own.
@@ -377,8 +433,8 @@ You need Java 11 or later and `tla2tools.jar`. Set `TLA2TOOLS` to the jar's path
 
 ```sh
 ./gen-models.sh                       # regenerate models/*.cfg from the table in the script
-./check-all.sh                        # every model, compared with expected.txt (about 40 minutes with two workers)
-QUICK=1 ./check-all.sh                # only the models tiered "quick" (about four minutes in CI)
+./check-all.sh                        # every model, compared with expected.txt (about 45 minutes with two workers)
+QUICK=1 ./check-all.sh                # only the models tiered "quick" (about six minutes in CI)
 ./check-all.sh fixed                  # only the models whose name contains "fixed"
 ./run.sh models/finding-crash.cfg     # one model, with TLC's full trace
 ```
