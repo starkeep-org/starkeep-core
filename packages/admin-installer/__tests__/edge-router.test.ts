@@ -533,6 +533,55 @@ describe("the build-file behaviors (CLOUD-RUN-079)", () => {
   });
 });
 
+describe("the page of a public link", () => {
+  const CODE = "AZaz09_-AZaz09_-AZaz09";
+  const LINK = `/apps/photos/p/${CODE}`;
+
+  it("has one address on the main hosts, whatever query a chat app adds", async () => {
+    const queries: Record<string, string>[] = [{}, { fbclid: "1" }, { a: "1", b: "2" }];
+    for (const host of [DOMAIN, CF_NAME]) {
+      for (const query of queries) {
+        const r = cfRequest(LINK, { host, ...navigate, query });
+        expect(await assets({ request: r })).toEqual(cfRequest(LINK, { host, ...navigate }));
+      }
+    }
+  });
+
+  it("answers 404 to another spelling, of which the edge would keep a copy of its own", async () => {
+    for (const uri of [
+      `/apps/%70hotos/p/${CODE}`,
+      `/apps/photos//p/${CODE}`,
+      `/apps/photos/./p/${CODE}`,
+      `/apps/photos/x/p/${CODE}`,
+      `/apps/photos/p/${CODE.slice(3)}%41`,
+      `/apps/photos/p/${CODE.slice(1)}/`,
+      `/apps/PHOTOS/p/${CODE}`,
+    ]) {
+      expect(outcome(await assets({ request: cfRequest(uri, { host: DOMAIN }) })), uri).toBe(404);
+    }
+  });
+
+  it("never names the host, so the cloud data server knows that the edge keeps a copy", async () => {
+    const kept = cfRequest(LINK, { host: DOMAIN });
+    await assets({ request: kept });
+    expect(kept.headers).not.toHaveProperty(VIEWER_HOST_HEADER);
+  });
+
+  it("follows the rules of its app's address", async () => {
+    const dice = LINK.replace("photos", "dice");
+    const own = cfRequest(dice, { host: DICE, ...navigate });
+    expect(await assets({ request: own })).toBe(own);
+    expect(outcome(await assets({ request: cfRequest(LINK, { host: DICE }) }))).toBe(404);
+    const moved = await assets({
+      request: cfRequest(dice, { host: DOMAIN, ...navigate, query: { a: "1" } }),
+    });
+    expect((moved as CfResponse).headers!.location!.value).toBe(`https://${DICE}${dice}?a=1`);
+    // A chat app navigates nowhere, and reads the preview on the main address.
+    const chat = cfRequest(dice, { host: DOMAIN });
+    expect(await assets({ request: chat })).toBe(chat);
+  });
+});
+
 describe("the public-share pages", () => {
   it("answer 404 on an own address, since they are pages", async () => {
     const r = cfRequest("/public-shares/x/items", { host: DICE });

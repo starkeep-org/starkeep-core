@@ -427,10 +427,15 @@ async function handler(event) {
 
 /**
  * The function on the build-file behaviors (`/apps/*\/_immutable/*` and
- * `/apps/*\/_static/*`). On an own address it serves only that app's files
- * (CLOUD-RUN-079); on a main address it forwards a navigation to an own-address
- * app, since `_static` may hold HTML. It reads no cookie, so the behaviors keep
- * their cache: CloudFront runs a viewer-request function before the cache.
+ * `/apps/*\/_static/*`) and on the pages of public links. On an own address it
+ * serves only that app's files (CLOUD-RUN-079); on a main address it forwards a
+ * navigation to an own-address app, since `_static` may hold HTML. It reads no
+ * cookie, so the behaviors keep their cache: CloudFront runs a viewer-request
+ * function before the cache.
+ *
+ * A link's page has one address, so the edge keeps one copy of it: the function
+ * drops the query, which chat apps extend, and answers 404 to any other
+ * spelling, such as `/apps/%70hotos/p/…`.
  */
 export function appAssetHostFunctionCode(map: AddressMap, opts: EdgeFunctionOptions): string {
   return `${mapPrelude(map, opts)}
@@ -439,13 +444,16 @@ async function handler(event) {
   if (request.uri === "${MAP_VERSION_PATHS.assets}") return { statusCode: 200, headers: { "cache-control": { value: "no-store" } }, body: { encoding: "text", data: JSON.stringify({ map: mapV() }) } };
   var host = hostOf(request);
   var m = request.uri.match(/^\\/apps\\/([^/]+)\\//);
+  var built = /^\\/apps\\/.*\\/_(immutable|static)\\//.test(request.uri);
+  if (!built && !/^\\/apps\\/[a-z0-9][a-z0-9._-]*\\/p\\/[A-Za-z0-9_-]{22}$/.test(request.uri)) return notFound();
   var own = await ownApp(host);
   if (own === null) return back(request, host);
-  if (own) return m && m[1] === own ? request : notFound();
-  if (m) {
+  if (own && !(m && m[1] === own)) return notFound();
+  if (m && !own) {
     var moved = await forward(request, host, m[1]);
     if (moved) return moved;
   }
+  if (!built) request.querystring = {};
   return request;
 }`;
 }

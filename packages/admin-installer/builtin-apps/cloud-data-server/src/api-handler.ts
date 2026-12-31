@@ -284,6 +284,7 @@ import {
 } from "./delegation-tokens.js";
 import { checkDelegationUser } from "./delegation-user-check.js";
 import { VIEWER_HOST_HEADER, cameThroughCloudFront, carriesOriginHeader } from "./origin-header.js";
+import { answerLinkPage, isLinkPagePath } from "./public-link-page.js";
 import {
   HOST_MODE_HEADER,
   hostModeOf,
@@ -4314,6 +4315,21 @@ async function handleEvent(
           return opened.ok ? opened.opened : null;
         });
       }
+    }
+
+    // GET /public-link-pages/apps/<appId>/p/<linkToken> — the page that a
+    // public link opens, as CloudFront asks for it. Anonymous like the items
+    // page; see `public-link-page.ts`.
+    if (method === "GET" && isLinkPagePath(rawPath)) {
+      const accountId = getAccountId(context.invokedFunctionArn);
+      return await answerLinkPage(event.headers ?? {}, rawPath, {
+        client: () => platformClient(accountId, toClose),
+        open: async (linkToken) => {
+          const opened = await openPublicShare(linkToken, accountId, toClose);
+          return opened.ok ? opened.opened : null;
+        },
+        mainBaseUrl,
+      });
     }
 
     // All other routes require /apps/{appId}/...

@@ -274,7 +274,8 @@ jobs:
   # storage-sqlite on the SQLite WebAssembly build (the package's own suites and
   # the OPFS worker tests), and app-client's offline copy (the worker, leader
   # election, the row and common-record routes, sync against the testkit's fake
-  # cloud, and the shell worker). Both packages must name the same Playwright
+  # cloud, and the shell worker), and cloud-data-server on the page of a public
+  # link with hostile titles. All three packages must name the same Playwright
   # version, because the image holds the browsers of one version. All three
   # engines run on every push, because each refuses a second OPFS opener in its
   # own way and WebKit alone needs a persistent profile. One job per engine,
@@ -335,6 +336,7 @@ jobs:
           path: |
             packages/storage-sqlite/.vitest/
             packages/app-client/node_modules/.cache/shell-test-results/
+            packages/admin-installer/builtin-apps/cloud-data-server/node_modules/.cache/browser-test-results/
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: ignore

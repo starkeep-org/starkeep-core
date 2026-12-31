@@ -34,8 +34,8 @@
       "dependsOn": ["^build"],
       "cache": false
     },
-    // Suites that run in real browsers through Vitest's browser mode:
-    // storage-sqlite's and app-client's. CI runs them in their own job.
+    // Suites that run in real browsers: storage-sqlite's, app-client's and
+    // cloud-data-server's. CI runs them in their own job.
     "test:browser": {
       "dependsOn": ["build"],
       "cache": false,

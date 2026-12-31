@@ -224,6 +224,27 @@ async function stillShows({ share, db, grants }: OpenedLink, recordId: string): 
   );
 }
 
+/** What a link's page says about its picture, or null when a visitor would get none. */
+export async function shownPreviewOf(
+  link: OpenedLink,
+): Promise<{ version: string; format: PreviewFormat; width: number; height: number } | null> {
+  const [row] = await run(
+    link.client,
+    compiler
+      .selectFrom(PREVIEWS_TABLE)
+      .select(["record_id", "version", "format", "width", "height"])
+      .where("share_id", "=", link.share.id)
+      .compile(),
+  );
+  if (!row || !(await stillShows(link, row.record_id as string))) return null;
+  return {
+    version: row.version as string,
+    format: row.format as PreviewFormat,
+    width: Number(row.width),
+    height: Number(row.height),
+  };
+}
+
 const HEADERS = {
   "Cache-Control": `public, max-age=${PUBLIC_SHARE_CACHE_SECONDS}`,
   "Referrer-Policy": "no-referrer",
