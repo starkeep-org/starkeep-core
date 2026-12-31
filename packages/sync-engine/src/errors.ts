@@ -14,9 +14,10 @@ export class SyncError extends StarkeepError {
 
 /**
  * The cloud itself answered an exchange with an error: its rules forbid a row
- * of the push, its database cannot store one, or its code failed. Never thrown
- * for a busy cloud (429, 503) or for the answer of a gateway in front of it,
- * because neither says anything about the push.
+ * of the push, its database cannot store one, or its code failed. An answer 413
+ * counts too, because the push is too large for the cloud's function. Never
+ * thrown for a busy cloud (429, 503) or for another answer of a gateway in front
+ * of it, because neither says anything about the push.
  */
 export class SyncRefusedError extends SyncError {
   constructor(message: string) {
