@@ -1771,7 +1771,7 @@ Scenario Outline: [ACCESS-1172] A member opens an app's page whose address holds
 ```gherkin
 @cloud
 Scenario Outline: [ACCESS-1174] A member finds nothing at a page whose address holds a name with the code of a dot, a slash or a percent sign
-  # Intent: confirmed
+  # Intent: unclear
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > shares its answer with a name that holds the code of a dot, a slash or a percent sign (ACCESS-1174)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the edge answers 404 to an address that holds a step up, and passes every other name (ACCESS-1170)"
   # Note: The rule refuses such a name although it holds no step up. An app that puts an ID into the address avoids this.

@@ -1891,10 +1891,12 @@ Each answer to a list, a creation or a change carries `mainBaseUrl`, the
 cloud's main address: the custom domain once the cloud answers there, and the
 cloudfront.net address otherwise. Build a link from `mainBaseUrl`, such as
 `<mainBaseUrl>/public-shares/<linkToken>/file/<title>`, and not from the
-address of your page or of the sign-in. Read the field again with each list,
-because the cloud operator can change the domain. An older cloud leaves the
-field out, and so does a cloud that cannot read its address at the moment. Fall
-back to the address your app knows then.
+address of your page or of the sign-in. The platform reads nothing from the
+title. Write a hyphen for each slash, backslash and percent sign in it, because
+the cloud refuses some addresses that hold one. Read the field again with each
+list, because the cloud operator can change the domain. An older cloud leaves
+the field out, and so does a cloud that cannot read its address at the moment.
+Fall back to the address your app knows then.
 
 A link can carry a preview picture, which a chat app shows beside the link's
 title. Your app makes the picture and sends it as `preview` with the creation:
