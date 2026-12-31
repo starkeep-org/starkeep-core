@@ -1618,12 +1618,14 @@ describe("the page that a public link opens", () => {
     log.mockRestore();
   });
 
-  it("answers HEAD as GET, as do the link's items and its picture", async () => {
-    const { link } = await albumLink();
+  it("answers HEAD as GET, as do the link's items, its file and its picture", async () => {
+    const { original, link } = await albumLink();
+    const direct = made(await shareRecord(PHOTOS, original));
     for (const rawPath of [
       `/public-link-pages/apps/${PHOTOS}/p/${link.linkToken}`,
       `/public-shares/${link.linkToken}/items`,
       `/public-shares/${link.linkToken}/preview`,
+      `/public-shares/${direct.linkToken}/file/beach.jpg`,
     ]) {
       const ask = async (method: string) => {
         const requestContext = { http: { method } };
@@ -1631,9 +1633,37 @@ describe("the page that a public link opens", () => {
         return { status: res.statusCode, headers: res.headers };
       };
       const got = await ask("GET");
-      expect(got.status, rawPath).toBe(200);
+      expect(got.status, rawPath).toBe(rawPath.includes("/file/") ? 302 : 200);
       expect(await ask("HEAD"), rawPath).toEqual(got);
     }
+  });
+
+  it("does nothing for any other method, as do the link's items, its file and its picture", async () => {
+    const { original, link } = await albumLink();
+    const direct = made(await shareRecord(PHOTOS, original));
+    const queries = vi.spyOn(pg, "query");
+    for (const rawPath of [
+      `/public-link-pages/apps/${PHOTOS}/p/${link.linkToken}`,
+      `/public-shares/${link.linkToken}/items`,
+      `/public-shares/${link.linkToken}/preview`,
+      `/public-shares/${direct.linkToken}/file/beach.jpg`,
+    ]) {
+      for (const [method, status] of [
+        ["POST", 404],
+        ["PUT", 404],
+        ["PATCH", 404],
+        ["DELETE", 404],
+        ["OPTIONS", 200],
+      ] as const) {
+        const requestContext = { http: { method } };
+        const res = await handler({ rawPath, requestContext, headers: EDGE, body: "{}" }, context);
+        expect(res.statusCode, `${method} ${rawPath}`).toBe(status);
+        expect(res.body, `${method} ${rawPath}`).not.toContain(link.linkToken);
+      }
+    }
+    const read = queries.mock.calls.map(([sql]) => sql).filter((sql) => /public_shar/.test(sql));
+    queries.mockRestore();
+    expect(read).toEqual([]);
   });
 
   it("is left to the app when the last install brought no page", async () => {
