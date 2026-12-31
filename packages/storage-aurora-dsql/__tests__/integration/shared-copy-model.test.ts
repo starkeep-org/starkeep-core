@@ -113,7 +113,7 @@ const inCloud = async () =>
   (await pg.query(`SELECT id, title FROM app_data.league___starkeep_set_todos`)).rows;
 
 describe("a computer whose clock runs a little more than five minutes ahead", () => {
-  // STA-463: the cloud refuses the time of the second change, gives it a time of
+  // STA-647: the cloud refuses the time of the second change, gives it a time of
   // its own, and then takes the first change with the time that it had. The
   // model `finding-fast-way-back` holds the history.
   it.fails(
@@ -142,7 +142,7 @@ describe("a computer whose clock runs a little more than five minutes ahead", ()
 });
 
 describe("a table that gets its mark for computers back", () => {
-  // STA-463: the judgment reads the marks before the news does. The model
+  // STA-647: the judgment reads the marks before the news does. The model
   // `finding-mark-returns` holds the history.
   it.fails("within one request leaves the entry of a refused change on the computer", async () => {
     await sync();

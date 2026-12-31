@@ -504,7 +504,7 @@ Residual risks:
 - **A copy has no time limit without contact.** A person who lost the app goes on reading the entries of the last contact on a computer that stays offline. The next contact deletes them, and a connected computer has one within about 17 minutes.
 - **The end of the sign-in closes the copy and deletes nothing.** The entries stay in the database file of the computer.
 - **An uninstalled app no longer syncs,** so the computer does not learn that the person lost the app. The entries stay in the database file until a reinstall and its first contact, or until "Delete data".
-- **A clock that runs ahead wins at most five minutes** against changes of other people to the same field. The cloud's clock for the app follows it, so for the same five minutes a change in a browser can also win against a later one from a computer that had not seen it.
+- **A clock that runs ahead wins at most five minutes** against changes of other people to the same field. The cloud's clock for the app follows it, so for the same five minutes a change in a browser can also win against a later one from a computer that had not seen it. On a computer whose clock runs a little more than five minutes ahead, a person's last change of a field can lose to the person's own earlier change without a notice, when the request of the earlier change arrives late (STA-647).
 
 ### Files that all users of an app keep together
 
