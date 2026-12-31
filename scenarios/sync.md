@@ -366,6 +366,20 @@ Scenario: [SYNC-013] A member sees a phone's new video, with its thumbnail, on t
 
 ```gherkin
 @local @cloud
+Scenario: [SYNC-1124] A member's app shows the newest change of another device while this computer still uploads a large file
+  # Intent: unclear
+  # Test: apps/local-data-server/__tests__/integration/rows-only-exchange.test.ts › "an exchange of rows alone > brings the other computer's change while a file of this one still uploads (SYNC-1124)"
+  # Note: An app asks for this sync with `POST /sync/now?rows_only=1`. The files follow on their own. While sync is paused, the answer says that the rows are not complete.
+  Given a member's two computers are signed in and online
+  And the first computer still uploads a large video
+  And the member added a document on the second computer
+  When an app on the first computer asks for a sync of the entries alone
+  Then the app receives the document's entry before the upload of the video ends
+  And the upload of the video goes on
+```
+
+```gherkin
+@local @cloud
 Scenario: [SYNC-014] A member's large library reaches a new computer completely without the member doing anything
   # Intent: confirmed
   # Note: One sync round carries at most 1000 items and 25 MB of files, a request holds at most 2.5 MB of rows and an answer at most 3 MB, and the computer runs rounds back to back until nothing is left.

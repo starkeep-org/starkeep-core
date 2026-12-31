@@ -26,6 +26,7 @@ import {
 import type {
   ExchangeResult,
   SyncEngine,
+  SyncOptions,
   SyncResult,
   SyncStateStore,
   AppSyncableNamespace,
@@ -247,8 +248,12 @@ export interface SyncSupervisor {
    * hundreds of rounds and hours of transfer, and a request that runs until it
    * finishes is a request that times out. Honours pause, so `/sync/pause`
    * stops one already in flight.
+   *
+   * With `rowsOnly` it exchanges the rows alone: it downloads no file, starts
+   * the uploads and waits for none. The answer then says for each channel
+   * whether its rows are in step with the cloud, and nothing about files.
    */
-  exchangeAll(): Promise<{ applied: number; shipped: number; complete: boolean }>;
+  exchangeAll(options?: { rowsOnly?: boolean }): Promise<ExchangeAllResult>;
   /**
    * Compare row counts with the cloud on every channel and arm repairs.
    *
@@ -378,6 +383,20 @@ function narrowNamespaceStore(
       return ns ? [ns] : [];
     },
   };
+}
+
+/** What {@link SyncSupervisor.exchangeAll} did. */
+export interface ExchangeAllResult {
+  applied: number;
+  shipped: number;
+  /** Whether every row and file is where it belongs. Absent with `rowsOnly`, which does not look at files. */
+  complete?: boolean;
+  /**
+   * With `rowsOnly` alone. `rowsComplete` is false while rows remain, after a
+   * failed exchange, while sync is paused, and while the cloud or this computer
+   * waits for an update.
+   */
+  perApp?: Array<{ appId: string; rowsComplete: boolean }>;
 }
 
 /**
@@ -769,14 +788,12 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   }
 
   /** One sync of a channel's engine, with the app's shared entries. */
-  function syncEngineOf(entry: EngineEntry, maxRounds?: number): Promise<SyncResult> {
+  function syncEngineOf(
+    entry: EngineEntry,
+    options: Pick<SyncOptions, "maxRounds" | "downloadFiles"> = {},
+  ): Promise<SyncResult> {
     const signal = signalFor(entry);
-    const personal = () =>
-      entry.engine.sync({
-        signal,
-        onRound: roundLogger(entry),
-        ...(maxRounds === undefined ? {} : { maxRounds }),
-      });
+    const personal = () => entry.engine.sync({ signal, onRound: roundLogger(entry), ...options });
     return entry.shared ? entry.shared.sync(personal, signal) : personal();
   }
 
@@ -1177,15 +1194,25 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       );
     },
 
-    async exchangeAll() {
+    async exchangeAll({ rowsOnly = false } = {}) {
       let applied = 0;
       let shipped = 0;
       let complete = true;
+      const rowsDone = new Set<string>();
+      const answer = (): ExchangeAllResult => {
+        if (!rowsOnly) return { applied, shipped, complete };
+        const perApp = Array.from(engines.keys(), (appId) => ({
+          appId,
+          rowsComplete: rowsDone.has(appId),
+        }));
+        return { applied, shipped, perApp };
+      };
       // "Sync now" asks the cloud's version at once rather than waiting out
       // the gate's poll.
       if (!(await gateOpen(() => versionGate.refresh()))) {
         scheduleMissingTicks();
-        return { applied, shipped, complete: false };
+        complete = false;
+        return answer();
       }
       for (const entry of engines.values()) {
         try {
@@ -1194,7 +1221,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           // rounds and hours of transfer — running that inside a request would
           // hold the connection open for the duration and ignore a pause. The
           // caller polls by asking again while `complete` is false.
-          const r = await withEngine(entry, () => syncEngineOf(entry, SYNC_NOW_MAX_ROUNDS));
+          const r = await withEngine(entry, () =>
+            syncEngineOf(entry, { maxRounds: SYNC_NOW_MAX_ROUNDS, downloadFiles: !rowsOnly }),
+          );
           applied += r.applied;
           shipped += r.shipped;
           if (!r.complete) complete = false;
@@ -1220,6 +1249,12 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
             entry.backoffMs = exchangeIntervalMs;
             // The wait of an earlier failure ends, and a channel with notices needs no timer.
             if (entry.tickTimer) scheduleTick(entry);
+          }
+          if (rowsOnly) {
+            if (r.complete && !entry.rowsWait) rowsDone.add(entry.appId);
+            // The files of the received rows are still owed.
+            if (r.applied > 0) scheduleNudge(entry.appId);
+            continue;
           }
           const uploadDeadline = Date.now() + SYNC_NOW_UPLOAD_MS;
           const engineSignal = signalFor(entry);
@@ -1251,7 +1286,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           if (!entry.tickTimer) scheduleTick(entry);
         }
       }
-      return { applied, shipped, complete };
+      return answer();
     },
 
     /**
