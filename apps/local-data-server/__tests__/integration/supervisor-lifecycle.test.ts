@@ -712,8 +712,10 @@ describe("the library of an account that gets and loses common data (STA-634)", 
     expect((await supervisor!.exchangeAll()).complete).toBe(false);
 
     cloud.release(DRIVE_APP_ID);
-    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBeGreaterThan(1));
-    expect(runs()).toEqual([APP, DRIVE_APP_ID]);
+    // The old round may send more requests of its own before it ends.
+    await waitFor(() => expect(runs()).toEqual([APP, DRIVE_APP_ID]));
+    const before = cloud.requests(DRIVE_APP_ID);
+    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBeGreaterThan(before));
     expect(cloud.peak[DRIVE_APP_ID]).toBe(1);
   });
 
