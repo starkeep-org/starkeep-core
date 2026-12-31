@@ -149,8 +149,10 @@ export interface SharedAnswerOutcome {
   readonly moved: boolean;
   /**
    * Whether another request sends or fetches some of what waited when this one
-   * was built. A later change starts a sync of its own, so an app that writes
-   * without a pause keeps no sync going.
+   * was built. A later change starts a sync of its own, so an app that changes
+   * a few entries without a pause keeps no sync going. A clock too far ahead,
+   * more changes than one request holds, and a change that the cloud puts off
+   * each keep it going until the app pauses.
    */
   readonly more: boolean;
 }
