@@ -2317,6 +2317,31 @@ async function loadCloudFrontSigningConfig(): Promise<CloudFrontSigningConfig> {
 }
 
 /**
+ * The cloud's main address: the custom domain once the cloud answers there,
+ * and the cloudfront.net address otherwise. No header of a request takes part,
+ * so a caller cannot choose the address.
+ */
+async function mainBaseUrl(): Promise<string> {
+  return `https://${(await loadCloudFrontSigningConfig()).domain}`;
+}
+
+/**
+ * The main address as a field of an answer that carries public links, for the
+ * app to build each link from. The field is missing while the address cannot
+ * be read, because the answer matters more than the name in the link.
+ */
+async function mainBaseUrlField(): Promise<{ mainBaseUrl?: string }> {
+  try {
+    return { mainBaseUrl: await mainBaseUrl() };
+  } catch (err) {
+    // The name alone: a parse error's message quotes the config, which holds the signing key.
+    const reason = err instanceof Error ? err.name : "unknown";
+    console.warn(`Answering public links without the cloud's main address: ${reason}`);
+    return {};
+  }
+}
+
+/**
  * The single pre-sign revalidation chokepoint for common-data file CloudFront URLs.
  *
  * Every common-data file-url route mints its URL through here; no route may reach
@@ -4230,7 +4255,7 @@ async function handleEvent(
         {
           publicBaseUrl: async () =>
             viewerBaseUrl(event.headers ?? {}, await loadCloudFrontSigningConfig()),
-          mainBaseUrl: async () => `https://${(await loadCloudFrontSigningConfig()).domain}`,
+          mainBaseUrl,
           ownAddress: async () =>
             ownAddressOfRequest(event.headers ?? {}, await loadCloudFrontSigningConfig()),
           isInstalled: async (appId) => (await loadAppHmacSecret(appId)) !== null,
@@ -5560,7 +5585,8 @@ async function handleEvent(
     //   DELETE /<id>                                    stop sharing
     //
     // `source` is `{ kind: "label", key, value }` or `{ kind: "record",
-    // recordId }`. `serves` is `stand-in` (the default) or `original`, and
+    // recordId }`. Every answer that carries a link names the cloud's main
+    // address as `mainBaseUrl`. `serves` is `stand-in` (the default) or `original`, and
     // only Starkeep Drive may ask for `original` for an image or video; a
     // file record always serves its original, because it has no stand-in.
     //
@@ -5607,7 +5633,11 @@ async function handleEvent(
               ? { kind: "record", recordId }
               : undefined;
         const shares = await listOwnedShares(grantClient, owner, source);
-        return ok({ publicShares: shares.map(ownerView), mayPublish: await mayPublish() });
+        return ok({
+          publicShares: shares.map(ownerView),
+          mayPublish: await mayPublish(),
+          ...(await mainBaseUrlField()),
+        });
       }
 
       if (method === "POST" && shareId === null) {
@@ -5680,7 +5710,7 @@ async function handleEvent(
           expiresAtMs: expiry.expiresAtMs,
         });
         await insertShare(grantClient, share);
-        return ok({ publicShare: ownerView(share) }, 201);
+        return ok({ publicShare: ownerView(share), ...(await mainBaseUrlField()) }, 201);
       }
 
       if (shareId === null) return clientErr("Method not allowed", 405);
@@ -5688,7 +5718,9 @@ async function handleEvent(
       // Another person's share answers exactly as a missing one does.
       if (!existing) return clientErr("Not found", 404);
 
-      if (method === "GET") return ok({ publicShare: ownerView(existing) });
+      if (method === "GET") {
+        return ok({ publicShare: ownerView(existing), ...(await mainBaseUrlField()) });
+      }
 
       if (method === "DELETE") {
         await deleteOwnedShare(grantClient, owner, shareId);
@@ -5719,7 +5751,10 @@ async function handleEvent(
         if (body.rotateLink === true) set.link_token = newLinkToken();
         if (Object.keys(set).length === 0) return clientErr("Nothing to change", 400);
         await updateOwnedShare(grantClient, owner, shareId, set);
-        return ok({ publicShare: ownerView({ ...existing, ...set }) });
+        return ok({
+          publicShare: ownerView({ ...existing, ...set }),
+          ...(await mainBaseUrlField()),
+        });
       }
 
       return clientErr("Method not allowed", 405);

@@ -3202,6 +3202,22 @@ Scenario: [SHARED-240] A visitor finds a member's public link gone while the mem
   Then the visitor sees the album again through the same link within fifteen minutes
 ```
 
+```gherkin
+@cloud
+Scenario: [SHARED-1075] An app developer reads the cloud's main address with a member's public links
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the cloud's main address in the owner's answers (SHARED-1075) > is the cloudfront.net address without a custom domain"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the cloud's main address in the owner's answers (SHARED-1075) > is the custom domain once the cloud answers there"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the cloud's main address in the owner's answers (SHARED-1075) > stays the cloudfront.net address while an attached domain does not answer yet"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the cloud's main address in the owner's answers (SHARED-1075) > follows a changed domain, and returns to the cloudfront.net address after a removal"
+  # Note: The main address is the custom domain once the domain answers, and the cloudfront.net address otherwise.
+  Given the member's cloud answers at the custom domain "photos.example.com"
+  And the member signed in to the app at the cloud's cloudfront.net address
+  When the app lists, creates or changes a public link of the member
+  Then the answer names "https://photos.example.com" as the main address
+  And the app can build a link that opens for a visitor from that address
+```
+
 ### File links and the account's apps
 
 ```gherkin

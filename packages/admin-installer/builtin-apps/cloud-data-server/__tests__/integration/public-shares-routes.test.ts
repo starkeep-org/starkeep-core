@@ -76,7 +76,12 @@ let deviceToken: string;
 const DEVICE_CLIENT_ID = "test-device-client";
 let pg: PGlite;
 
+/** The hosts of the stored signing config, or null for one that nobody can read. */
+let signingHosts: { domain: string; hosts?: string[] } | null;
+
 beforeAll(async () => {
+  // Every request reads the signing config again, so a test can change the domain.
+  process.env.HMAC_CACHE_TTL_MS = "0";
   process.env.STACK_PREFIX = "teststack";
   process.env.AURORA_ENDPOINT = "pglite.test";
   process.env.S3_BUCKET = "fake-bucket";
@@ -142,13 +147,15 @@ beforeEach(async () => {
   ssmMock.reset();
   stsMock.reset();
   s3Mock.reset();
+  signingHosts = { domain: "dtest.cloudfront.net" };
   ssmMock.on(GetParameterCommand).callsFake(async (input: { Name?: string }) => {
     if (input.Name === CF_SIGNING_PARAM) {
+      if (!signingHosts) throw new Error("ThrottlingException");
       return {
         Parameter: {
           Value: JSON.stringify({
             keyPairId: "KTEST",
-            domain: "dtest.cloudfront.net",
+            ...signingHosts,
             privateKey: cfKeyPair.privateKey,
           }),
         },
@@ -181,8 +188,14 @@ function parse(res: { statusCode: number; body?: string; headers?: Record<string
   };
 }
 
-async function call(userId: string, method: string, subPath: string, body?: unknown) {
-  return callAs(PHOTOS, userId, method, subPath, body);
+async function call(
+  userId: string,
+  method: string,
+  subPath: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+) {
+  return callAs(PHOTOS, userId, method, subPath, body, extraHeaders);
 }
 
 async function callAs(
@@ -191,6 +204,7 @@ async function callAs(
   method: string,
   subPath: string,
   body?: unknown,
+  extraHeaders: Record<string, string> = {},
 ) {
   const bodyless = method === "GET" || method === "DELETE";
   const bodyStr = body === undefined ? undefined : JSON.stringify(body);
@@ -205,7 +219,7 @@ async function callAs(
   const event: APIGatewayEvent = {
     rawPath: `/apps/${appId}${path}`,
     requestContext: { http: { method } },
-    headers: { ...headers, "X-Starkeep-User-Token": tokens[userId]! },
+    headers: { ...headers, "X-Starkeep-User-Token": tokens[userId]!, ...extraHeaders },
     ...(search ? { queryStringParameters: Object.fromEntries(new URLSearchParams(search)) } : {}),
     ...(bodyStr !== undefined ? { body: bodyStr } : {}),
   };
@@ -394,6 +408,80 @@ function notInCloud(...hashes: string[]) {
     return { ContentLength: 3 };
   });
 }
+
+describe("the cloud's main address in the owner's answers (SHARED-1075)", () => {
+  const CLOUDFRONT = "dtest.cloudfront.net";
+  const CUSTOM = "photos.example.com";
+
+  /** The main address in the answers to create, list, read and change one link. */
+  async function mainAddresses(headers?: Record<string, string>) {
+    const created = await call(
+      A,
+      "POST",
+      "/data/public-shares",
+      { source: ALBUM_SOURCE, title: "Summer", lifetime: "7d" },
+      headers,
+    );
+    const { id } = created.body["publicShare"] as { id: string };
+    const listed = await call(A, "GET", "/data/public-shares", undefined, headers);
+    const read = await call(A, "GET", `/data/public-shares/${id}`, undefined, headers);
+    const changed = await call(
+      A,
+      "PATCH",
+      `/data/public-shares/${id}`,
+      { rotateLink: true },
+      headers,
+    );
+    const answers = [created, listed, read, changed];
+    expect(answers.map((a) => a.status)).toEqual([201, 200, 200, 200]);
+    return answers.map((a) => a.body["mainBaseUrl"]);
+  }
+
+  const all = (host: string) => Array(4).fill(`https://${host}`) as string[];
+
+  it("is the cloudfront.net address without a custom domain", async () => {
+    expect(await mainAddresses()).toEqual(all(CLOUDFRONT));
+  });
+
+  it("is the custom domain once the cloud answers there", async () => {
+    signingHosts = { domain: CUSTOM, hosts: [CUSTOM, CLOUDFRONT] };
+    expect(await mainAddresses()).toEqual(all(CUSTOM));
+  });
+
+  it("stays the cloudfront.net address while an attached domain does not answer yet", async () => {
+    signingHosts = { domain: CLOUDFRONT, hosts: [CLOUDFRONT, CUSTOM] };
+    expect(await mainAddresses()).toEqual(all(CLOUDFRONT));
+  });
+
+  it("follows a changed domain, and returns to the cloudfront.net address after a removal", async () => {
+    signingHosts = { domain: CUSTOM, hosts: [CUSTOM, CLOUDFRONT] };
+    expect(await mainAddresses()).toEqual(all(CUSTOM));
+    signingHosts = { domain: "files.example.org", hosts: ["files.example.org", CLOUDFRONT] };
+    expect(await mainAddresses()).toEqual(all("files.example.org"));
+    signingHosts = { domain: CLOUDFRONT, hosts: [CLOUDFRONT] };
+    expect(await mainAddresses()).toEqual(all(CLOUDFRONT));
+  });
+
+  it.each([CLOUDFRONT, `${PHOTOS}.${CUSTOM}`, "evil.example.net"])(
+    "is not a choice of the caller's headers: %s",
+    async (host) => {
+      signingHosts = { domain: CUSTOM, hosts: [CUSTOM, CLOUDFRONT] };
+      const forged = {
+        host,
+        origin: `https://${host}`,
+        "x-forwarded-host": host,
+        "x-starkeep-viewer-host": host,
+        "x-starkeep-host-mode": "own",
+      };
+      expect(await mainAddresses(forged)).toEqual(all(CUSTOM));
+    },
+  );
+
+  it("is left out while the cloud cannot read its address, and the links still work", async () => {
+    signingHosts = null;
+    expect(await mainAddresses()).toEqual(Array(4).fill(undefined));
+  });
+});
 
 describe("a visitor of a share holding a video with no playable stand-in", () => {
   // Hashes of each test's own: a warm Lambda remembers a key once seen present.
