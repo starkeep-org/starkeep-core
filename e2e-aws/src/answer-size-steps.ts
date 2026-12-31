@@ -1,5 +1,6 @@
 /**
- * An app's long entries reach a device from a real cloud (STA-589):
+ * An app's long entries reach a device from a real cloud (STA-589), and leave a
+ * device for a real cloud (STA-637):
  *
  * ```bash
  * export STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=<prefix>
@@ -7,6 +8,8 @@
  * pnpm --filter @starkeep/e2e-aws answer-size-steps before
  * pnpm --filter @starkeep/e2e-aws answer-size-steps after
  * pnpm --filter @starkeep/e2e-aws answer-size-steps units
+ * pnpm --filter @starkeep/e2e-aws answer-size-steps send-before
+ * pnpm --filter @starkeep/e2e-aws answer-size-steps send-after
  * ```
  *
  * The test cloud needs Probe. `before` runs against a cloud whose answers have
@@ -25,6 +28,17 @@
  * - EXPLAIN ANALYZE shows that the measuring uses the index of writer and time.
  * - CloudWatch names the units of an answer with one new row, before and
  *   after the cloud's update.
+ *
+ * `send-before` runs against a cloud of main as well, and `send-after` against a
+ * cloud with the limit of answers. Neither needs the other or the phases above:
+ *
+ * - The function refuses a request above 6 MB of a device of the last release,
+ *   and a device of this checkout sends the same rows, also to a cloud of main
+ *   (SYNC-1060, SYNC-1062).
+ * - The log names the seconds and the memory of each request, and CloudWatch the
+ *   units of an import.
+ * - An entry that no request can carry holds back only the entries behind it,
+ *   until it gets shorter (SYNC-1064). A check names it (SYNC-1063).
  *
  * Each device is the sync engine and the SQLite store of its release, in this
  * process. The member and the units of `before` are in `answer-size.json` in the
@@ -54,7 +68,11 @@ import {
 import { appTableObjectName } from "../../packages/admin-installer/src/cloud-app-tables.js";
 import { buildMeasureSinceForNode } from "../../packages/storage-adapter/src/index.js";
 import { ownerScopedCompiler } from "../../packages/storage-aurora-dsql/src/query-builder.js";
-import { MAX_ANSWER_BYTES } from "../../packages/sync-engine/src/answer-size.js";
+import {
+  MAX_ANSWER_BYTES,
+  MAX_REQUEST_BYTES,
+  bytesInReply,
+} from "../../packages/sync-engine/src/answer-size.js";
 import type {
   SyncEngine,
   SyncExchangeRequest,
@@ -77,6 +95,8 @@ const MARKS = cloudAppTable(APP, "_starkeep_node_watermarks");
 
 /** The most that the steps allow. */
 const LONGEST_ANSWER_MS = 10_000;
+/** The function stops after 30 seconds, and it stores each row of a push by itself. */
+const LONGEST_PUSH_MS = 20_000;
 const MOST_MEMORY_MB = 240;
 const LONGEST_MEASURING_MS = 1_000;
 /** 0.12 units more for each answer would cost 10 cents a month at 100,000 answers. */
@@ -101,6 +121,9 @@ interface Answer {
   /** The bytes of the function's reply, which holds the answer as a text in JSON. */
   readonly bytes: number;
   readonly rows: number;
+  /** The rows of the request, and their bytes as the function receives them. */
+  readonly sent: number;
+  readonly sentBytes: number;
 }
 
 interface Writer {
@@ -184,7 +207,7 @@ export async function computer(cloud: Cloud, nodeId: string, packages?: string) 
           : join(REPOSITORY, "packages", name, "dist", entry),
       ).href
     );
-  const { createSyncEngine } = await load("sync-engine");
+  const { createHttpSyncTransport, createSyncEngine } = await load("sync-engine");
   const { MockObjectStorageAdapter } = await load("storage-adapter");
   const sqlite = await load("storage-sqlite");
   const { nodeSqliteDriver } = await load("storage-sqlite", "node-entry.js");
@@ -203,25 +226,28 @@ export async function computer(cloud: Cloud, nodeId: string, packages?: string) 
     localDatabaseAdapter: db,
     localObjectStorage: new MockObjectStorageAdapter(),
     remoteObjectStorage: new MockObjectStorageAdapter(),
-    transport: {
-      async exchange(request: SyncExchangeRequest): Promise<SyncExchangeResponse> {
+    // The release's own transport decides which answers refuse the rows.
+    transport: createHttpSyncTransport({
+      baseUrl: "https://cloud.example",
+      async fetch(_url: string, { body }: { body: string }) {
         const started = performance.now();
         const at = new Date().toISOString();
-        const body = JSON.stringify(request);
         requests.push(body);
         const { status, text } = await cloud.exchange(body);
         const answer = status === 200 ? (JSON.parse(text) as SyncExchangeResponse) : undefined;
+        const { appSyncableRows: sent = [] } = JSON.parse(body) as SyncExchangeRequest;
         answers.push({
           status,
           at,
           ms: Math.round(performance.now() - started),
           bytes: Buffer.byteLength(JSON.stringify(text)),
           rows: answer?.appSyncableRows?.length ?? 0,
+          sent: sent.length,
+          sentBytes: sent.length > 0 ? bytesInReply(sent) : 0,
         });
-        if (!answer) throw new Error(`the cloud answered ${status}: ${text.slice(0, 200)}`);
-        return answer;
+        return new Response(text, { status });
       },
-    },
+    }),
     clock,
     syncState: createMemorySyncStateStore(),
     syncCommonRecords: false,
@@ -235,6 +261,12 @@ export async function computer(cloud: Cloud, nodeId: string, packages?: string) 
       const timestamp = clock.now();
       const row = { record_id: id, note, updated_at: serializeHLC(timestamp), deleted_at: null };
       await applier.apply({ timestamp, appId: APP, table: TABLE, op: "insert", row });
+    },
+    async change(id: string, note: string): Promise<void> {
+      const timestamp = clock.now();
+      const row = { note, updated_at: serializeHLC(timestamp) };
+      const where = { record_id: id };
+      await applier.apply({ timestamp, appId: APP, table: TABLE, op: "update", row, where });
     },
     notes: () =>
       new Map<string, string>(
@@ -270,6 +302,20 @@ function expectWithinGoals(answers: readonly Answer[]): void {
     assert.ok(ms <= LONGEST_ANSWER_MS, `an answer took ${ms} ms`);
     // The positions, the digest and the names travel beside the rows.
     assert.ok(bytes <= MAX_ANSWER_BYTES + 100_000, `an answer of ${bytes} bytes`);
+  }
+}
+
+/** That each request kept the limits of a push. */
+export function expectSentWithinGoals(answers: readonly Omit<Answer, "rows">[]): void {
+  assert.ok(
+    answers.some(({ sent }) => sent > 0),
+    "no request carried a row",
+  );
+  for (const { status, ms, sentBytes } of answers) {
+    assert.equal(status, 200);
+    assert.ok(ms <= LONGEST_PUSH_MS, `a request took ${ms} ms`);
+    // The brackets around the rows count as well.
+    assert.ok(sentBytes <= MAX_REQUEST_BYTES + 10, `a request with ${sentBytes} bytes of rows`);
   }
 }
 
@@ -464,6 +510,126 @@ export async function stepsUnits(
   });
 }
 
+const addNotes = async (device: Computer, prefix: string, count: number, text: string) => {
+  for (let i = 0; i < count; i += 1) await device.add(`${prefix}-${i}`, text);
+};
+
+/** How many of the member's notes in the cloud hold `text`, compared whole by the database. */
+const stored = (cloud: Cloud, text: string): Promise<number> =>
+  cloud.database(async (sql) => {
+    const [row] = await sql<{ n: number }>(
+      `SELECT count(*)::int AS n FROM ${NOTES} WHERE user_id = $1 AND note = $2`,
+      [cloud.sub, text],
+    );
+    return row!.n;
+  });
+
+const largestSent = (answers: readonly Answer[]) =>
+  `${answers.length} requests, at most ${Math.max(...answers.map((a) => a.sent))} rows and ` +
+  `${Math.max(...answers.map((a) => a.sentBytes))} bytes of rows in one, ` +
+  `the slowest ${Math.max(...answers.map((a) => a.ms))} ms`;
+
+/** That the function never got the last request, because the request was too large. */
+export function expectTooLarge(answers: readonly Pick<Answer, "status">[]): void {
+  assert.equal(answers.at(-1)?.status, 413);
+}
+
+/** A computer of the last release keeps 1,000 long rows, and one of this checkout sends them. */
+async function oldAndNewComputer(cloud: Cloud, released: string): Promise<void> {
+  await step(
+    "a computer of the last release sends short rows and none of 1,000 long ones",
+    async () => {
+      await clear(cloud);
+      const laptop = await computer(cloud, "e2e-send-released", released);
+      await laptop.add("short", "from the laptop");
+      await laptop.engine.sync();
+      assert.equal(await stored(cloud, "from the laptop"), 1);
+      await addNotes(laptop, "long", 1_000, LONG);
+      await assert.rejects(laptop.engine.sync());
+      expectTooLarge(laptop.answers);
+      assert.equal(await stored(cloud, LONG), 0);
+      assert.equal(holding(laptop, "long", LONG), 1_000);
+    },
+  );
+  await step("a computer of this checkout sends all 1,000 long rows", async () => {
+    const laptop = await computer(cloud, "e2e-send-new");
+    await addNotes(laptop, "long", 1_000, LONG);
+    const { complete } = await laptop.engine.sync();
+    assert.ok(complete);
+    assert.equal(await stored(cloud, LONG), 1_000);
+    expectSentWithinGoals(laptop.answers);
+    return largestSent(laptop.answers);
+  });
+}
+
+/** Against a cloud of main: only the computer needs the update. */
+export async function stepsSendBefore(cloud: Cloud, released: string): Promise<void> {
+  await oldAndNewComputer(cloud, released);
+}
+
+export async function stepsSendAfter(
+  cloud: Cloud,
+  released: string,
+  measures: Measures,
+  /** Lets more than a minute pass, so that the next sync counts as a separate try. */
+  aMinute: () => Promise<unknown> = () => new Promise((done) => setTimeout(done, 61_000)),
+): Promise<void> {
+  await oldAndNewComputer(cloud, released);
+
+  await step("rows of every size leave a computer whole", async () => {
+    await clear(cloud);
+    const laptop = await computer(cloud, "e2e-send-sizes");
+    await addNotes(laptop, "long", 2_000, LONG);
+    await addNotes(laptop, "longer", 200, LONGER);
+    await addNotes(laptop, "longest", 20, LONGEST);
+    const from = await measures.nextMinute();
+    const { complete } = await laptop.engine.sync();
+    // CloudWatch counts some units up to a minute late.
+    await measures.nextMinute();
+    const to = await measures.nextMinute();
+    listed("laptop", laptop.answers);
+    assert.ok(complete);
+    const used = await measures.memory(from, laptop.answers.length);
+    console.log(`memory ${JSON.stringify(used)}`);
+    expectSentWithinGoals(laptop.answers);
+    assert.ok(Math.max(...used) <= MOST_MEMORY_MB, `Max Memory Used: ${used.join(", ")} MB`);
+
+    const desktop = await computer(cloud, "e2e-send-desktop");
+    await desktop.engine.sync();
+    for (const [prefix, count, text] of [
+      ["long-", 2_000, LONG],
+      ["longer-", 200, LONGER],
+      ["longest-", 20, LONGEST],
+    ] as const) {
+      assert.equal(holding(desktop, prefix, text), count);
+    }
+    const units = await measures.units(from, to);
+    return `${largestSent(laptop.answers)}, Max Memory Used: ${Math.max(...used)} MB, ${units.toFixed(1)} units`;
+  });
+
+  await step("an entry that no request can carry holds back only the later ones", async () => {
+    await clear(cloud);
+    const laptop = await computer(cloud, "e2e-send-large");
+    await addNotes(laptop, "older", 5, "older");
+    await laptop.add("large", "x".repeat(7_000_000));
+    await addNotes(laptop, "newer", 5, "newer");
+    for (let tries = 0; tries < 3; tries += 1) {
+      if (tries > 0) await aMinute();
+      await assert.rejects(laptop.engine.sync());
+      expectTooLarge(laptop.answers);
+    }
+    assert.deepEqual([await stored(cloud, "older"), await stored(cloud, "newer")], [5, 0]);
+    await aMinute();
+    const check = await laptop.engine.checkNow();
+    assert.deepEqual([check.settled, check.missingAtPeer, check.missingLocally], [true, 6, 0]);
+
+    await laptop.change("large", "short");
+    const { complete } = await laptop.engine.sync();
+    assert.ok(complete);
+    assert.deepEqual([await stored(cloud, "short"), await stored(cloud, "newer")], [1, 5]);
+  });
+}
+
 /** The real cloud of the run, as a computer of `member` reaches it. */
 async function cloudOf(
   config: TestStackConfig,
@@ -562,8 +728,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const released = process.env.STARKEEP_RELEASED_PACKAGES;
   onTestCloud(async (paths, config, admin) => {
     assert.ok(
-      phase === "before" || phase === "after" || phase === "units",
-      "name the phase: before, after or units",
+      phase && ["before", "after", "units", "send-before", "send-after"].includes(phase),
+      "name the phase: before, after, units, send-before or send-after",
     );
     assert.ok(released, "STARKEEP_RELEASED_PACKAGES names no folder");
     const kept = await keptOf(paths, config);
@@ -573,10 +739,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       keep(paths, { ...kept, unitsBefore: await stepsBefore(cloud, released, measures) });
       return;
     }
-    assert.ok(kept.unitsBefore !== undefined, "run the phase before first");
     try {
-      if (phase === "after") await stepsAfter(cloud, released, measures);
-      else await stepsUnits(cloud, released, measures, kept.unitsBefore);
+      if (phase === "send-before") await stepsSendBefore(cloud, released);
+      else if (phase === "send-after") await stepsSendAfter(cloud, released, measures);
+      else {
+        assert.ok(kept.unitsBefore !== undefined, "run the phase before first");
+        if (phase === "after") await stepsAfter(cloud, released, measures);
+        else await stepsUnits(cloud, released, measures, kept.unitsBefore);
+      }
     } finally {
       await clear(cloud);
     }

@@ -175,6 +175,21 @@ member on the first run and keep the member, with the password, in
 `answer-size.json` in the run state of the prefix. `after` and `units` delete the
 rows. `before` and `units` wait about 15 minutes for CloudWatch.
 
+### The same entries on their way to the cloud
+
+A device sends long entries in requests that the function can take. The steps
+show that a computer of the last release cannot, the seconds and the memory of
+each request, and the units of an import. They need only a test cloud with Probe
+and the released packages, and no phase of the steps above:
+
+```bash
+pnpm --filter @starkeep/e2e-aws answer-size-steps send-before   # a cloud of main
+pnpm --filter @starkeep/e2e-aws answer-size-steps send-after    # a cloud with the limit of answers
+```
+
+Each phase deletes its rows. `send-after` waits some minutes for CloudWatch, and
+three more between the tries of an entry that no request can carry.
+
 ## What it does (ordered steps)
 
 1. Create-if-missing the bootstrap CloudFormation stack; read its outputs. Then
