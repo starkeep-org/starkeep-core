@@ -134,6 +134,33 @@ The answer now has a limit in bytes beside the one in rows. The cloud measures t
 - The load reads a range of times, so it brings every row of a time that the measuring divided (`answer-mutant-time` loses a row). The range ends at the last chosen time (`answer-mutant-end` loses a row that landed meanwhile).
 - The answer says that more waits when either cut held a row back (`answer-mutant-more`).
 
+### 10. A request above what the cloud takes was refused each time
+
+A device cut its request by the number of rows alone. The gateway in front of the cloud's function refuses a request above 6 MB with the status 413, and the cloud stores nothing of it. The device kept its positions and sent the same request at each sync, so nothing left it (`models/finding-request-size.cfg`). `request-size.test.ts` in `packages/storage-aurora-dsql/__tests__/integration/` replays it on the real engine.
+
+The request now has the same limit in bytes as the answer. The models `request-*` check its rules:
+
+- A time that is larger than the limit travels by itself (`request-mutant-first`).
+- A record counts with its metadata (`request-mutant-metadata`).
+- A time never travels in parts (`request-mutant-time`).
+- A refused request moves no position (`request-mutant-sent`).
+
+**A row that is too large for every request** still waits. The models say which changes wait with it (`AllButBehindArrive`):
+
+- The changes that the same device stored before the row leave. Before the limit, they shared a request with the row and stayed (`finding-request-huge`).
+- The changes that the device stored later in the same channel wait, and so do changes of the same time. The cut must not skip the row, because the cloud's mark would pass it (`request-mutant-skip`).
+- The device goes on to receive changes, and the changes of other devices arrive everywhere.
+- A shorter version of the row ends the wait (`request-witness-shortened`). When the large version replaced one that never left, the older one is gone.
+- The deletion of the row does not end the wait. A deletion keeps the texts of the row, so it is too large as well (`finding-request-delete`, STA-639).
+
+`OutboundRepair.tla` puts such a row beside a repair (`repair-large`). A row that the cloud lost comes back, because the rows before the large one have a request of their own (`repair-finding-size` without the limit). A check judges beside the large row, because a 413 counts as the cloud's answer to the push (`repair-finding-outage` with a 413 as an outage).
+
+Three limits remain:
+
+- A proxy that answers 413 for a while ends a repair, although the cloud never saw the request (`repair-limit-proxy`). The row waits for a later check. A 413 that counts as an outage keeps the repair (`repair-proxy-outage`), and then no check judges beside a large row.
+- A repair without an end, which an older version stored, stays until the large row gets shorter (`repair-limit-end`). Its lost rows came back before.
+- A repair that the cloud never takes stays as well (`repair-limit-both`). Its count grows only when the round without the repair succeeds, and that round holds the large row.
+
 ### Does anything heal these?
 
 Not automatically. `verify()` compares per-bucket row counts across records and labels, and on the right device it repairs findings 1, 2 and 6: on the writer for a label the cloud lacks, and on the reader for a label a second device lacks. However, it runs only when someone presses the button in the admin UI (`sync-supervisor.ts` says "on request only", with no timer), and no app calls it. Finding 3 is invisible to it, because both sides hold the same number of rows. In findings 1, 2 and 6, `sync()` returned `complete: true` and logs nothing.
@@ -223,6 +250,25 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | answer-witness-second            | the second cut holds back a row that the first one chose                    | reached             | about 2,300     | 9     |
 | answer-witness-mixed             | a record, a label and an app row share an answer                            | reached             | about 6,700     | 13    |
 | answer-witness-fails             | the app table fails                                                         | reached             | about 1,400     | 7     |
+| finding-request-size             | before the limit of a request: 2 rows, every choice of large rows           | EveryRowArrives     | 10,508          | -     |
+| finding-request-huge             | before the limit: a row that is too large for every request, and older rows | AllButBehindArrive  | 567             | -     |
+| finding-request-delete           | today: a row that is too large, its deletion, and a later row               | AllButBehindArrive  | 567             | -     |
+| request-size                     | the code today: 2 records, 3 writes, and every row arrives                  | pass                | 65,740          | 27    |
+| request-mixed                    | as above, a record, a label and an app row, Limit 3                         | pass                | 189,636         | 27    |
+| request-crash                    | as request-size, 2 crashes                                                  | pass                | 421,400         | 28    |
+| request-writers                  | as request-size, 2 writers                                                  | pass                | 742,392         | 30    |
+| request-one-time                 | batches of 2 sharing an HLC, larger than the limit                          | pass                | 10,689          | 22    |
+| request-answer                   | a limit for the request and for the answer; a record and an app row         | pass                | 107,561         | 44    |
+| request-huge                     | a row that is too large for every request, 1 crash: only later rows wait    | pass                | 27,384          | 23    |
+| request-huge-writers             | as above, 2 writers                                                         | pass                | 31,573          | 28    |
+| request-mutant-first             | a first time above the limit does not go                                    | EveryRowArrives     | 4,676           | -     |
+| request-mutant-metadata          | the cut counts a record without its metadata                                | EveryRowArrives     | 10,508          | -     |
+| request-mutant-skip              | the cut leaves out a row that is too large, and takes later ones            | CloudNoLoss         | about 480       | 8     |
+| request-mutant-sent              | the rows of a refused request count as sent                                 | CloudNoLoss         | about 31        | 3     |
+| request-mutant-time              | the cut takes a part of a time                                              | CloudNoLoss         | about 76        | 7     |
+| request-witness-older            | older rows left, and a later one waits behind a large row                   | reached             | about 780       | 9     |
+| request-witness-shortened        | a shorter version of the large row ended the wait                           | reached             | about 780       | 10    |
+| request-witness-refused          | the cloud refuses a request for its size                                    | reached             | about 26        | 4     |
 | mutant-nocap                     | deferred coverage without the scan cap                                      | DeviceNoGap         | 170             | 11    |
 | mutant-notrim                    | `collectSince` without the HLC-boundary trim                                | CloudNoLoss         | about 145       | 8     |
 | mutant-split                     | `cutRound` cutting items, not whole timestamps                              | CloudNoLoss         | about 123       | 7     |
@@ -267,6 +313,13 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | repair-finding-refused           | a refused repair never ends                                                 | RepairEnds          | 2,742           | -     |
 | repair-mutant-away               | an outage counts as a refusal                                               | NoRowForgotten      | 2,323           | 22    |
 | repair-witness-gives-up          | a refused repair ended, and the new rows went out                           | reached             | 2,210           | 28    |
+| repair-large                     | a new row that is too large beside a repair; 2 losses, 1 stop               | pass                | 13,082          | 47    |
+| repair-finding-size              | before the limit: a lost row shares its request with the large row          | AllButBehindArrive  | 1,365           | -     |
+| repair-finding-outage            | before the change: a 413 counts as an outage, so no check judges            | AllButBehindArrive  | 1,119           | -     |
+| repair-proxy-outage              | a proxy answers 413 for a while, and a 413 counts as an outage              | pass                | 7,697           | 42    |
+| repair-limit-proxy               | the code today: the same proxy ends a repair, a known limit                 | NoRowForgotten      | about 4,300     | 29    |
+| repair-limit-end                 | a repair without an end, beside a large row: a known limit                  | RepairEnds          | 1,459           | -     |
+| repair-limit-both                | a repair that the cloud never takes, beside a large row: a known limit      | RepairEnds          | 1,707           | -     |
 | cloudrows-fields-writers         | `CloudRows`: an app row merged field by field, 2 writes                     | pass                | 10,279          | 17    |
 | cloudrows-fields-writes          | as above, 3 writes                                                          | pass                | 426,131         | 25    |
 | cloudrows-fields-rows            | as above, 2 rows                                                            | pass                | 38,845          | 17    |
@@ -329,6 +382,7 @@ The mutants show the model catches the rules the code's comments call load-beari
 
 - **QuietRoundShips.** A side that owes rows ships at least one in a round during which nobody writes, so the bound of fix F holds no row back for good. The models `bound-cloud`, `bound-device`, `bound-crash` and `bound-writers` check it. A table left out of the marks breaks it, and breaks none of the invariants above.
 - **EveryRowArrives**, a liveness property of the `answer-*` models. Every write reaches the cloud and every device, or a newer version of the row does. It assumes that each device goes on with rounds, and that the cloud answers all but a bounded number of them. An answer above what the cloud can send gets lost each time.
+- **AllButBehindArrive**, a liveness property. In `ExchangeRound.tla`, every current version arrives, apart from a row that is too large for every request and the later rows of its device, and every device goes on to receive rows. In `OutboundRepair.tla`, every new or lost row reaches the cloud, with the same exception. It assumes there that checks run again and again (`CheckSpec`).
 - **OtherWritersArrive**, the same for the rows of each writer without a row in the app table, which fails for ever.
 - **AnswerSaysWhatWaits**. An answer that reports nothing more holds every row that the device lacks up to the cloud's marks. A device ends its sync, and a repair of its own rows, at such an answer.
 - **AnswerFits**. The rows of an answer keep to the limit in bytes, or they all have one time.
@@ -359,6 +413,7 @@ The mutants show the model catches the rules the code's comments call load-beari
 | `Ceiling`, `Eligible`                  | `computeCeilings` in `sync-engine/src/round-cut.ts`                                                                                                                                                                                           |
 | `Cut`                                  | `cutRound` in `round-cut.ts`                                                                                                                                                                                                                  |
 | `Start(n, push)`                       | `exchange()` in `sync-engine/src/sync-engine.ts`, outbound half; the pull-first round is `exchange({ push: false })` in `sync()`                                                                                                              |
+| `Request(n)`, `refused`                | `exchange()`, outbound half: `bytesInReply` for each row with its metadata, and `cutRound` with `MAX_REQUEST_BYTES`. A request above `SendMax` gets the gateway's 413, which ends the sync. The next sync first pulls                         |
 | `CloudRead(n)`, `CloudWrite(n)`        | `in-process-transport.ts`, step 1, before fix A: `get` / `getLabel`, the LWW comparison, then `put` / `putLabel`, each its own DSQL transaction; the coverage raise is `buildWatermarkRaises` in `storage-aurora-dsql/src/node-watermarks.ts` |
 | `CloudApply(n)`                        | The same apply with the comparison inside the write (fix A), with one transaction per HLC (`ApplyUnit = "timestamp"`), as `storeChange` in `store-change.ts` does                                                                             |
 | `CloudRaise(n)`                        | `store-change.ts`: the last part of a large change raises the marks                                                                                                                                                                           |
@@ -379,17 +434,18 @@ The mutants show the model catches the rules the code's comments call load-beari
 
 `OutboundRepair.tla` has its own actions:
 
-| Action                               | Code                                                                                                                                                   |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Check`                              | `verify()` in `sync-engine.ts`: `armRepairFloors` and `setRepairFloors`                                                                                |
-| `Start`                              | `sync()`, whose first round only pulls, or a single `exchange()` that pushes                                                                           |
-| `Tell`, `StoreFlag`, `FirstLook`     | `offerRepairFiles` at the start of a round: `uploads.readAgain`, the stored flag `offered`, and `uploads.afterExchange(null)`, which runs beside them  |
-| `Exchange`                           | One `exchange()` with the cloud's apply and `walkByteCoverage` in `in-process-transport.ts`                                                            |
-| `Refuse`, `Silent`, `Again`          | The `catch` around the push in `exchangeRound()`: the cloud's own error (`SyncRefusedError`), any other failure, and the same round without the repair |
-| `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                                    |
-| `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                                           |
-| `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                          |
-| `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                               |
+| Action                               | Code                                                                                                                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Check`                              | `verify()` in `sync-engine.ts`: `armRepairFloors` and `setRepairFloors`                                                                                                         |
+| `Start`                              | `sync()`, whose first round only pulls, or a single `exchange()` that pushes                                                                                                    |
+| `Tell`, `StoreFlag`, `FirstLook`     | `offerRepairFiles` at the start of a round: `uploads.readAgain`, the stored flag `offered`, and `uploads.afterExchange(null)`, which runs beside them                           |
+| `Exchange`                           | One `exchange()` with the cloud's apply and `walkByteCoverage` in `in-process-transport.ts`                                                                                     |
+| `Refuse`, `Silent`, `Again`          | The `catch` around the push in `exchangeRound()`: the cloud's own error (`SyncRefusedError`), any other failure, and the same round without the repair                          |
+| `Reject`                             | The same `catch` for a 413, which `isRefusal` in `transports/http-transport.ts` counts as the cloud's answer to the push. Without a repair in the push, the error ends the sync |
+| `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                                                             |
+| `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                                                                    |
+| `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                                                   |
+| `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                                                        |
 
 `RepeatedRows.tla` has its own actions:
 
@@ -404,7 +460,12 @@ The mutants show the model catches the rules the code's comments call load-beari
 ## What is not modelled
 
 - App-syncable tables, outside the `answer-*` models. A third stream behaves like the label stream; the responder merges it into the same per-author order. Its rows can fail on a device, which labels cannot, but each app write takes its own HLC.
-- A limit in bytes for what a device sends. The device's cut counts rows alone.
+- These parts of the limit of a request:
+  - A write during the device's own scans. The `request-*` models take the scan as one step, and the `bound-*` models take it apart.
+  - A row that fits into a request and that the cloud's database refuses. The cloud then halts the writer or fails the push.
+  - A large row of one writer beside earlier or later rows of another writer that the same device sends. The cut orders the rows of all writers by time.
+  - Several channels. A large row waits in its own channel, which is Drive's or that of one app.
+  - The deletion in another form (STA-639), and how often a device tries.
 - These parts of the limit of an answer:
   - A second app table. The failure of the one table also holds back its writers' records, as it would hold back their rows in another table.
   - A write between two reads of one measuring, or between the loads of two writers. Each of them is one step. The random histories in `answer-size-histories.test.ts` write there.
@@ -415,7 +476,7 @@ The mutants show the model catches the rules the code's comments call load-beari
   - Rows that fail on the device, a cloud that refuses a writer, and a device that writes between its own scans. The `answer-*` models take the device's scan and apply as one step.
   - A round that owes the device nothing. The model answers it at once.
   - A device's stop after rounds that bring nothing, while a table fails and the answer says each time that more waits.
-- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a refused new row, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
+- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a new row that the cloud's own code refuses, a large row that gets shorter, the tries before a check judges beside a large row, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`. `RepeatedRows.tla` models the rows that wait (`refusedAuthors`) for one device. It leaves out repairs, single rounds, a version that is larger than an answer, the read rights of the caller, and the way that a scan shares its places among the writers. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots, a merged app row), in `ExchangeRound.tla`. `CloudRows.tla` models it with each side's scans as one step, a round that ships all that a side owes, two fields for each row, and at most three writes. No change in it holds two stand-ins for one slot: the responder reads the slot before the change's transaction, and every writer gives each record a time of its own.
 - A value that the database refuses. The responder then stores the rest of the change in one transaction, or in parts under the held-back mark, so no other device sees another order of steps. `whole-change.test.ts` in `storage-aurora-dsql` stops the cloud before each of these transactions.
@@ -435,7 +496,7 @@ You need Java 11 or later and `tla2tools.jar`. Set `TLA2TOOLS` to the jar's path
 ```sh
 ./gen-models.sh                       # regenerate models/*.cfg from the table in the script
 ./check-all.sh                        # every model, compared with expected.txt (about 45 minutes with two workers)
-QUICK=1 ./check-all.sh                # only the models tiered "quick" (about six minutes in CI)
+QUICK=1 ./check-all.sh                # only the models tiered "quick" (about seven minutes in CI)
 ./check-all.sh fixed                  # only the models whose name contains "fixed"
 ./run.sh models/finding-crash.cfg     # one model, with TLC's full trace
 ```
