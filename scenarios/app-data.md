@@ -1500,8 +1500,18 @@ Scenario: [APP-DATA-948] An app developer's app reads all groups of a person in 
   Given a person owns one group, can write in a second one and can only read a third one
   And the app has a fourth group to which the person does not belong
   When the app asks for the person's groups
-  Then the app receives the first three groups, each with its id, the person's right, the owner's id, and the id and the right of everybody else in it
+  Then the app receives the first three groups, each with its id and the person's right
   And the answer gives no hint of the fourth group
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-964] An app developer's app learns who belongs to a group, also for a person who can only read it
+  # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "one request for all groups of a person > names the people of a group to a person who can only read it (APP-DATA-964)"
+  Given a person can only read a group, in which another member can write
+  When the app asks for the person's groups
+  Then the app receives the id of the group's owner, and the id and the right of everybody else in the group
 ```
 
 ```gherkin

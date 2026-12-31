@@ -5,13 +5,14 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSharedTable } from "@starkeep/admin-manifest";
+import { serializeHLC } from "@starkeep/protocol-primitives";
 import { openLocalCloud, type Answer, type LocalCloud } from "../local-cloud.js";
 
 const APP = "league";
 const OTHER_APP = "planner";
 const SETS = "/app-data/sets";
 const id = (n: number) => `set-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const [TRIP, GARDEN, DIARY, NOBODYS] = [id(1), id(2), id(3), id(9)];
+const [TRIP, GARDEN, DIARY, LATE, NOBODYS] = [id(1), id(2), id(3), id(5), id(9)];
 
 const text = (name: string, primaryKey = false) =>
   ({ name, type: "text", notNull: primaryKey, primaryKey }) as const;
@@ -289,6 +290,26 @@ describe("the entries of a group", () => {
     expect((await ask("will", "GET", `${path}?${joined}`)).body["rows"]).toEqual([
       { title: "Again", "o.title": "Again" },
     ]);
+  });
+
+  it("get a time after every earlier change of their own group", async () => {
+    done(await ask("olga", "POST", "/groups", { id: LATE }));
+    // This container has a clock for "Trip" already. Another one, an hour ahead, wrote in this group.
+    const ahead = serializeHLC({
+      wallTime: Date.now() + 3_600_000,
+      counter: 0,
+      nodeId: "cloud-other",
+    });
+    await cloud.database.query(
+      `INSERT INTO app_data.league___starkeep_node_watermarks (user_id, table_name, node_id, updated_at)
+       VALUES ($1, '_starkeep_group_tasks', 'cloud-other', $2)`,
+      [LATE, ahead],
+    );
+    done(await add("olga", LATE, "tasks", { id: "t1", title: "Later" }));
+    const { rows } = (await ask("olga", "GET", `/${LATE}/db/tasks`)).body as {
+      rows: { updated_at: string }[];
+    };
+    expect(rows[0]!.updated_at > ahead).toBe(true);
   });
 
   it("never mix with the entries of all users, or a person's own (APP-DATA-951)", async () => {
@@ -596,6 +617,21 @@ describe("one request for all groups of a person", () => {
       ],
     });
     expect(await groupsOf("will")).toEqual([TRIP, GARDEN]);
+  });
+
+  it("names the people of a group to a person who can only read it (APP-DATA-964)", async () => {
+    const { groups } = (await ask("rita", "GET", "/groups")).body as { groups: object[] };
+    expect(groups).toEqual([
+      {
+        id: TRIP,
+        can: "read",
+        owner: "olga",
+        people: [
+          { id: "rita", can: "read" },
+          { id: "will", can: "write" },
+        ],
+      },
+    ]);
   });
 
   const all = (who: Person, params: Record<string, string> = {}) =>
