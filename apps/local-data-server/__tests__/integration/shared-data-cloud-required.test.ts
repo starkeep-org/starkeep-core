@@ -5,10 +5,17 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   addSharedEntry,
+  createGroup,
+  deleteGroup,
   keepSharedFile,
+  listEntriesOfAllGroups,
+  listGroups,
   listPeople,
   listSharedEntries,
+  newGroupId,
+  removeGroupMember,
   removeSharedFile,
+  setGroupMember,
   sharedFileLinks,
   startSharedFile,
 } from "@starkeep/app-client";
@@ -26,12 +33,15 @@ beforeAll(async () => {
   app = await installApp(server, {
     ...base,
     targets: ["local", "cloud"],
-    protocolMinVersion: "1.6.0",
+    protocolMinVersion: "1.9.0",
     infraRequirements: {
       ...(base.infraRequirements as Record<string, unknown>),
       appSpecificSyncable: { tables: [{ name: "drafts", columns }] },
       appSharedData: {
-        tables: [{ name: "todos", changeBy: "everyone", columns }],
+        tables: [
+          { name: "todos", changeBy: "everyone", columns },
+          { name: "tasks", changeBy: "everyone", columns, in: "groups" },
+        ],
         files: "everyone",
       },
     },
@@ -56,6 +66,37 @@ describe("shared files on a computer", () => {
     expect(await keepSharedFile(app.appId, id, callerOf())).toEqual(required);
     expect(await sharedFileLinks(app.appId, [{ id, name: "x" }], callerOf())).toEqual(required);
     expect(await removeSharedFile(app.appId, id, callerOf())).toEqual(required);
+  });
+});
+
+describe("groups on a computer", () => {
+  it("need the cloud, while personal rows work (APP-DATA-953)", async () => {
+    const caller = callerOf();
+    const required = { ok: false, cloudRequired: true };
+    const group = newGroupId();
+    const inGroup = { ...caller, group };
+    expect(await createGroup(app.appId, group, caller)).toEqual(required);
+    expect(await listGroups(app.appId, caller)).toEqual(required);
+    expect(await setGroupMember(app.appId, group, "person-1", "read", caller)).toEqual(required);
+    expect(await removeGroupMember(app.appId, group, "person-1", caller)).toEqual(required);
+    expect(await deleteGroup(app.appId, group, caller)).toEqual(required);
+    expect(await listSharedEntries(app.appId, "tasks", inGroup)).toEqual(required);
+    expect(await addSharedEntry(app.appId, "tasks", { id: "t1" }, inGroup)).toEqual(required);
+    expect(await listEntriesOfAllGroups(app.appId, "tasks", caller)).toEqual(required);
+
+    const added = await app.fetch("/app-data/db/drafts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ row: { id: "d2" } }),
+    });
+    expect(added.status).toBe(200);
+    // The table with groups never lands among the personal ones.
+    expect((await app.fetch("/app-data/db/tasks")).status).toBe(400);
+    await app.fetch("/app-data/db/drafts", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ where: { id: "d2" } }),
+    });
   });
 });
 

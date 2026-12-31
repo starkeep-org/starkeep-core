@@ -16,6 +16,8 @@
  * of the app. Check the person's access before each call, and take the ID from
  * the stored entry and never from the page.
  *
+ * A group has no files of its own, so these calls take no caller with a group.
+ *
  * Call these functions on your app's server, with the token of the signed-in
  * person. The files live in the cloud only. On a computer, every call reports
  * `cloudRequired`. A call throws when no answer arrives, as `fetch` does.
@@ -90,6 +92,9 @@ async function call<T>(
   read: (body: unknown) => T,
   write: { method: "POST" | "DELETE"; body?: unknown },
 ): Promise<SharedFileResult<T>> {
+  if (caller.group !== undefined) {
+    throw new Error("A group has no files. Every user of the app can open a shared file.");
+  }
   const { status, body } = await ask(appId, path, caller, write, { appServer: true });
   return status < 300 ? { ok: true, value: read(body) } : refusalOf(status, body);
 }

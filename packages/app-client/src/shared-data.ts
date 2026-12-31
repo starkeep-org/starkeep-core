@@ -7,6 +7,10 @@
  * from the sign-in and checks the rule at every change, so a changed page
  * cannot get around it.
  *
+ * The entries of a table with `"in": "groups"` belong to groups, and each group
+ * has its own people: see {@link listGroups}. Name the group in the caller for
+ * every call about such a table.
+ *
  * Call these functions on your app's server, with the token of the signed-in
  * person. A call throws when no answer arrives, as `fetch` does.
  *
@@ -22,7 +26,10 @@ import {
   APP_NOT_ALLOWED,
   ENTRY_TOO_LARGE,
   EVERYONE_SET_ID,
+  GROUP_EXISTS,
   NOT_AUTHOR,
+  NOT_OWNER,
+  READ_ONLY,
   SHARED_NOT_LOADED,
   SHARED_SIGN_IN,
 } from "@starkeep/protocol-primitives";
@@ -33,6 +40,8 @@ import { signedFetch, USER_TOKEN_HEADER } from "./sign";
 export interface SharedDataCaller {
   userToken: string | null;
   creds?: AppCredentials;
+  /** The ID of the group that the call is about. Leave it out for the entries of all users. */
+  group?: string;
 }
 
 /**
@@ -45,6 +54,11 @@ export interface SharedDataCaller {
  * - `not-allowed`: the person's account may not use the app.
  * - `sign-in`: the person has to sign this computer in first.
  * - `not-loaded`: this computer has not got the entries from the cloud yet.
+ * - `read-only`: the person can only read the group.
+ * - `not-owner`: only the owner of the group may change its people or delete it.
+ * - `no-group`: the group does not exist for the person. Its owner took the person off
+ *   the list or deleted it, or no group has the ID.
+ * - `group-exists`: another group has the ID, or had it.
  * - `other`: everything else. `status` and `error` say what.
  */
 export type SharedDataRefusal =
@@ -55,6 +69,10 @@ export type SharedDataRefusal =
   | "not-allowed"
   | "sign-in"
   | "not-loaded"
+  | "read-only"
+  | "not-owner"
+  | "no-group"
+  | "group-exists"
   | "other";
 
 /** The refusals that a code names, each with its status. */
@@ -64,6 +82,9 @@ const REASONS: Readonly<Record<string, SharedDataRefusal>> = {
   [`400 ${ENTRY_TOO_LARGE}`]: "too-large",
   [`401 ${SHARED_SIGN_IN}`]: "sign-in",
   [`503 ${SHARED_NOT_LOADED}`]: "not-loaded",
+  [`403 ${READ_ONLY}`]: "read-only",
+  [`403 ${NOT_OWNER}`]: "not-owner",
+  [`409 ${GROUP_EXISTS}`]: "group-exists",
 };
 
 /** How a call ended. */
@@ -114,11 +135,15 @@ type Key = Readonly<Record<string, unknown>>;
 
 /** The address of what all users of the app keep together. */
 export const SET = `/app-data/sets/${EVERYONE_SET_ID}`;
-const tablePath = (table: string) => `${SET}/db/${encodeURIComponent(table)}`;
+/** The address of a group. */
+export const groupPath = (group: string) => `/app-data/sets/${encodeURIComponent(group)}`;
+const setPath = ({ group }: SharedDataCaller) => (group === undefined ? SET : groupPath(group));
+const tablePath = (table: string, caller: SharedDataCaller) =>
+  `${setPath(caller)}/db/${encodeURIComponent(table)}`;
 
 /** A request that changes something, or one that needs a body. */
 interface Write {
-  method: "POST" | "PATCH" | "DELETE";
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
 }
 
@@ -144,7 +169,7 @@ export async function ask(
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
-async function call<T>(
+export async function call<T>(
   appId: string,
   path: string,
   caller: SharedDataCaller,
@@ -152,10 +177,12 @@ async function call<T>(
   write?: Write,
 ): Promise<SharedDataResult<T>> {
   const { status, body } = await ask(appId, path, caller, write);
-  return status < 300 ? { ok: true, value: read(body) } : refusalOf(status, body);
+  return status < 300
+    ? { ok: true, value: read(body) }
+    : refusalOf(status, body, caller.group !== undefined);
 }
 
-function refusalOf(status: number, body: unknown): SharedDataResult<never> {
+function refusalOf(status: number, body: unknown, ofGroup: boolean): SharedDataResult<never> {
   const { code, skipped, error } = (body ?? {}) as Record<string, unknown>;
   // A row's 404 says "missing". Any other 404 means that the server does not
   // know the address: a computer's data server, or a cloud without the app's
@@ -165,19 +192,25 @@ function refusalOf(status: number, body: unknown): SharedDataResult<never> {
   if ((status === 501 && code === "cloud-required") || (unknownAddress && !inCloud)) {
     return { ok: false, cloudRequired: true };
   }
+  const known = REASONS[`${status} ${String(code)}`];
   const reason: SharedDataRefusal =
-    status === 409
+    known ??
+    (status === 409
       ? "changed"
       : skipped === "missing"
         ? "missing"
-        : (REASONS[`${status} ${String(code)}`] ?? "other");
+        : unknownAddress && ofGroup
+          ? "no-group"
+          : "other");
   return {
     ok: false,
     cloudRequired: false,
     reason,
     status,
     error: unknownAddress
-      ? "The cloud keeps no shared entries for this app. Its Starkeep may need an update."
+      ? ofGroup
+        ? "This group is not there"
+        : "The cloud keeps no shared entries for this app. Its Starkeep may need an update."
       : typeof error === "string"
         ? error
         : `The cloud answered ${status}`,
@@ -191,14 +224,23 @@ export async function listSharedEntries(
   caller: SharedDataCaller,
   query: SharedEntryQuery = {},
 ): Promise<SharedDataResult<SharedEntryPage>> {
+  return readPage<SharedEntry>(appId, tablePath(table, caller), caller, query);
+}
+
+export async function readPage<E extends SharedEntry>(
+  appId: string,
+  path: string,
+  caller: SharedDataCaller,
+  query: SharedEntryQuery,
+): Promise<SharedDataResult<{ entries: E[]; pageToken: string | null }>> {
   const params = new URLSearchParams();
   if (query.where) params.set("where", JSON.stringify(query.where));
   if (query.order) params.set("order", JSON.stringify(query.order));
   if (query.limit !== undefined) params.set("limit", String(query.limit));
   if (query.pageToken) params.set("page_token", query.pageToken);
   const search = params.size > 0 ? `?${params}` : "";
-  return call(appId, `${tablePath(table)}${search}`, caller, (body) => {
-    const page = body as { rows: SharedEntry[]; page_token: string | null };
+  return call(appId, `${path}${search}`, caller, (body) => {
+    const page = body as { rows: E[]; page_token: string | null };
     return { entries: page.rows, pageToken: page.page_token };
   });
 }
@@ -222,7 +264,7 @@ export async function addSharedEntry(
       ? { added: true as const }
       : { added: false as const, found: skipped };
   };
-  return call(appId, tablePath(table), caller, read, {
+  return call(appId, tablePath(table, caller), caller, read, {
     method: "POST",
     body: { row, ifAbsent: true },
   });
@@ -241,7 +283,10 @@ export async function putSharedEntry(
   row: Readonly<Record<string, unknown>>,
   caller: SharedDataCaller,
 ): Promise<SharedDataResult<null>> {
-  return call(appId, tablePath(table), caller, () => null, { method: "POST", body: { row } });
+  return call(appId, tablePath(table, caller), caller, () => null, {
+    method: "POST",
+    body: { row },
+  });
 }
 
 /** Change the named columns of one entry. `key` names every column of the table's key. */
@@ -253,7 +298,7 @@ export async function changeSharedEntry(
   caller: SharedDataCaller,
   options: { ifUpdatedAt?: string } = {},
 ): Promise<SharedDataResult<null>> {
-  return call(appId, tablePath(table), caller, () => null, {
+  return call(appId, tablePath(table, caller), caller, () => null, {
     method: "PATCH",
     body: { where: key, patch, ...options },
   });
@@ -267,7 +312,7 @@ export async function deleteSharedEntry(
   caller: SharedDataCaller,
   options: { ifUpdatedAt?: string } = {},
 ): Promise<SharedDataResult<null>> {
-  return call(appId, tablePath(table), caller, () => null, {
+  return call(appId, tablePath(table, caller), caller, () => null, {
     method: "DELETE",
     body: { where: key, ...options },
   });
@@ -277,6 +322,9 @@ export async function deleteSharedEntry(
  * The people with a name who may use the app. With `ids`, exactly these people,
  * also ones who no longer use the app: pass the `created_by` of the entries on
  * the page. The answer names each of them once.
+ *
+ * In a group, `ids` also gives the names of everybody on its list. Without `ids`,
+ * the call lists the people of the app, from whom a group's owner picks.
  */
 export async function listPeople(
   appId: string,
@@ -288,7 +336,9 @@ export async function listPeople(
   // stand in the address, which must stay short.
   const ids = options.ids && [...new Set(options.ids)];
   const search = ids ? `?ids=${ids.map(encodeURIComponent).join(",")}` : "";
-  return call(appId, `${SET}/people${search}`, caller, (body) =>
+  // The people of the app stand at the address of all users alone.
+  const from = ids ? caller : { ...caller, group: undefined };
+  return call(appId, `${setPath(from)}/people${search}`, from, (body) =>
     (body as { id: string; name?: string }[]).map(({ id, name }) => ({ id, name: name ?? null })),
   );
 }
