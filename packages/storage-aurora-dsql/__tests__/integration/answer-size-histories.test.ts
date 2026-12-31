@@ -6,9 +6,10 @@
  * Up to three writers of unequal activity fill two tables with rows of random
  * sizes. Some rows share one time, also across the tables. Rows land and change
  * between two requests and between two statements of one answer, statements
- * fail, answers get lost, and syncs stop halfway. After each answer the test looks for a row below
- * the new position that the answer lacks. A check at a random moment may name no
- * row as missing. A sync that ends leaves the device equal to the cloud at once.
+ * fail, answers get lost, and syncs stop halfway. After each answer the test
+ * looks for a row below the new position that the answer lacks. A check at a
+ * random moment may name no row as missing. A sync that ends leaves the device
+ * equal to the cloud at once.
  *
  * Half of the histories hold short rows only, so that the limit of rows cuts and
  * not the limit of bytes. A failure names the seed of its history.

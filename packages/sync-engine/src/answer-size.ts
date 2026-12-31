@@ -10,8 +10,7 @@
  * of the answer needs a place as well. One time that alone takes more travels
  * by itself (`cutRound`).
  *
- * In a real cloud, the function used up to 242 of its 256 MB with 4,000,000
- * bytes, and up to 216 MB with 3,000,000.
+ * An answer of 4,000,000 bytes leaves the function too little of its 256 MB.
  */
 export const MAX_ANSWER_BYTES = 3_000_000;
 
