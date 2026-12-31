@@ -117,6 +117,12 @@ bytes-witness-owed WitnessOwedAfterRowsOnly quick
 bytes-witness-all WitnessRowsOnlyThenAll quick
 bytes-witness-repaired WitnessRepaired quick
 bytes-witness-end WitnessEndsBeforeNewest quick
+switch-waits pass quick
+switch-waits-wide pass slow
+switch-mutant-file NoFileForgotten quick
+switch-mutant-row NoRowForgotten quick
+switch-witness-switched WitnessSwitched quick
+switch-witness-off WitnessOffDuringRound quick
 repair-finding-wait RepairEnds quick
 repair-finding-owed RepairEnds quick
 repair-finding-file NoFileForgotten quick

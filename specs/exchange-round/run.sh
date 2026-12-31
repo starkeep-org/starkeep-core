@@ -9,6 +9,7 @@ cfg=$1
 module=${SPEC_MODULE:-ExchangeRound}
 case "$(basename "$cfg")" in
   bytes-*) module=BytesWatermark;;
+  switch-*) module=EngineSwitch;;
   repair-*) module=OutboundRepair;;
   cloudrows-*) module=CloudRows;;
   repeat-*) module=RepeatedRows;;

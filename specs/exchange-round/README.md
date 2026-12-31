@@ -167,6 +167,10 @@ One limit remains:
 
 - A proxy that answers 413 for a while ends a repair, although the cloud never saw the request (`repair-limit-proxy`). The row waits for a later check. A 413 that counts as an outage keeps the repair (`repair-proxy-outage`), and then no check judges beside a large row.
 
+### 11. A second engine beside the last round of the first one would lose a repair
+
+`EngineSwitch.tla` shows why the next engine waits. A computer stops the library's engine when its account loses common data, and starts a new one when common data comes back. The stop is no crash, because the server goes on, and the old engine ends its round. Without a wait, the old round retires the inbound floor that a check of the new engine has armed in between. The lost row never comes back (`models/switch-mutant-row.cfg`, depth 12), or its file never does (`models/switch-mutant-file.cfg`, depth 18). `reconcileLibrary` in `apps/local-data-server/sync-supervisor.ts` therefore starts the next engine only after the last round of the old one. The random histories in `account-histories.test.ts` lose a photo for good without this wait.
+
 ### Does anything heal these?
 
 Not automatically. `verify()` compares per-bucket row counts across records and labels, and on the right device it repairs findings 1, 2 and 6: on the writer for a label the cloud lacks, and on the reader for a label a second device lacks. However, it runs only when someone presses the button in the admin UI (`sync-supervisor.ts` says "on request only", with no timer), and no app calls it. Finding 3 is invisible to it, because both sides hold the same number of rows. In findings 1, 2 and 6, `sync()` returned `complete: true` and logs nothing.
@@ -303,6 +307,12 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | bytes-witness-all                | every file held after rounds ending rows-only                               | reached             | 5,721           | 25    |
 | bytes-witness-repaired           | a repair finished with files still owed                                     | reached             | about 24,000    | 19    |
 | bytes-witness-end                | a repair ends before the newest row                                         | reached             | 6,914           | 14    |
+| switch-waits                     | `EngineSwitch`: the code today, 1 loss, 1 crash, three rows                 | pass                | 1,498,150       | 58    |
+| switch-waits-wide                | as above, four rows                                                         | pass                | 10,471,293      | 63    |
+| switch-mutant-file               | the next engine starts beside the last round                                | NoFileForgotten     | about 118,000   | 18    |
+| switch-mutant-row                | the same                                                                    | NoRowForgotten      | 3,661           | 12    |
+| switch-witness-switched          | the second engine ends a repair of the first one's loss                     | reached             | about 86,000    | 24    |
+| switch-witness-off               | common data goes during a round                                             | reached             | 21              | 4     |
 | repair-finding-wait              | `OutboundRepair`: the floor waits for the cloud's bytes watermark           | RepairEnds          | 1,069           | -     |
 | repair-finding-owed              | the floor waits for files that the device owes                              | RepairEnds          | 10,710          | -     |
 | repair-finding-file              | the uploader reads again only after a drop of the watermark                 | NoFileForgotten     | 4,610           | 15    |
@@ -399,6 +409,8 @@ The mutants show the model catches the rules the code's comments call load-beari
 - **NoFileForgotten** (`BytesWatermark.tla`). A row held without its file sits above where a later full round starts looking. The rows watermark has passed the row, so nothing else remembers the file.
 - **NoRowForgotten** (`OutboundRepair.tla`). A lost row that a check has seen, or that its damaged spans cover, is in the cloud, or lies above the armed floor or the cloud's rows watermark, where a later round sends it.
 - **NoRowForgotten** (`BytesWatermark.tla`). A lost row that the armed repair covers is back on the device, or lies above the position that the device advertises. A row that the device loses behind the repair waits for the next check.
+- **NoFileForgotten** and **NoRowForgotten** (`EngineSwitch.tla`). The same two rules while no round runs, whichever engine comes next.
+- **OneEngine** (`EngineSwitch.tla`). At most one engine of a channel runs or ends a round.
 - **NoFileForgotten** (`OutboundRepair.tla`). The file of a repaired row is in the cloud, or the upload queue, discovery or the cloud's own walk still leads to it.
 - **EqualAtRest** (`CloudRows.tla`). Once nobody owes a row, the cloud and every device hold the same rows.
 - **NoChangeLost** (`CloudRows.tla`). Then every field holds its last write, and a record lives when its last action was an addition or a restore. A refused deletion leaves the record live, and a slot that got a stand-in keeps one.
@@ -458,6 +470,14 @@ The mutants show the model catches the rules the code's comments call load-beari
 | `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                                                   |
 | `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                                                        |
 
+`EngineSwitch.tla` has the round of `BytesWatermark.tla`, with the memory of each engine by itself, and these actions:
+
+| Action  | Code                                                                                                                         |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `Off`   | `reconcileLibrary` and `stopEngineFor` in `apps/local-data-server/sync-supervisor.ts`: the engine ends its round and no more |
+| `On`    | `reconcileLibrary`, which waits for `pendingDrains` before `startDriveEngine`                                                |
+| `Crash` | The server stops. `device-session.json` tells the next start whether the library syncs                                       |
+
 `RepeatedRows.tla` has its own actions:
 
 | Action           | Code                                                                                                                                                                                                                                                          |
@@ -487,7 +507,7 @@ The mutants show the model catches the rules the code's comments call load-beari
   - Rows that fail on the device, a cloud that refuses a writer, and a device that writes between its own scans. The `answer-*` models take the device's scan and apply as one step.
   - A round that owes the device nothing. The model answers it at once.
   - A device's stop after rounds that bring nothing, while a table fails and the answer says each time that more waits.
-- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a new row that the cloud's own code refuses, a large row that gets shorter, the tries before a check judges beside a large row, the minute between two tries, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
+- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a new row that the cloud's own code refuses, a large row that gets shorter, the tries before a check judges beside a large row, the minute between two tries, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones. `EngineSwitch.tla` models two engines after each other for the inbound half. It leaves out the outbound floors, which a round saves in the same way, and the uploader, which stores no position.
 - `coverageComplete = false`. `RepeatedRows.tla` models the rows that wait (`refusedAuthors`) for one device. It leaves out repairs, single rounds, a version that is larger than an answer, the read rights of the caller, and the way that a scan shares its places among the writers. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots, a merged app row), in `ExchangeRound.tla`. `CloudRows.tla` models it with each side's scans as one step, a round that ships all that a side owes, two fields for each row, and at most three writes. No change in it holds two stand-ins for one slot: the responder reads the slot before the change's transaction, and every writer gives each record a time of its own.
 - A value that the database refuses. The responder then stores the rest of the change in one transaction, or in parts under the held-back mark, so no other device sees another order of steps. `whole-change.test.ts` in `storage-aurora-dsql` stops the cloud before each of these transactions.
