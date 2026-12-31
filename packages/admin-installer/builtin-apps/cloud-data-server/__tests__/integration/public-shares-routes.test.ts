@@ -1356,15 +1356,13 @@ describe("the picture that a chat shows for a link", () => {
     expect(await stored()).toBe(0);
   });
 
-  it("is refused when it arrives while the link stops", async () => {
-    const { original } = await albumWithOnePhoto();
-    const link = await share();
+  /** Another device's "Stop sharing" lands right before the next statement that starts so. */
+  function stopBefore(statement: string) {
     let stop = true;
     setDbFactory({
       createClient: async () => ({
         async query(text, values) {
-          // The other device's "Stop sharing" lands between the check and the picture.
-          if (stop && text.startsWith('insert into "public_sharing"."public_share_previews"')) {
+          if (stop && text.startsWith(statement)) {
             stop = false;
             await pg.query(`DELETE FROM public_sharing.public_shares`);
           }
@@ -1376,10 +1374,36 @@ describe("the picture that a chat shows for a link", () => {
         async end() {},
       }),
     });
+  }
+
+  it("is refused when it arrives while the link stops", async () => {
+    const { original } = await albumWithOnePhoto();
+    const link = await share();
+    stopBefore('insert into "public_sharing"."public_share_previews"');
     const res = await change(link.id, { preview: pictureOf(original), seenPreviewVersion: null });
     expect(res.status).toBe(404);
     expect(await stored()).toBe(0);
   });
+
+  it.each(["a new picture", "no picture", "a new title"])(
+    "answers a change to %s as for a missing link when the link stops meanwhile",
+    async (what) => {
+      const { original, link } = await albumWithPicture();
+      const seenPreviewVersion = link.preview!.version;
+      stopBefore("BEGIN");
+      const res = await change(
+        link.id,
+        what === "a new title"
+          ? { title: "Winter" }
+          : {
+              preview: what === "no picture" ? null : pictureOf(original, png()),
+              seenPreviewVersion,
+            },
+      );
+      expect(res.status).toBe(404);
+      expect(await stored()).toBe(0);
+    },
+  );
 
   it("is out of reach, with one answer, whatever ended the link or the photo's place in it", async () => {
     const { original, link } = await albumWithPicture();

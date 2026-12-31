@@ -5841,10 +5841,11 @@ async function handleEvent(
           if (isMissingLink(err)) return clientErr("Not found", 404);
           throw err;
         }
-        const publicShare = ownerView(
-          changed ? { ...existing, ...set } : existing,
-          await previewNow(),
-        );
+        // The link as it is now, because another device may have changed or
+        // stopped it since the read above.
+        const now = await findOwnedShare(grantClient, owner, shareId);
+        if (!now) return clientErr("Not found", 404);
+        const publicShare = ownerView(now, await previewNow());
         if (!changed) {
           const error = "Another device changed the preview picture first";
           return ok({ error, code: "PREVIEW_CHANGED", publicShare }, 409);
