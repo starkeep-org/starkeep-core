@@ -336,7 +336,7 @@ export interface MeasuredPage {
 /**
  * How many rows the first read of {@link measureSince} takes. The database
  * reads a row whole to measure it, so a read of the whole page could cost it
- * 60 MB for an answer of 4 MB.
+ * 60 MB for an answer of 3 MB.
  */
 const FIRST_MEASURED_ROWS = 25;
 

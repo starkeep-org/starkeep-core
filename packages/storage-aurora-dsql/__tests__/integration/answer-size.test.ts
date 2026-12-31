@@ -177,7 +177,8 @@ describe("the limit of one answer", () => {
 
   it("lets a row that alone passes it travel by itself, and the next answer brings the rest", async () => {
     const phone = w.clockOf("phone");
-    const text = '"'.repeat(625_000);
+    // Five quarters of the limit in the reply, where a quotation mark takes four bytes.
+    const text = '"'.repeat((MAX_ANSWER_BYTES * 5) / 32);
     await w.store(phone.now(), [{ table: "albums", id: "first", title: "a" }]);
     await w.store(phone.now(), [{ table: "photos", id: "large", title: text, note: text }]);
     await w.fill(phone, 3, () => "behind", { table: "albums" });
@@ -300,7 +301,8 @@ describe("the position of a device", () => {
 
   it("never divides the rows of one time, also where the limit falls between two tables", async () => {
     const phone = w.clockOf("phone");
-    const text = "x".repeat(700_000);
+    // Five rows fit into an answer, and six do not.
+    const text = "x".repeat((MAX_ANSWER_BYTES * 7) / 40);
     await w.fill(phone, 4, () => text);
     const at: HLCTimestamp = phone.now();
     await w.store(at, [
@@ -326,8 +328,10 @@ describe("a full answer to a push that lost", () => {
     const phone = w.clockOf("phone");
     const pushed = w.clockOf("laptop").now();
     const won = phone.now();
-    await w.store(won, [{ table: "albums", id: "contested", title: "y".repeat(60_000) }]);
-    await w.fill(phone, 100, () => "x".repeat(60_000));
+    // The rows fill one answer and a half.
+    const letters = (MAX_ANSWER_BYTES * 3) / 200;
+    await w.store(won, [{ table: "albums", id: "contested", title: "y".repeat(letters) }]);
+    await w.fill(phone, 100, () => "x".repeat(letters));
     const push = (watermarks: SyncExchangeRequest["watermarks"]) =>
       ask({
         watermarks,

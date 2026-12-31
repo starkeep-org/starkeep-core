@@ -479,7 +479,8 @@ describe("the statements of a page", () => {
 });
 
 describe("the memory of an answer", () => {
-  const LARGE = 1_900_000;
+  /** Two texts of this length fit into an answer. */
+  const LARGE = (MAX_ANSWER_BYTES * 19) / 40;
   const isFullRead = (text: string) =>
     /^select "app_data"\."app__members"\.\* from .* join unnest\(/.test(text);
 
@@ -523,9 +524,11 @@ describe("the memory of an answer", () => {
   });
 
   it("reads no group that is larger than the room of the answer", async () => {
-    const sizes = [900_000, 5, 1_500_000, 900_000, 5, 900_000, 5];
+    const long = (MAX_ANSWER_BYTES * 9) / 40;
+    const longest = (MAX_ANSWER_BYTES * 3) / 8;
+    const sizes = [long, 5, longest, long, 5, long, 5];
     const { groups, back } = await lose(sizes.map((size) => "x".repeat(size)));
-    expect(groups).toEqual([[900_000, 5, 1_500_000, 900_000, 5], [900_000]]);
+    expect(groups).toEqual([[long, 5, longest, long, 5], [long]]);
     expect(back).toEqual([0, 1, 2, 3, 4]);
   });
 
@@ -541,7 +544,9 @@ describe("the memory of an answer", () => {
     await pg.exec("ALTER TABLE app_data.app__members ADD COLUMN data BYTEA");
     before = async (text) => {
       if (!text.includes("row_to_json")) return;
-      await pg.query(`UPDATE app_data.app__members SET data = decode(repeat('00', 950000), 'hex')`);
+      await pg.query(
+        `UPDATE app_data.app__members SET data = decode(repeat('00', ${LARGE / 2}), 'hex')`,
+      );
     };
     const { groups } = await lose(["a", "b", "c"]);
     expect(groups.map((group) => group.length)).toEqual([2, 1]);
@@ -574,7 +579,10 @@ describe("the memory of an answer", () => {
 
   it.each([
     ["in the store", "x".repeat(MAX_ANSWER_BYTES + 1)],
-    ["only in the reply, where a quotation mark takes four bytes", '"'.repeat(1_100_000)],
+    [
+      "only in the reply, where a quotation mark takes four bytes",
+      '"'.repeat((MAX_ANSWER_BYTES * 11) / 40),
+    ],
   ])("passes over a row that is larger than an answer %s", async (_name, note) => {
     const { answer, back } = await lose(["first", note, "last"]);
     expect(back).toEqual([0, 2]);

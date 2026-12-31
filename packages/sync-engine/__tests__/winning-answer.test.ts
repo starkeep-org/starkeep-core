@@ -94,6 +94,9 @@ it("counts the bytes of the reply without a second copy of the text", () => {
   }
 });
 
+/** A long text. An answer holds six rows with it. */
+const LONG = "x".repeat((MAX_ANSWER_BYTES * 3) / 20);
+
 describe("missed edits", () => {
   it("[SYNC-730] arrive with the next sync, and each older version goes out once", async () => {
     for (const channel of channels) {
@@ -119,7 +122,7 @@ describe("missed edits", () => {
   it("with long texts all arrive in one sync, also beside a newer row of the same writer", async () => {
     for (const channel of channels) {
       const { w, add, rows } = await agreed(channel, 20);
-      const text = "x".repeat(600_000);
+      const text = LONG;
       await missEdits(w, rows, text);
       const newest = await add();
       const engine = w.start(100);
@@ -139,7 +142,7 @@ describe("missed edits", () => {
   it("with long texts that this device cannot store go out again in one sync only", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { w, add, rows } = await agreed("app", 20);
-    const text = "x".repeat(600_000);
+    const text = LONG;
     await missEdits(w, rows, text);
     await add();
     const apply = w.local.applier.apply.bind(w.local.applier);
@@ -158,7 +161,7 @@ describe("missed edits", () => {
 
   it("without a place in the answer leave the cloud's stored position for files alone", async () => {
     const { w, rows } = await agreed("drive", 20);
-    await missEdits(w, rows, "x".repeat(600_000));
+    await missEdits(w, rows, LONG);
     const photo = await w.record(undefined, true);
     await w.cloud.storage.put(`common-data/image/${photo}`, new Uint8Array(8));
     const looks = vi.spyOn(w.cloud.storage, "has");
@@ -231,8 +234,8 @@ describe("missed edits", () => {
         return answer;
       },
     };
-    // Quotation marks need four times their bytes in that text.
-    const text = `${"x".repeat(500_000)}${'"'.repeat(25_000)}`;
+    // Quotation marks need four times their bytes in that text. Six rows fit into an answer.
+    const text = `${"x".repeat(MAX_ANSWER_BYTES / 8)}${'"'.repeat(MAX_ANSWER_BYTES / 160)}`;
     await missEdits(w, rows, text);
     expect((await sync(w.start(PAGE, { transport }))).complete).toBe(true);
     for (const row of rows) expect(await shown(w, row)).toBe(text);
@@ -244,7 +247,7 @@ describe("missed edits", () => {
 describe("an answer that also holds new rows", () => {
   it("adds versions only as far as the new rows leave room, and reads no more of them", async () => {
     const { w, add, rows } = await agreed("app", 10);
-    const text = "x".repeat(600_000);
+    const text = LONG;
     await missEdits(w, rows, text);
     const watermarks = await w.syncState.getWatermarks();
     for (let i = 0; i < 5; i += 1) {
