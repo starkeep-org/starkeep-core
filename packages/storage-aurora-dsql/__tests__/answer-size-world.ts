@@ -74,6 +74,9 @@ export interface Seen {
 }
 
 export interface DeviceOptions {
+  readonly maxItems?: number;
+  /** What the function takes in a request of this device, {@link FUNCTION_LIMIT} by default. */
+  readonly functionLimit?: number;
   /** Changes a request before the cloud gets it. An error loses the request. */
   readonly request?: (request: SyncExchangeRequest) => SyncExchangeRequest;
   /** Sees an answer before the device gets it. An error loses the answer. */
@@ -200,6 +203,7 @@ export async function createWorld(pg: PGlite) {
     const local = new SqliteAppSyncableNamespaceStore(raw);
     const applier = new SqliteAppSyncableApplier(raw, local);
     const clock = clockOf(nodeId);
+    const syncState = createMemorySyncStateStore();
     const engine = createSyncEngine({
       localDatabaseAdapter: db,
       localObjectStorage: new MockObjectStorageAdapter(),
@@ -209,7 +213,7 @@ export async function createWorld(pg: PGlite) {
         async fetch(_url, init) {
           const request = JSON.parse(init!.body as string) as SyncExchangeRequest;
           const bytes = replyBytes(request);
-          const refused = bytes > FUNCTION_LIMIT;
+          const refused = bytes > (options.functionLimit ?? FUNCTION_LIMIT);
           seen.requests.push({ bytes, rows: request.appSyncableRows ?? [], refused });
           // The words of a real cloud, which come from in front of the function.
           if (refused) {
@@ -222,14 +226,43 @@ export async function createWorld(pg: PGlite) {
         },
       }),
       clock,
-      syncState: createMemorySyncStateStore(),
+      syncState,
       syncCommonRecords: false,
       appSyncableSource: { namespaces: local, applier },
+      ...(options.maxItems ? { maxItems: options.maxItems } : {}),
     });
     return {
       engine,
-      async add(id: string, title: string, table: Table = "albums"): Promise<void> {
+      /** Up to where the device holds the rows of each writer as sent. */
+      sentUpTo: () => syncState.getPeerWatermarks(),
+      now: () => clock.now(),
+      async change(
+        id: string,
+        title: string,
+        table: Table = "albums",
+        timestamp = clock.now(),
+      ): Promise<void> {
+        await applier.apply({
+          timestamp,
+          appId: APP,
+          table,
+          op: "update",
+          row: { title, updated_at: serializeHLC(timestamp) },
+          where: { id },
+        });
+      },
+      async remove(id: string, table: Table = "albums"): Promise<void> {
         const timestamp = clock.now();
+        const time = serializeHLC(timestamp);
+        const row = { deleted_at: time, updated_at: time };
+        await applier.apply({ timestamp, appId: APP, table, op: "delete", row, where: { id } });
+      },
+      async add(
+        id: string,
+        title: string,
+        table: Table = "albums",
+        timestamp = clock.now(),
+      ): Promise<void> {
         await applier.apply({
           timestamp,
           appId: APP,
@@ -254,9 +287,15 @@ export async function createWorld(pg: PGlite) {
       )
     ).rows;
 
+  /** Deletes rows without a trace, as a fault of the cloud would. */
+  const lose = async (table: Table, ids: readonly string[]): Promise<void> => {
+    await pg.query(`DELETE FROM app_data.${APP}__${table} WHERE id = ANY($1)`, [ids]);
+  };
+
   return {
     seen,
     hooks,
+    lose,
     clockOf,
     answer,
     store,
