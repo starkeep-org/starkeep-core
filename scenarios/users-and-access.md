@@ -2485,6 +2485,10 @@ Scenario: [ACCESS-1137] A local operator learns that a cloud from before this fe
 @local @cloud
 Scenario Outline: [ACCESS-1131] A member without common data gets nothing of common data through a computer's sign-in, also with a changed Starkeep
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > gives a computer the app's own data and nothing of the kept common data (ACCESS-1131)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > says nothing about a common file that an older row of the app names (ACCESS-1131)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-computer-account.test.ts › "a key of common data that a changed program names on an app's channel (ACCESS-1131) > gets one answer in each spelling, whether the cloud holds the file or not"
+  # Coverage: partial. The tests ask the cloud's code, and no test asks a real cloud.
   # Note: A member can change the program on the own computer. A public link opens for anybody and is no part of this rule. A file address that the cloud signed before the removal works until it expires (SHARED-241).
   Given a member's account may use Planner and <account>
   And the member runs a changed Starkeep on a computer that is signed in with that account
@@ -2503,6 +2507,8 @@ Scenario Outline: [ACCESS-1131] A member without common data gets nothing of com
 @local @cloud
 Scenario: [ACCESS-1138] A member without common data gets only the chosen apps' data on a computer
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > gives a computer nothing of an app that the list lacks (ACCESS-1138)"
+  # Coverage: partial. No computer runs in the test.
   Given the cloud holds Planner and Dice, and a member's account may use Planner only and has no common data
   And the member used Dice before a cloud operator took Dice away
   And the member's computer runs both apps and is signed in with that account
@@ -2575,6 +2581,8 @@ Scenario: [ACCESS-1139] A member whose account loses its last app and common dat
 @local @cloud
 Scenario: [ACCESS-1149] A member with all apps who loses common data keeps an app's shared entries on the computer until an admin chooses the apps
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-computer-account.test.ts › "the answer to a computer between two steps of an admin (ACCESS-1149) > follows the choice of this moment, also from a token of before"
+  # Coverage: partial. The test covers the cloud's answer, and no computer runs in it.
   # Note: ACCESS-994 states what happens once a cloud operator removes the app itself.
   Given a member's account has common data and may use all apps
   And the member's computer holds the shared entries of an app, with a todo that waits for the cloud
@@ -3163,12 +3171,12 @@ Scenario: [ACCESS-413] An app developer finds that a browser's offline copy list
 Scenario Outline: [ACCESS-414] An app developer gets no notice ticket for a request that the same sign-in could not sync with
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the ticket's life (ACCESS-419) > refuses an expired token, as the exchange does"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the ticket's life (ACCESS-419) > refuses an account outside the data group, as the exchange does"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > is refused for a bad key signature, as the exchange is (ACCESS-414)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > is refused for another member's key, as the exchange is (ACCESS-414)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused for no member session, as the exchange is (ACCESS-414)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused for a key that another app registered, as the exchange is (ACCESS-414)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused for a request that skipped the cloud's own address, as the exchange is (ACCESS-414)"
+  # Note: A computer of an account without common data gets a ticket that leaves common data out (ACCESS-531, ACCESS-1150).
   Given <request>
   When the request asks the cloud for a notice ticket
   Then the cloud refuses the request with the answer that a sync exchange with the same sign-in gets
@@ -3176,7 +3184,6 @@ Scenario Outline: [ACCESS-414] An app developer gets no notice ticket for a requ
   Examples:
     | request                                                                       |
     | a computer's request carries an expired device token                          |
-    | a computer's request comes from an account that belongs to no data group      |
     | a phone app's request carries a bad key signature                             |
     | a phone app's request names another member's key                              |
     | a browser copy's request carries no member session                            |
@@ -3259,24 +3266,24 @@ Scenario Outline: [ACCESS-419] An app developer's computer and phone app stop re
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the ticket's life (ACCESS-419) > lasts fifteen minutes"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the ticket's life (ACCESS-419) > never outlives the token it came from"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the ticket's life (ACCESS-419) > refuses an expired token, as the exchange does"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the ticket's life (ACCESS-419) > refuses an account outside the data group, as the exchange does"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > never outlives the phone's token (ACCESS-419)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > is refused once a member with all apps loses common data, as the exchange is (ACCESS-419)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > ends the connection at the ticket's end when less than fifteen minutes remain"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the apps that a computer's member may use > leaves common data out of the next ticket after the member loses it, and keeps the chosen apps (ACCESS-419)"
   # Coverage: partial. The unit tests model each action as the expired or narrowed token it leaves the devices with; no test yet ends a member's access in a cloud and watches an open connection end at tier 3.
-  # Note: ACCESS-531 states the notices that a member with chosen apps keeps without common data.
+  # Note: ACCESS-531 states the notices that a member with chosen apps keeps without common data. ACCESS-1150 covers a computer without a chosen app.
   # Note: A ticket lasts at most fifteen minutes and never outlives the sign-in it came from. ACCESS-008, ACCESS-017 and ACCESS-022 state the same limit for sync. A browser copy follows ACCESS-420.
   Given a member's computer and phone app hold notice connections
   And a cloud operator <action>
   When the member's changes keep reaching the cloud from a cloud app
-  Then within fifteen minutes neither device receives a notice for the member's library
-  And the cloud refuses each device's next request for a notice ticket
+  Then within fifteen minutes neither device receives a notice <subject>
+  And <next ticket>
 
   Examples:
-    | action                                         |
-    | chose "Sign out all devices" for the member    |
-    | chose "Disable" for the member                 |
-    | cleared the member's "Common data" box         |
+    | action                                                       | subject                  | next ticket                                                                              |
+    | chose "Sign out all devices" for the member                  | for the member's library | the cloud refuses each device's next request for a notice ticket                         |
+    | chose "Disable" for the member                               | for the member's library | the cloud refuses each device's next request for a notice ticket                         |
+    | cleared the "Common data" box of the member with chosen apps | about common data        | each device's next notice ticket leaves out common data and still names its chosen apps  |
 ```
 
 ```gherkin
@@ -3300,18 +3307,33 @@ Scenario Outline: [ACCESS-531] An app developer's device receives notices of the
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > leaves Drive's channel out for a member without common data (ACCESS-531)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > leaves Drive's channel out for a member without common data (ACCESS-531)"
-  # Coverage: partial. No test asks from a computer.
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the apps that a computer's member may use > leaves Drive's channel and each app without a tick out for a member without common data (ACCESS-531)"
   # Note: A notice holds no content.
   Given a member's account has no common data and may use an app developer's app
   When <device> asks the cloud for a notice ticket
   Then the ticket names the app's own channel
   And the ticket does not name Drive's channel
+  And <device> receives no notice about common data
 
   Examples:
     | device                               |
     | the app on the member's phone        |
     | the app's offline copy in a browser  |
     | the member's signed-in computer      |
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1150] A member's computer hears nothing about common data when the account has neither common data nor a chosen app
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the apps that a computer's member may use > names no channel for an account that never had common data and has no chosen app (ACCESS-1150)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the apps that a computer's member may use > names no channel after a member without a chosen app loses common data (ACCESS-1150): %s"
+  # Note: The sign-in goes on, so the computer hears about an app again after an admin chooses one.
+  Given a member's computer is signed in
+  And the member's account has no common data and no chosen app
+  When the computer asks the cloud for a notice ticket
+  Then the ticket names no channel
+  And the computer receives no notice about common data
 ```
 
 ```gherkin

@@ -41,6 +41,7 @@ let handler: (typeof import("../src/api-handler.js"))["handler"];
 let setDbFactory: (typeof import("../src/api-handler.js"))["__setDatabaseClientFactoryForTests"];
 let db: FakeDsql;
 let deviceMayCall: (typeof import("../src/api-handler.js"))["deviceMayCall"];
+let computerMayCall: (typeof import("../src/api-handler.js"))["computerMayCall"];
 let deviceWriteRefusal: (typeof import("../src/api-handler.js"))["deviceWriteRefusal"];
 
 /** A token from the device client, for a user in the data group. */
@@ -64,6 +65,7 @@ beforeAll(async () => {
   ({
     handler,
     deviceMayCall,
+    computerMayCall,
     deviceWriteRefusal,
     __setDatabaseClientFactoryForTests: setDbFactory,
   } = await import("../src/api-handler.js"));
@@ -380,6 +382,24 @@ describe("a device token, beyond the sync routes", () => {
       context,
     );
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe("computerMayCall", () => {
+  it("adds the question about the account, and nothing else under that path (STA-634)", () => {
+    expect(computerMayCall("GET", "/account")).toBe(true);
+    expect(deviceMayCall("GET", "/account")).toBe(false);
+    for (const [method, subPath] of [
+      ["POST", "/account"],
+      ["DELETE", "/account"],
+      ["GET", "/account/"],
+      ["GET", "/account/apps"],
+      ["GET", "/Account"],
+      ["DELETE", "/data/records/abc"],
+    ] as const) {
+      expect(computerMayCall(method, subPath), `${method} ${subPath}`).toBe(false);
+    }
+    expect(computerMayCall("POST", "/sync/exchange")).toBe(true);
   });
 });
 

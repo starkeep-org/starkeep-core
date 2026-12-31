@@ -69,6 +69,8 @@ import {
   COMMON_DATA_KEY_PREFIX,
   TICKET_KEY_LABEL,
   PUSH_TICKET_ROUTE,
+  DEVICE_ACCOUNT_ROUTE,
+  DRIVE_CHANNEL_ID,
   connectAddressParameterName,
   signInAddressParameterName,
 } from "@starkeep/protocol-primitives";
@@ -1044,6 +1046,7 @@ export function buildCloudDataServerProgram(
     //   - ANY     /apps/{appId}/data/{proxy+}
     //   - ANY     /apps/{appId}/files/{proxy+}
     //   - ANY     /apps/{appId}/sync/{proxy+}
+    //   - GET     /apps/starkeep-drive/account
     //   - POST    /apps/{appId}/push/ticket (only with notices, STA-353)
     //
     // These routes claim the reserved data-plane sub-namespaces on the shared
@@ -1468,6 +1471,14 @@ export function buildCloudDataServerProgram(
     new aws.apigatewayv2.Route("route-deployment-settings", {
       apiId: api.id,
       routeKey: `GET /apps/{appId}${DEPLOYMENT_SETTINGS_ROUTE}`,
+      target: pulumi.interpolate`integrations/${integration.id}`,
+    });
+
+    // What a signed-in computer's account may use (STA-634). The key names Drive
+    // and no {appId}, so an app keeps its own page at /account.
+    new aws.apigatewayv2.Route("route-device-account", {
+      apiId: api.id,
+      routeKey: `GET /apps/${DRIVE_CHANNEL_ID}${DEVICE_ACCOUNT_ROUTE}`,
       target: pulumi.interpolate`integrations/${integration.id}`,
     });
 

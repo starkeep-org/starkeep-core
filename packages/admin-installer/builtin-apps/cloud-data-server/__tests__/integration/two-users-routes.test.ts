@@ -224,11 +224,17 @@ function as(
 }
 
 /** The same call from a signed-in device: the device token alone, no app signature. */
-async function callAsDevice(userId: string, method: string, subPath: string, body?: unknown) {
+async function callAsDevice(
+  userId: string,
+  method: string,
+  subPath: string,
+  body?: unknown,
+  appId: string = DRIVE,
+) {
   const bodyStr = body === undefined ? undefined : JSON.stringify(body);
   const res = await handler(
     {
-      rawPath: `/apps/${DRIVE}${subPath}`,
+      rawPath: `/apps/${appId}${subPath}`,
       requestContext: { http: { method } },
       headers: { ...SYNC_HEADERS, "X-Starkeep-User-Token": deviceTokens[userId]! },
       ...(bodyStr !== undefined ? { body: bodyStr } : {}),
@@ -1205,11 +1211,12 @@ describe("a mobile app through the broker", () => {
     };
     const KEY = `common-data/${A}/image/cc/${HASH}`;
     const ALBUM = "a".repeat(32);
-    const held = { server: "", phone: "" };
+    const held = { server: "", phone: "", computer: "" };
 
     beforeEach(async () => {
       held.server = tokens[A]!;
       held.phone = mobileTokens[A]!;
+      held.computer = deviceTokens[A]!;
       await registerPhotosMobile();
       await createPhotosPrivateTables({ filesEnabled: true });
       await pg.exec(`
@@ -1229,11 +1236,13 @@ describe("a mobile app through the broker", () => {
       const none = { sub: A, "cognito:groups": [] };
       tokens[A] = await mintTestUserToken(none);
       mobileTokens[A] = await mintTestUserToken({ ...none, aud: MOBILE_CLIENT_ID });
+      deviceTokens[A] = await mintTestUserToken({ ...none, aud: DEVICE_CLIENT_ID });
     }
     /** The member's tokens after the operator ticked the box again. */
     function regain(): void {
       tokens[A] = held.server;
       mobileTokens[A] = held.phone;
+      deviceTokens[A] = held.computer;
     }
     const asPhotos = (method: string, subPath: string, body?: unknown) =>
       call(A, method, subPath, body, PHOTOS);
@@ -1359,6 +1368,175 @@ describe("a mobile app through the broker", () => {
       });
       expect(held.status, JSON.stringify(held.body)).toBe(200);
       expect(await ask()).toEqual({ status: 403, body: NO_COMMON_DATA });
+    });
+
+    // A changed program on the computer may send any of these requests.
+    it("gives a computer the app's own data and nothing of the kept common data (ACCESS-1131)", async () => {
+      const { id, link } = await fill();
+      const before = await commonData();
+      await lose();
+      s3Mock.resetHistory();
+
+      const photo = { type: "image/jpeg", contentHash: HASH, sizeBytes: 3 };
+      const item = { key: KEY, contentHash: HASH };
+      const part = { partNumber: 1, checksumSha256: "a".repeat(43) + "=" };
+      const upload = { key: KEY, uploadId: "u", parts: [{ ...part, etag: "e" }] };
+      const requests: Array<[method: string, subPath: string, body?: unknown]> = [
+        ["GET", "/data/types"],
+        ["GET", "/data/records"],
+        ["GET", "/data/public-shares"],
+        ["GET", `/data/public-shares/${link}`],
+        ["POST", "/data/public-shares", { source: { kind: "record", recordId: id }, title: "x" }],
+        ["PATCH", `/data/public-shares/${link}`, { title: "x" }],
+        ["DELETE", `/data/public-shares/${link}`],
+        ["POST", "/files/presign", item],
+        ["POST", "/files/presign", photo],
+        ["POST", "/files/multipart/presign", { ...item, parts: [part] }],
+        ["POST", "/files/multipart/complete", upload],
+        ["GET", `/files/${KEY}/presign`],
+        ["GET", `/files/${encodeURIComponent(KEY)}/presign`],
+        ["GET", `/files/${KEY}/stat`],
+      ];
+      for (const channel of [DRIVE, PHOTOS]) {
+        for (const [method, subPath, body] of requests) {
+          const res = await callAsDevice(A, method, subPath, body, channel);
+          expect(res, `${channel}: ${method} ${subPath}`).toEqual({
+            status: 403,
+            body: NO_COMMON_DATA,
+          });
+          // A key that the cloud never held gets the same answer.
+          const unknown = JSON.parse(
+            JSON.stringify([subPath, body ?? null]).replaceAll(HASH, "9".repeat(64)),
+          ) as [string, unknown];
+          expect(
+            await callAsDevice(A, method, unknown[0], unknown[1] ?? undefined, channel),
+            `${channel}: ${method} ${unknown[0]}`,
+          ).toEqual(res);
+        }
+        const head = await callAsDevice(A, "HEAD", `/files/${KEY}`, undefined, channel);
+        expect(head, channel).toMatchObject({ status: 403 });
+      }
+      const items = { items: [item] };
+      expect(await callAsDevice(A, "POST", "/files/presign-batch", items)).toEqual({
+        status: 403,
+        body: NO_COMMON_DATA,
+      });
+      const batch = await callAsDevice(A, "POST", "/files/presign-batch", items, PHOTOS);
+      expect(batch.body["answers"]).toEqual([{ key: KEY, status: "error", ...NO_COMMON_DATA }]);
+
+      // Drive's exchange, also with records, labels and a digest of the library.
+      for (const body of [
+        { watermarks: {} },
+        { watermarks: {}, labels: [{ recordId: id, appId: PHOTOS, key: "album", value: "x" }] },
+        { watermarks: {}, digest: {} },
+      ]) {
+        const drive = await callAsDevice(A, "POST", "/sync/exchange", body);
+        expect(drive).toEqual({ status: 403, body: NO_COMMON_DATA });
+      }
+      expect(s3Mock.calls()).toHaveLength(0);
+      expect(await commonData()).toEqual(before);
+
+      // The app's own rows go both ways.
+      const own = await callAsDevice(A, "POST", "/sync/exchange", { watermarks: {} }, PHOTOS);
+      expect(own.status, JSON.stringify(own.body)).toBe(200);
+      expect(own.body["appSyncableRows"]).toHaveLength(1);
+      expect(own.body["records"]).toEqual([]);
+      expect(own.body["labels"] ?? []).toEqual([]);
+      const pushed = await callAsDevice(
+        A,
+        "POST",
+        "/sync/exchange",
+        { watermarks: {}, appSyncableRows: [fileRow(A, "cover.jpg", "desk-a")] },
+        PHOTOS,
+      );
+      expect(pushed.status, JSON.stringify(pushed.body)).toBe(200);
+      const cover = `apps/${PHOTOS}/${A}/syncable/covers/cover.jpg`;
+      const stat = await callAsDevice(A, "GET", `/files/${cover}/stat`, undefined, PHOTOS);
+      expect(stat.status, JSON.stringify(stat.body)).toBe(200);
+      expect(await commonData()).toEqual(before);
+    });
+
+    it("drops the records and labels that a computer pushes on the app's channel (ACCESS-1131)", async () => {
+      const { id } = await fill();
+      const before = await commonData();
+      await lose();
+      const updatedAt = { wallTime: Date.now() + 1000, counter: 0, nodeId: "desk-a" };
+      const res = await callAsDevice(
+        A,
+        "POST",
+        "/sync/exchange",
+        {
+          watermarks: {},
+          labels: [
+            { recordId: id, appId: PHOTOS, key: "album", value: "x", updatedAt, deletedAt: null },
+          ],
+        },
+        PHOTOS,
+      );
+      expect(res.body["records"] ?? []).toEqual([]);
+      expect(res.body["labels"] ?? []).toEqual([]);
+      expect(await commonData()).toEqual(before);
+    });
+
+    // A changed program stored the row while the account held common data.
+    it("says nothing about a common file that an older row of the app names (ACCESS-1131)", async () => {
+      await fill();
+      const row = fileRow(A, "cover.jpg", "desk-a");
+      const planted = { ...row, row: { ...row.row, object_storage_key: KEY } };
+      const stored = await callAsDevice(
+        A,
+        "POST",
+        "/sync/exchange",
+        { watermarks: {}, appSyncableRows: [planted] },
+        PHOTOS,
+      );
+      expect(stored.status, JSON.stringify(stored.body)).toBe(200);
+      await lose();
+
+      const phone = await phoneOf(A);
+      const exchanges = {
+        "a computer": () => callAsDevice(A, "POST", "/sync/exchange", { watermarks: {} }, PHOTOS),
+        "a phone": () => phone.call("POST", "/sync/exchange", { watermarks: {} }, PHOTOS),
+        "the app's server": () => asPhotos("POST", "/sync/exchange", { watermarks: {} }),
+      };
+      const NO_FILE = Object.assign(new Error("NotFound"), { name: "NotFound" });
+      for (const [door, exchange] of Object.entries(exchanges)) {
+        const answers: unknown[] = [];
+        for (const holds of [true, false]) {
+          // Each answer starts from the same stored position.
+          await pg.exec("DELETE FROM app_data.photos___starkeep_byte_coverage");
+          s3Mock.reset();
+          if (holds) s3Mock.on(HeadObjectCommand).resolves({ ContentLength: 3 });
+          else s3Mock.on(HeadObjectCommand).rejects(NO_FILE);
+          const res = await exchange();
+          expect(res.status, `${door}: ${JSON.stringify(res.body)}`).toBe(200);
+          expect(res.body["responderByteWatermarks"], door).toBeDefined();
+          expect(s3Mock.calls(), door).toHaveLength(0);
+          answers.push(res.body);
+        }
+        expect(answers[0], door).toEqual(answers[1]);
+      }
+    });
+
+    it("gives a computer nothing of an app that the list lacks (ACCESS-1138)", async () => {
+      await fill();
+      await lose();
+      await pg.exec(`UPDATE platform.app_entitlements SET app_id = 'planner'`);
+      __resetAccountAppsForTests();
+      const cover = `apps/${PHOTOS}/${A}/syncable/covers/cover.jpg`;
+      for (const [method, subPath, body] of [
+        ["POST", "/sync/exchange", { watermarks: {} }],
+        ["GET", `/files/${cover}/stat`],
+        ["GET", `/files/${cover}/presign`],
+        ["POST", "/files/presign", { key: cover, contentHash: HASH }],
+        ["POST", "/push/ticket", { channels: [PHOTOS] }],
+      ] as Array<[string, string, unknown?]>) {
+        const res = await callAsDevice(A, method, subPath, body, PHOTOS);
+        expect(res, `${method} ${subPath}`).toMatchObject({
+          status: 403,
+          body: { code: "APP_NOT_ALLOWED" },
+        });
+      }
     });
 
     it("finds everything again once the member has common data again (ACCESS-528)", async () => {

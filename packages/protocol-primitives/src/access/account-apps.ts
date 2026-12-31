@@ -30,3 +30,23 @@ export function appNotAllowedMessage(appName: string): string {
 
 export const ACCOUNT_APPS_UNAVAILABLE_MESSAGE =
   "The cloud could not check this account's apps. Try again.";
+
+/**
+ * The route that tells a signed-in computer what its account may use, relative to
+ * `/apps/starkeep-drive`. It answers {@link DeviceAccount} to computers alone.
+ */
+export const DEVICE_ACCOUNT_ROUTE = "/account";
+
+/**
+ * What an account may use. The answer guides a computer and grants nothing: the
+ * cloud decides again about each request.
+ */
+export interface DeviceAccount {
+  /** Whether the account holds common data, by the token of the request. */
+  readonly commonData: boolean;
+  /**
+   * The chosen apps that the cloud holds, without Starkeep Drive. "all" is the
+   * stored choice, and stands for no app while the account holds no common data.
+   */
+  readonly apps: "all" | readonly string[];
+}

@@ -97,7 +97,8 @@ export interface InProcessTransportOptions {
    * reference for the file-transfer pass elsewhere; the exchange protocol
    * itself does no blob inspection.
    */
-  readonly objectStorage: ObjectStorageAdapter;
+  /** Answers the one question of an exchange about a file: whether this side holds it. */
+  readonly objectStorage: Pick<ObjectStorageAdapter, "has">;
   /**
    * Channel split (responder side). When true (default), this transport
    * applies and scans common records (the `common_data.records` table). The

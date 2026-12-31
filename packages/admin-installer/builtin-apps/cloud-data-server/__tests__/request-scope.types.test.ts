@@ -9,7 +9,10 @@ import { signDelegationToken, type NewDelegationToken } from "../src/delegation-
 import type { DelegationSigningKey } from "../src/delegation-tokens.js";
 import type { NoticeBatch } from "../src/notices.js";
 import type {
+  AccountScope,
+  Caller,
   LibraryId,
+  OwnCaller,
   OwnScope,
   RequestScope,
   SetScope,
@@ -143,6 +146,61 @@ function _throughASet(
   const mine: OwnScope = set;
   void mine;
 }
+
+/** A scope about the account opens nothing (STA-634). Never called. */
+function _aboutTheAccount(
+  account: AccountScope,
+  subject: BrokerSubject,
+  caller: Caller,
+  job: Parameters<typeof handleJobRoute>,
+  vault: Parameters<typeof handleVaultRoute>,
+  browser: Parameters<typeof registerBrowserKey>,
+  mobile: Parameters<typeof storeMobileKey>,
+  managing: Parameters<typeof answerLibraryViewRoute>,
+  token: Parameters<typeof signDelegationToken>,
+  grants: Parameters<typeof loadAccessGrants>,
+  entries: Parameters<typeof sharedEntries>,
+  request: Parameters<typeof answerSetRequest>,
+  file: Parameters<typeof answerFileRequest>,
+): void {
+  // @ts-expect-error A job runs for an app.
+  void handleJobRoute(job[0], account, job[2]);
+  // @ts-expect-error A vault belongs to an app.
+  void handleVaultRoute(vault[0], vault[1], account, vault[3], vault[4]);
+  // @ts-expect-error A browser's key opens an app.
+  void registerBrowserKey(browser[0], account, browser[2]);
+  // @ts-expect-error A phone's key opens an app.
+  void storeMobileKey(account, mobile[1], mobile[2]);
+  const { address } = managing[1];
+  // @ts-expect-error A view opens a library.
+  const inviting: (typeof managing)[1] = { address, scope: account };
+  void inviting;
+  // @ts-expect-error A program acts for an app.
+  void signDelegationToken(token[0], account, token[2]);
+  // @ts-expect-error No rights to common data come from it.
+  void loadAccessGrants(grants[0], account);
+  // @ts-expect-error It reaches no file.
+  const files: BrokerSubject = { ...subject, reaches: account.reaches };
+  void files;
+  // @ts-expect-error It names no library.
+  void account.libraryId;
+  // @ts-expect-error It opens no shared entry.
+  void sharedEntries(account, entries[1], entries[2], entries[3]);
+  // @ts-expect-error It opens no set.
+  void answerSetRequest(account, request[1], request[2]);
+  // @ts-expect-error It opens no shared file.
+  void answerFileRequest(account, file[1], file[2], file[3]);
+  // @ts-expect-error Nobody turns it into the own library.
+  const own: OwnScope = account;
+  void own;
+  // @ts-expect-error A door for data does not ask about the account.
+  const asking: OwnCaller = { ...caller, asks: "account", reaches: { kind: "own" } };
+  void asking;
+}
+
+it("refuses a scope about the account wherever data opens, in the typecheck (ACCESS-1131)", () => {
+  expect(_aboutTheAccount).toBeTypeOf("function");
+});
 
 it("refuses a set's scope for one person's data, and the reverse, in the typecheck (ACCESS-634)", () => {
   expect(_throughASet).toBeTypeOf("function");

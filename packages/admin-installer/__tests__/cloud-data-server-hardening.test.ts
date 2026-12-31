@@ -694,6 +694,17 @@ describe("device sign-in wiring", () => {
     expect(limited.filter((routeKey) => !keys.includes(routeKey))).toEqual([]);
   });
 
+  it("routes a computer's question about its account on Drive's channel alone (STA-634)", async () => {
+    await run(false);
+    const routes = byTypeSuffix("apigatewayv2/route:Route").filter((r) =>
+      String(r.inputs.routeKey).endsWith("/account"),
+    );
+    // With {appId} in the key, the route would take each app's own page at /account.
+    expect(routes.map((r) => r.inputs.routeKey)).toEqual(["GET /apps/starkeep-drive/account"]);
+    // The handler checks the token, as for the deployment's settings.
+    expect(routes[0]!.inputs.authorizerId).toBeUndefined();
+  });
+
   it("declares GET /auth/config on the gateway with no authorizer", async () => {
     await run(false);
 

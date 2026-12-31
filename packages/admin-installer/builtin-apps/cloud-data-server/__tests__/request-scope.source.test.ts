@@ -37,7 +37,7 @@ function matchesIn(
 /** A cast, or a type guard, to a type that only the decision makes or that fits in its place. */
 const isCast = (node: ts.Node, source: ts.SourceFile): boolean =>
   (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) || ts.isTypePredicateNode(node)) &&
-  /\b(?:LibraryId|RequestScope|OwnScope|ViewScope|SetScope|BrokerSubject|Admission|Decision|any|never)\b/.test(
+  /\b(?:LibraryId|RequestScope|OwnScope|ViewScope|SetScope|AccountScope|BrokerSubject|Admission|Decision|any|never)\b/.test(
     node.type?.getText(source) ?? "",
   );
 
@@ -52,7 +52,7 @@ function saysOfCommonData(node: ts.Node, source: ts.SourceFile): string | null {
 
 /** A value that comes from the groups of a verified token, or from the decision about them. */
 const FROM_GROUPS =
-  /^(?:holdsCommonData\((?:claims|tokens)\.groups\)|(?:check|scope)\.commonData)$/;
+  /^(?:holdsCommonData\((?:claims|tokens)\.groups\)|(?:check|scope|account)\.commonData)$/;
 
 describe("the source around the admission", () => {
   it("casts nothing to a scope or a library outside request-scope.ts", () => {
@@ -71,6 +71,26 @@ describe("the source around the admission", () => {
     expect(filesWith(isAssign)).toEqual(["api-handler.ts"]);
     const made = 'sign(key, Object.assign({}, scope, { appId: "drive" }), token);';
     expect(matchesIn("made.ts", made, isAssign)).toHaveLength(1);
+  });
+
+  it("asks about the account at the computer's door alone (STA-634)", () => {
+    const asks = filesWith(
+      (node, source) =>
+        ts.isCallExpression(node) && node.expression.getText(source) === "computerAsksFor",
+    );
+    expect(asks).toEqual(["api-handler.ts"]);
+    // The question itself stands in the decision, and no other file spells it.
+    const says = filesWith((node) => ts.isStringLiteral(node) && node.text === "account");
+    expect(new Set(says.filter((file) => file !== "request-scope.ts"))).toEqual(
+      new Set(["api-handler.ts"]),
+    );
+    const states = filesWith(
+      (node, source) =>
+        ts.isPropertyAssignment(node) &&
+        node.name.getText(source) === "asks" &&
+        /account/i.test(node.initializer.getText(source)),
+    );
+    expect(states).toEqual([]);
   });
 
   it("takes a library from a stored key for the S3 event only", () => {
@@ -108,6 +128,12 @@ describe("the source around the admission", () => {
     );
     // The person's apps, and those of the owner of a view.
     expect(asks).toEqual(["request-scope.ts", "request-scope.ts"]);
+    // The same choice, as an answer for a computer. Nothing decides by it.
+    const tells = filesWith(
+      (node, source) =>
+        ts.isCallExpression(node) && node.expression.getText(source) === "chosenCloudApps",
+    );
+    expect(tells).toEqual(["api-handler.ts"]);
     const finds = filesWith(
       (node, source) =>
         ts.isCallExpression(node) && node.expression.getText(source) === "findLibraryView",
