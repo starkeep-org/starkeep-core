@@ -124,14 +124,27 @@ function namespaceOf(
  * together. A version without them leaves the table of the files, so the table
  * alone says nothing.
  */
-export async function keepsSharedFiles(client: DatabaseClient, appId: string): Promise<boolean> {
+export function keepsSharedFiles(client: DatabaseClient, appId: string): Promise<boolean> {
+  return declaresFiles(client, appId, "shared_files_enabled");
+}
+
+/** The same for files that belong to groups. Neither answer says anything about the other. */
+export function keepsGroupFiles(client: DatabaseClient, appId: string): Promise<boolean> {
+  return declaresFiles(client, appId, "group_files_enabled");
+}
+
+async function declaresFiles(
+  client: DatabaseClient,
+  appId: string,
+  column: "shared_files_enabled" | "group_files_enabled",
+): Promise<boolean> {
   const query = qb
     .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
-    .select("shared_files_enabled")
+    .select(column)
     .where("app_id", "=", appId)
     .compile();
   const { rows } = await withOccRetry("namespaces.sharedFiles", () =>
     client.query(query.sql, [...query.parameters]),
   );
-  return rows[0]?.["shared_files_enabled"] === true;
+  return rows[0]?.[column] === true;
 }

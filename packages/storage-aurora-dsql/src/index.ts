@@ -22,11 +22,13 @@ export type {
 } from "./types.js";
 export {
   DsqlAppSyncableNamespaceStore,
+  keepsGroupFiles,
   keepsSharedFiles,
   loadGroupNamespace,
   loadSharedNamespace,
 } from "./app-syncable/namespace.js";
 export { DsqlSharedFiles, type AnnouncedSharedFile } from "./app-syncable/shared-files.js";
+export { DsqlFileRoom, type StoredFile } from "./app-syncable/file-room.js";
 export { readGroups } from "./app-syncable/read-groups.js";
 export { DsqlAppSyncableApplier } from "./app-syncable/apply.js";
 export {
