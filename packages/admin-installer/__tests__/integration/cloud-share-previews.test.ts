@@ -93,8 +93,8 @@ const addLink = (id: string, appId = "photos") =>
 const addPicture = (id: string, bytes = Buffer.alloc(600_000, id)) =>
   pg.query(
     `INSERT INTO public_sharing.public_share_previews
-       (share_id, record_id, content_hash, format, width, height, version, bytes)
-     VALUES ($1, 'r', 'h', 'jpeg', 1200, 900, 'v', $2)`,
+       (share_id, record_id, format, width, height, version, bytes)
+     VALUES ($1, 'r', 'jpeg', 1200, 900, 'v', $2)`,
     [id, bytes],
   );
 const pictures = async () =>

@@ -62,7 +62,6 @@ export async function createCloudSchema(pg: PGlite): Promise<void> {
       share_id text NOT NULL PRIMARY KEY
         REFERENCES public_sharing.public_shares (id) ON DELETE CASCADE,
       record_id text NOT NULL,
-      content_hash text NOT NULL,
       format text NOT NULL CHECK (format IN ('jpeg', 'png')),
       width integer NOT NULL,
       height integer NOT NULL,

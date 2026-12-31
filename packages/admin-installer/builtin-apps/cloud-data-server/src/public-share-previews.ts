@@ -48,8 +48,6 @@ async function run(
 export interface PreviewPicture {
   /** The record that the picture shows. */
   readonly recordId: string;
-  /** The content of that record when the device made the picture. */
-  readonly contentHash: string;
   readonly format: PreviewFormat;
   readonly width: number;
   readonly height: number;
@@ -58,33 +56,32 @@ export interface PreviewPicture {
   readonly bytes: Buffer;
 }
 
-/** A link's picture as its owner's devices see it: enough to tell whether it is current. */
+/**
+ * A link's picture as its owner's devices see it. The record alone tells
+ * whether the picture is current, because a changed file is a record of its own
+ * (`contentAddressedId`).
+ */
 export interface PreviewState {
   readonly recordId: string;
-  readonly contentHash: string;
   readonly version: string;
 }
 
-export const previewStateOf = ({
+export const previewStateOf = ({ recordId, version }: PreviewPicture): PreviewState => ({
   recordId,
-  contentHash,
   version,
-}: PreviewPicture): PreviewState => ({ recordId, contentHash, version });
+});
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const MAX_BASE64_LENGTH = Math.ceil(PREVIEW_MAX_BYTES / 3) * 4;
 
-/** The `preview` field of an owner's request: `{ recordId, contentHash, bytes }`, bytes as base64. */
+/** The `preview` field of an owner's request: `{ recordId, bytes }`, bytes as base64. */
 export function parsePreview(
   raw: unknown,
 ): { ok: true; picture: PreviewPicture } | { ok: false; message: string } {
   const body = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const { recordId, contentHash, bytes: encoded } = body;
+  const { recordId, bytes: encoded } = body;
   if (!isStarkeepId(recordId)) {
     return { ok: false, message: "preview needs recordId (a record id)" };
-  }
-  if (typeof contentHash !== "string" || !/^[a-f0-9]{64}$/.test(contentHash)) {
-    return { ok: false, message: "preview needs contentHash (64 hex characters)" };
   }
   if (typeof encoded !== "string" || encoded.length % 4 !== 0 || !BASE64.test(encoded)) {
     return { ok: false, message: "preview needs bytes (the picture as base64)" };
@@ -97,7 +94,7 @@ export function parsePreview(
   if (!checked.ok) return checked;
   const { format, width, height } = checked;
   const version = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
-  return { ok: true, picture: { recordId, contentHash, format, width, height, version, bytes } };
+  return { ok: true, picture: { recordId, format, width, height, version, bytes } };
 }
 
 // ---------------------------------------------------------------------------
@@ -106,7 +103,6 @@ export function parsePreview(
 
 const rowValues = (picture: PreviewPicture) => ({
   record_id: picture.recordId,
-  content_hash: picture.contentHash,
   format: picture.format,
   width: picture.width,
   height: picture.height,
@@ -124,18 +120,14 @@ export async function loadPreviewStates(
     client,
     compiler
       .selectFrom(PREVIEWS_TABLE)
-      .select(["share_id", "record_id", "content_hash", "version"])
+      .select(["share_id", "record_id", "version"])
       .where("share_id", "in", [...shareIds])
       .compile(),
   );
   return new Map(
     rows.map((row) => [
       row.share_id as string,
-      {
-        recordId: row.record_id as string,
-        contentHash: row.content_hash as string,
-        version: row.version as string,
-      },
+      { recordId: row.record_id as string, version: row.version as string },
     ]),
   );
 }
