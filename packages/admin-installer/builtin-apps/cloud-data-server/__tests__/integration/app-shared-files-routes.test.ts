@@ -3,29 +3,21 @@
  * of an app keep together. The installer's own statements make the tables, and
  * PGlite runs every statement of the broker.
  *
- * The stand-in for S3 below knows the sessions that the broker took. It refuses
- * a key outside the session's tag and policy, a link after its time, and a link
- * whose signature does not fit the request. So a refusal here comes from the
- * same walls as in AWS, and each refusal stands beside a request of the app's
+ * The stand-in for S3 refuses what AWS refuses (`fake-s3.ts`), so a refusal here
+ * comes from the same walls, and each one stands beside a request of the app's
  * server that gets the file.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
-import {
-  DeleteObjectCommand,
-  HeadObjectCommand,
-  S3Client,
-  type S3ClientConfig,
-} from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { PGlite } from "@electric-sql/pglite";
 import { signedFetch } from "@starkeep/app-client";
 import type { AppSharedTable } from "@starkeep/admin-manifest";
 import { EVERYONE_SET_ID, SHARED_FILES_MAX_BYTES } from "@starkeep/protocol-primitives";
 import { DsqlSharedFiles } from "@starkeep/storage-aurora-dsql";
-import { S3ObjectStorageAdapter } from "@starkeep/storage-s3";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { __resetAccountAppsForTests } from "../../src/account-apps.js";
@@ -36,6 +28,7 @@ import {
   type SharedFileBytes,
 } from "../../src/app-shared-files.js";
 import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
+import { BUCKET, createFakeS3, sha256 } from "../fake-s3.js";
 import { testSetScope } from "../test-scope.js";
 import { PUSH_ENV } from "../notice-harness.js";
 import { SYNC_HEADERS } from "../sync-headers.js";
@@ -108,7 +101,6 @@ const cluster = {
 };
 const APP = "league";
 const CLOUD = "https://cloud.execute-api.test";
-const BUCKET = "fake-bucket";
 const SET = `/app-data/sets/${EVERYONE_SET_ID}`;
 const MB = 1024 * 1024;
 
@@ -116,108 +108,8 @@ type HandlerModule = typeof import("../../src/api-handler.js");
 let mod: HandlerModule;
 const tokens = new Map<string, string>();
 
-// ---------------------------------------------------------------------------
-// The stand-in for S3
-// ---------------------------------------------------------------------------
-
-const bucket = new Map<string, Uint8Array>();
-/** What each session of the broker may reach, by its access key. */
-const sessions = new Map<string, { prefix: string; policy: string | undefined }>();
-/** Every key that a request of the broker or a link named, since the start of the test. */
-const named: string[] = [];
-/** How many minutes have passed since the start of the test, and at which one each link went out. */
-let passed = 0;
-const signedAt = new Map<string, number>();
-const signatureOf = (link: URL) => link.searchParams.get("X-Amz-Signature")!;
-
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes);
-
-/** What AWS answers for a key: the role's prefix with the session's tag, and the session's policy. */
-function mayReach(accessKeyId: string, key: string): boolean {
-  named.push(key);
-  const session = sessions.get(accessKeyId);
-  if (!session?.prefix || !key.startsWith(session.prefix)) return false;
-  if (session.policy === undefined) return true;
-  const { Statement } = JSON.parse(session.policy) as {
-    Statement: { Action: string | string[]; Resource: string }[];
-  };
-  return Statement.some(
-    ({ Action, Resource }) =>
-      String(Action).includes("s3:") &&
-      `arn:aws:s3:::${BUCKET}/${key}`.startsWith(Resource.replace(/\*$/, "")),
-  );
-}
-
-const refusedByS3 = () =>
-  Object.assign(new Error("Forbidden"), {
-    name: "AccessDenied",
-    $metadata: { httpStatusCode: 403 },
-  });
-const missingInS3 = () =>
-  Object.assign(new Error("NotFound"), { name: "NotFound", $metadata: { httpStatusCode: 404 } });
-async function checkSession(key: string, client: S3Client): Promise<void> {
-  const config = client.config as unknown as { credentials(): Promise<{ accessKeyId: string }> };
-  if (!mayReach((await config.credentials()).accessKeyId, key)) throw refusedByS3();
-}
-
-/** A browser follows a link of S3. */
-async function followLink(url: URL, init: RequestInit = {}): Promise<Response> {
-  const key = decodeURIComponent(url.pathname.slice(1));
-  const q = url.searchParams;
-  const [accessKeyId = ""] = (q.get("X-Amz-Credential") ?? "").split("/");
-  const at = q
-    .get("X-Amz-Date")!
-    .replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, "$1-$2-$3T$4:$5:$6Z");
-  const expiresIn = Number(q.get("X-Amz-Expires"));
-  const since = passed - (signedAt.get(signatureOf(url)) ?? 0);
-  if (Date.now() + since * 60_000 > Date.parse(at) + expiresIn * 1000) {
-    return new Response("Request has expired", { status: 403 });
-  }
-  // Sign the same request again: S3 compares the signatures.
-  const signer = new S3ObjectStorageAdapter({
-    bucketName: BUCKET,
-    region: "us-east-1",
-    credentials: {
-      accessKeyId,
-      secretAccessKey: "fake-secret",
-      sessionToken: q.get("X-Amz-Security-Token")!,
-    },
-  });
-  const put = init.method === "PUT";
-  const body = put ? new Uint8Array(init.body as Uint8Array) : new Uint8Array();
-  const checksum = new Headers(init.headers).get("x-amz-checksum-sha256") ?? "";
-  const type = q.get("response-content-type");
-  const disposition = q.get("response-content-disposition");
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date(at) });
-  const again = await (
-    put
-      ? signer.getSignedPutUrl(key, {
-          expiresIn,
-          checksumSha256: checksum,
-          contentLength: body.length,
-        })
-      : signer.getSignedUrl(key, {
-          expiresIn,
-          ...(type ? { responseContentType: type } : {}),
-          ...(disposition ? { responseContentDisposition: disposition } : {}),
-        })
-  ).finally(() => vi.useRealTimers());
-  if (signatureOf(new URL(again)) !== signatureOf(url) || !mayReach(accessKeyId, key)) {
-    return new Response("SignatureDoesNotMatch", { status: 403 });
-  }
-  if (put) {
-    if (sha256(body).digest("base64") !== checksum)
-      return new Response("BadDigest", { status: 400 });
-    bucket.set(key, body);
-    return new Response(null, { status: 200 });
-  }
-  const bytes = bucket.get(key);
-  if (!bytes) return new Response("NoSuchKey", { status: 404 });
-  return new Response(Buffer.from(bytes), {
-    status: 200,
-    headers: { "Content-Type": type ?? "", "Content-Disposition": disposition ?? "" },
-  });
-}
+const s3 = createFakeS3();
+const { bucket, named } = s3;
 
 // ---------------------------------------------------------------------------
 // The app's server and its members
@@ -240,9 +132,7 @@ async function gateway(url: URL, init: RequestInit = {}): Promise<Response> {
     context,
   );
   const res = await answered.finally(asInstaller);
-  for (const [, signature] of res.body.matchAll(/X-Amz-Signature=([0-9a-f]+)/g)) {
-    signedAt.set(signature!, passed);
-  }
+  s3.noteLinks(res.body);
   return new Response(res.body, { status: res.statusCode, headers: res.headers });
 }
 
@@ -333,7 +223,7 @@ const SEEN = new TextDecoder().decode(SKETCH);
 const FILES = "app_data.league___starkeep_shared_files";
 /** Let time pass, for the links and for the rows. */
 async function wait(minutes: number): Promise<void> {
-  passed += minutes;
+  s3.wait(minutes);
   await state.pg.exec(
     `UPDATE ${FILES} SET created_at = created_at - interval '${minutes} minutes',
        kept_at = kept_at - interval '${minutes} minutes',
@@ -404,7 +294,7 @@ beforeAll(async () => {
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.origin === CLOUD) return gateway(url, init);
-    return url.host.startsWith(`${BUCKET}.s3.`) ? followLink(url, init) : withKeys(input, init);
+    return url.host.startsWith(`${BUCKET}.s3.`) ? s3.follow(url, init) : withKeys(input, init);
   });
   for (const id of ["sam", "kim", "leo", "max"]) {
     // Max has no common data, and the others have all groups of a member.
@@ -418,9 +308,7 @@ beforeAll(async () => {
 afterAll(() => state.pg.close());
 
 beforeEach(async () => {
-  bucket.clear();
-  named.length = 0;
-  passed = 0;
+  s3.reset();
   await dropAllUserSchemas(state.pg);
   const { rows } = await state.pg.query<{ r: string }>(
     `SELECT rolname AS r FROM pg_roles WHERE rolname LIKE 'teststack%'`,
@@ -442,39 +330,10 @@ beforeEach(async () => {
   ssmMock.on(GetParameterCommand).callsFake(async ({ Name }: { Name: string }) => ({
     Parameter: { Value: JSON.stringify({ hmacSecret: `secret-${Name.split("/").pop()!}` }) },
   }));
-  stsMock.on(AssumeRoleCommand).callsFake(async (input: AssumeRoleCommand["input"]) => {
-    const AccessKeyId = `AKIA${sessions.size}`;
-    const app = /teststack-app-(.+)-role$/.exec(input.RoleArn!)?.[1];
-    const tag = input.Tags?.[0]?.Value;
-    sessions.set(AccessKeyId, {
-      prefix: app && tag ? `apps/${app}/${tag}/` : "",
-      policy: input.Policy,
-    });
-    return {
-      Credentials: {
-        AccessKeyId,
-        SecretAccessKey: "fake-secret",
-        SessionToken: `token-${AccessKeyId}`,
-        Expiration: new Date(Date.now() + 900_000),
-      },
-      end: async () => {},
-    };
-  });
-  s3Mock
-    .on(HeadObjectCommand)
-    .callsFake(async ({ Key }: { Key: string }, getClient: () => S3Client) => {
-      await checkSession(Key, getClient());
-      const bytes = bucket.get(Key);
-      if (!bytes) throw missingInS3();
-      return { ContentLength: bytes.length, ChecksumSHA256: sha256(bytes).digest("base64") };
-    });
-  s3Mock
-    .on(DeleteObjectCommand)
-    .callsFake(async ({ Key }: { Key: string }, getClient: () => S3Client) => {
-      await checkSession(Key, getClient());
-      bucket.delete(Key);
-      return {};
-    });
+  stsMock
+    .on(AssumeRoleCommand)
+    .callsFake(async (input: AssumeRoleCommand["input"]) => s3.assume(input));
+  s3.answer(s3Mock);
 });
 
 // ---------------------------------------------------------------------------
@@ -1054,7 +913,8 @@ describe("the cleanup of leftovers", () => {
         },
         end: async () => {},
       };
-      const connections = { client, openFiles: async () => bytes };
+      const openLeftovers = async () => ({ delete: (key: string) => bytes.delete(key as never) });
+      const connections = { client, openFiles: async () => bytes, openLeftovers };
       const rows = new DsqlSharedFiles(client, APP, EVERYONE_SET_ID);
       /** One request. True for a success, false for a refusal, null for a stop halfway. */
       const request = async (method: string, path: string, body = "", stops = Infinity) => {

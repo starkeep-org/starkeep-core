@@ -1,0 +1,606 @@
+/**
+ * Files in the groups of an app (STA-625), through whole requests to a cloud in
+ * this process. The property that leads: Starkeep gives a link to a file of a group,
+ * stores one there and removes one only for a person who stands on the group's list
+ * with the needed right at the moment of the request.
+ */
+import { randomUUID } from "node:crypto";
+import { DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppSharedTable } from "@starkeep/admin-manifest";
+import { EVERYONE_SET_ID, SHARED_FILES_MAX_BYTES } from "@starkeep/protocol-primitives";
+import { DsqlSharedFiles } from "@starkeep/storage-aurora-dsql";
+import { sharedFileKey } from "../../src/app-shared-files.js";
+import { setFilesSessionPolicy } from "../../src/view-session.js";
+import { sha256 } from "../fake-s3.js";
+import { openLocalCloud, type Answer, type LocalCloud } from "../local-cloud.js";
+import { testGroupScope, testSetScope } from "../test-scope.js";
+
+/** An app with files of all users and in groups, one with files in groups alone, and one without. */
+const [BOTH, GROUPS_ALONE, NO_FILES] = ["league", "planner", "notes"];
+const SETS = "/app-data/sets";
+const id = (n: number) => `set-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const [TRIP, GARDEN, DIARY, NOBODYS] = [id(1), id(2), id(3), id(9)];
+const FILES = "app_data.league___starkeep_shared_files";
+
+const table = (name: string, groups = true): AppSharedTable => ({
+  name,
+  columns: [{ name: "id", type: "text", notNull: true, primaryKey: true }],
+  indexes: [],
+  changeBy: "everyone",
+  ...(groups ? { in: "groups" as const } : {}),
+});
+
+type Person = "olga" | "will" | "rita" | "nora" | "ada" | "kim";
+let cloud: LocalCloud<Person>;
+
+beforeAll(async () => {
+  for (const method of ["error", "warn", "log"] as const) {
+    vi.spyOn(console, method).mockImplementation(() => {});
+  }
+  cloud = await openLocalCloud<Person>(
+    {
+      [BOTH]: {
+        shared: [table("tasks"), table("labels", false)],
+        files: { everyone: true, groups: true },
+      },
+      [GROUPS_ALONE]: { shared: [table("tasks")], files: { groups: true } },
+      [NO_FILES]: { shared: [table("tasks")], files: { everyone: true } },
+    },
+    {
+      olga: { name: "Olga" },
+      will: { name: "Will" },
+      rita: { name: "Rita" },
+      nora: { name: "Nora" },
+      kim: { name: "Kim" },
+      ada: { name: "Ada", admin: true },
+    },
+  );
+});
+afterAll(() => cloud.close());
+
+const ask = (who: Person, method: string, path: string, body?: unknown, app = BOTH) =>
+  cloud.ask(who, app, method, `${SETS}${path}`, body, { appServer: true });
+const done = (answer: Answer) => {
+  expect(answer, JSON.stringify(answer.body)).toMatchObject({ status: 200 });
+  return answer.body;
+};
+const right = (group: string, who: Person, can: string, app = BOTH) =>
+  ask("olga", "PUT", `/${group}/members/${who}`, { can }, app).then(done);
+const takeRight = (group: string, who: Person) =>
+  ask("olga", "DELETE", `/${group}/members/${who}`).then(done);
+const deleteGroup = (group: string, who: Person = "olga") =>
+  ask(who, "DELETE", `/${group}`).then(done);
+const NOT_FOUND = { status: 404, body: { error: "Not found" } };
+const NO_FILE = { status: 404, body: { code: "no-such-file" } };
+const READ_ONLY = { status: 403, body: { code: "read-only" } };
+
+const bytesOf = (text: string) => new TextEncoder().encode(text);
+const SKETCH = "the bytes of sketch.png";
+const announce = (text = SKETCH) => ({
+  mimeType: "image/png",
+  sizeBytes: bytesOf(text).length,
+  contentHash: sha256(bytesOf(text)).digest("hex"),
+});
+const linksBody = (...files: string[]) => ({ files: files.map((id) => ({ id, name: "x.png" })) });
+
+interface Started {
+  readonly id: string;
+  readonly url: string;
+  readonly headers: Record<string, string>;
+}
+const start = async (who: Person, group: string, text?: string, app = BOTH) =>
+  done(await ask(who, "POST", `/${group}/files`, announce(text), app)) as unknown as Started;
+const upload = ({ url, headers }: Started, text = SKETCH) =>
+  fetch(url, { method: "PUT", headers, body: Buffer.from(bytesOf(text)) });
+const keep = (who: Person, group: string, file: string, app = BOTH) =>
+  ask(who, "POST", `/${group}/files/${file}/keep`, undefined, app);
+const remove = (who: Person, group: string, file: string, app = BOTH) =>
+  ask(who, "DELETE", `/${group}/files/${file}`, undefined, app);
+
+/** A person attaches a file, from the start to the confirmation. */
+async function attach(who: Person, group: string, text = SKETCH, app = BOTH): Promise<string> {
+  const started = await start(who, group, text, app);
+  expect((await upload(started, text)).status).toBe(200);
+  done(await keep(who, group, started.id, app));
+  return started.id;
+}
+
+/** What a person sees of a file through a group: its bytes, or null without a link. */
+async function open(who: Person, group: string, file: string, app = BOTH): Promise<string | null> {
+  const answer = await ask(who, "POST", `/${group}/files/links`, linksBody(file), app);
+  if (answer.status !== 200) return null;
+  const [link] = answer.body["links"] as { url: string }[];
+  if (!link) return null;
+  const res = await fetch(link.url);
+  return res.ok ? res.text() : null;
+}
+
+/** Every file row and all bytes of the cloud. */
+const everything = async () => {
+  const rows: Record<string, unknown> = {};
+  for (const app of [BOTH, GROUPS_ALONE]) {
+    const { rows: found } = await cloud.database.query(
+      `SELECT * FROM app_data.${app}___starkeep_shared_files ORDER BY user_id, id`,
+    );
+    rows[app!] = found;
+  }
+  return { rows, bytes: new Map(cloud.s3.bucket) };
+};
+
+/** Let time pass, for the links and for the rows. */
+async function wait(minutes: number): Promise<void> {
+  cloud.s3.wait(minutes);
+  await cloud.database.exec(
+    `UPDATE ${FILES} SET created_at = created_at - interval '${minutes} minutes',
+       kept_at = kept_at - interval '${minutes} minutes',
+       removed_at = removed_at - interval '${minutes} minutes'`,
+  );
+}
+
+/** A confirmed file of any size, without its bytes. */
+async function fill(group: string, sizeBytes: number, by: Person = "olga"): Promise<string> {
+  const file = randomUUID();
+  await cloud.database.query(
+    `INSERT INTO ${FILES} (user_id, id, mime_type, size_bytes, content_hash, created_by, created_at, kept_at)
+     VALUES ($1, $2, 'image/png', $3, 'h', $4, now(), now())`,
+    [group, file, sizeBytes, by],
+  );
+  return file;
+}
+
+/** Olga owns "Trip" and "Garden". Will writes and Rita reads in "Trip". */
+beforeEach(async () => {
+  await cloud.reset();
+  for (const group of [TRIP, GARDEN]) done(await ask("olga", "POST", "/groups", { id: group }));
+  await right(TRIP, "will", "write");
+  await right(TRIP, "rita", "read");
+});
+
+describe("a file of a group", () => {
+  it("opens for a person who may only read, also when it is older than the right (APP-DATA-1180)", async () => {
+    const older = await attach("will", TRIP);
+    expect(await open("nora", TRIP, older)).toBeNull();
+    await right(TRIP, "nora", "read");
+    expect(await open("nora", TRIP, older)).toBe(SKETCH);
+    const later = await attach("olga", TRIP, "a later picture");
+    expect(await open("nora", TRIP, later)).toBe("a later picture");
+  });
+
+  it.each([
+    ["can write in the group", "will", "will"],
+    ["owns the group", "olga", "will"],
+  ] as const)(
+    "is added and removed for a person who %s (APP-DATA-1181)",
+    async (_right, who, uploader) => {
+      const added = await attach(who, TRIP);
+      const other = await attach(uploader, TRIP);
+      for (const reader of ["olga", "will", "rita"] as const) {
+        expect(await open(reader, TRIP, added), reader).toBe(SKETCH);
+      }
+      expect(await remove(who, TRIP, other)).toEqual({ status: 200, body: { id: other } });
+      for (const reader of ["olga", "will", "rita"] as const) {
+        expect(await open(reader, TRIP, other), reader).toBeNull();
+        expect(await open(reader, TRIP, added), reader).toBe(SKETCH);
+      }
+    },
+  );
+
+  it("changes for nobody who may only read (APP-DATA-1182)", async () => {
+    const others = await attach("olga", TRIP);
+    const own = await attach("will", TRIP);
+    const waiting = await start("will", TRIP);
+    await upload(waiting);
+    await right(TRIP, "will", "read");
+    const before = await everything();
+    for (const [what, answer] of [
+      ["starts an upload", await ask("will", "POST", `/${TRIP}/files`, announce())],
+      ["removes the file of another person", await remove("will", TRIP, others)],
+      ["removes the own file", await remove("will", TRIP, own)],
+      ["confirms the file whose bytes arrived", await keep("will", TRIP, waiting.id)],
+    ] as const) {
+      expect(answer, what).toMatchObject(READ_ONLY);
+    }
+    expect(await everything()).toEqual(before);
+    for (const reader of ["olga", "will", "rita"] as const) {
+      expect(await open(reader, TRIP, others), reader).toBe(SKETCH);
+      expect(await open(reader, TRIP, own), reader).toBe(SKETCH);
+      expect(await open(reader, TRIP, waiting.id), reader).toBeNull();
+    }
+    // The right comes back in time, and so does the upload.
+    await right(TRIP, "will", "write");
+    done(await keep("will", TRIP, waiting.id));
+    expect(await open("rita", TRIP, waiting.id)).toBe(SKETCH);
+  });
+
+  it("closes with the next request for a person whom the owner takes off the list (APP-DATA-1183)", async () => {
+    const own = await attach("will", TRIP);
+    const others = await attach("olga", TRIP);
+    await takeRight(TRIP, "will");
+    const before = await everything();
+    for (const answer of [
+      await ask("will", "POST", `/${TRIP}/files/links`, linksBody(own, others)),
+      await remove("will", TRIP, own),
+      await ask("will", "POST", `/${TRIP}/files`, announce()),
+    ]) {
+      expect(answer).toEqual(NOT_FOUND);
+    }
+    expect(await everything()).toEqual(before);
+    for (const file of [own, others]) expect(await open("rita", TRIP, file)).toBe(SKETCH);
+  });
+
+  it("is confirmed for its uploader alone, also in a group where others write", async () => {
+    const started = await start("will", TRIP);
+    await upload(started);
+    expect(await keep("olga", TRIP, started.id)).toMatchObject(NO_FILE);
+    done(await keep("will", TRIP, started.id));
+  });
+
+  it("goes when another person who can write removes it (APP-DATA-1189)", async () => {
+    await right(TRIP, "nora", "write");
+    const file = await attach("will", TRIP);
+    done(await remove("nora", TRIP, file));
+    for (const who of ["olga", "will", "rita", "nora"] as const) {
+      expect(await open(who, TRIP, file), who).toBeNull();
+    }
+  });
+
+  it("closes for everybody with its group, and other groups keep theirs (APP-DATA-1186)", async () => {
+    await right(GARDEN, "will", "write");
+    const inTrip = await attach("olga", TRIP);
+    const inGarden = await attach("olga", GARDEN);
+    const halfway = await start("will", TRIP);
+    await deleteGroup(TRIP);
+    await upload(halfway);
+    for (const who of ["olga", "will"] as const) {
+      expect(await open(who, TRIP, inTrip), who).toBeNull();
+      expect(await keep(who, TRIP, halfway.id), who).toEqual(NOT_FOUND);
+      expect(await open(who, GARDEN, inGarden), who).toBe(SKETCH);
+    }
+  });
+});
+
+describe("the files of a person whose account is gone", () => {
+  it("stay with the groups of other people, whose owners can remove them (ACCESS-1195)", async () => {
+    const files = [await attach("will", TRIP), await attach("will", TRIP, "a second picture")];
+    // What `clear-user-cloud-data.ts` and the deletion of the account leave.
+    await cloud.database.query(`DELETE FROM platform.app_group_members WHERE user_id = 'will'`);
+    await cloud.allow("will", []);
+    await wait(60 * 24 * 30);
+    await attach("olga", TRIP);
+    for (const who of ["olga", "rita"] as const) {
+      expect(await open(who, TRIP, files[0]!), who).toBe(SKETCH);
+      expect(await open(who, TRIP, files[1]!), who).toBe("a second picture");
+    }
+    done(await remove("olga", TRIP, files[0]!));
+    expect(await open("rita", TRIP, files[0]!)).toBeNull();
+    expect(await open("rita", TRIP, files[1]!)).toBe("a second picture");
+  });
+});
+
+describe("a person outside a group's list", () => {
+  it("learns nothing about its files, by the same answers as for an unknown group (ACCESS-1184)", async () => {
+    const inTrip = await attach("will", TRIP);
+    done(await ask("olga", "POST", "/groups", { id: DIARY }));
+    const inDiary = await attach("olga", DIARY);
+    await deleteGroup(DIARY);
+    // A group of the other app, in which Will can write.
+    const elsewhere = id(7);
+    done(await ask("olga", "POST", "/groups", { id: elsewhere }, GROUPS_ALONE));
+    await right(elsewhere, "will", "write", GROUPS_ALONE);
+    const inElsewhere = await attach("will", elsewhere, SKETCH, GROUPS_ALONE);
+    await right(TRIP, "kim", "write");
+    await takeRight(TRIP, "kim");
+
+    const before = await everything();
+    for (const [what, who, group, file] of [
+      ["never belonged", "nora", TRIP, inTrip],
+      ["taken off the list", "kim", TRIP, inTrip],
+      ["an admin without a place", "ada", TRIP, inTrip],
+      ["a deleted group", "olga", DIARY, inDiary],
+      ["a group of another app", "will", elsewhere, inElsewhere],
+    ] as const) {
+      const requests = (of: string) =>
+        [
+          ["POST", `/${of}/files`, announce()],
+          ["POST", `/${of}/files/${file}/keep`],
+          ["POST", `/${of}/files/links`, linksBody(file)],
+          ["DELETE", `/${of}/files/${file}`],
+        ] as const;
+      for (const [i, [method, path, body]] of requests(group).entries()) {
+        const answer = await ask(who, method, path, body);
+        expect(answer, `${what}: ${method} ${path}`).toEqual(NOT_FOUND);
+        const [m, unknown, b] = requests(NOBODYS)[i]!;
+        expect(await ask(who, m, unknown, b), what).toEqual(answer);
+      }
+    }
+    expect(await everything()).toEqual(before);
+    expect(await open("rita", TRIP, inTrip)).toBe(SKETCH);
+    expect(await open("will", elsewhere, inElsewhere, GROUPS_ALONE)).toBe(SKETCH);
+  });
+
+  it("gets no link and changes nothing while the cloud cannot read the lists", async () => {
+    const file = await attach("will", TRIP);
+    const before = await everything();
+    cloud.s3.named.length = 0;
+    await cloud.without(/"platform"\."app_groups"/, async () => {
+      for (const [method, path, body] of [
+        ["POST", `/${TRIP}/files`, announce()],
+        ["POST", `/${TRIP}/files/${file}/keep`],
+        ["POST", `/${TRIP}/files/links`, linksBody(file)],
+        ["DELETE", `/${TRIP}/files/${file}`],
+      ] as const) {
+        expect((await ask("will", method, path, body)).status, `${method} ${path}`).toBe(503);
+      }
+    });
+    expect(cloud.s3.named).toEqual([]);
+    expect(await everything()).toEqual(before);
+  });
+
+  it("gets nothing for a right that this code does not know", async () => {
+    const file = await attach("will", TRIP);
+    await cloud.database.query(
+      `UPDATE platform.app_group_members SET can = 'admire' WHERE user_id = 'will'`,
+    );
+    expect(await ask("will", "POST", `/${TRIP}/files/links`, linksBody(file))).toEqual(NOT_FOUND);
+    expect(await remove("will", TRIP, file)).toEqual(NOT_FOUND);
+  });
+});
+
+describe("a request that names another group than the file's own", () => {
+  /** Will writes in "Garden" too, and knows the ID of every file. */
+  beforeEach(() => right(GARDEN, "will", "write"));
+
+  it("opens, confirms and removes nothing (APP-DATA-1185)", async () => {
+    const inTrip = await attach("olga", TRIP);
+    const wills = await attach("will", TRIP);
+    const everyones = await attach("olga", EVERYONE_SET_ID);
+    const waiting = await start("will", TRIP);
+    await upload(waiting);
+    const before = await everything();
+    for (const [what, file, address] of [
+      ["a file of a group in which the person writes", inTrip, GARDEN],
+      ["the person's own file of another group", wills, GARDEN],
+      ["a file of a group", inTrip, EVERYONE_SET_ID],
+      ["the person's own file of a group", wills, EVERYONE_SET_ID],
+      ["a file of all users", everyones, GARDEN],
+      ["an upload that waits in another group", waiting.id, GARDEN],
+      ["an upload that waits in a group", waiting.id, EVERYONE_SET_ID],
+    ] as const) {
+      const links = await ask("will", "POST", `/${address}/files/links`, linksBody(file));
+      expect(links, what).toEqual({ status: 200, body: { links: [] } });
+      expect(await keep("will", address, file), what).toMatchObject(NO_FILE);
+      expect(await remove("will", address, file), what).toMatchObject(NO_FILE);
+    }
+    expect(await everything()).toEqual(before);
+    // The same after the person lost the group of the own file.
+    await takeRight(TRIP, "will");
+    const links = await ask("will", "POST", `/${GARDEN}/files/links`, linksBody(wills));
+    expect(links.body).toEqual({ links: [] });
+    expect(await open("olga", TRIP, wills)).toBe(SKETCH);
+    expect(await open("nora", EVERYONE_SET_ID, everyones)).toBe(SKETCH);
+  });
+
+  it("stops at the row, at the key and at the session, each without the others (APP-DATA-1185)", async () => {
+    const file = await attach("olga", TRIP);
+    const everyones = await attach("olga", EVERYONE_SET_ID);
+    const client = {
+      query: async (text: string, values?: unknown[]) => ({
+        rows: (await cloud.database.query(text, values)).rows as Record<string, unknown>[],
+      }),
+      end: async () => {},
+    };
+    // The row.
+    for (const [owner, id] of [
+      [GARDEN, file],
+      [EVERYONE_SET_ID, file],
+      [GARDEN, everyones],
+    ] as const) {
+      const rows = new DsqlSharedFiles(client, BOTH!, owner);
+      expect((await rows.keptTypes([id])).size).toBe(0);
+      expect(await rows.startedBy("olga", id)).toBeNull();
+      expect(await rows.remove(id)).toBe(false);
+    }
+    // The key.
+    const keys = [
+      sharedFileKey(testGroupScope(BOTH!, "will", TRIP), file),
+      sharedFileKey(testGroupScope(BOTH!, "will", GARDEN), file),
+      sharedFileKey(testSetScope(BOTH!, "will"), file),
+    ];
+    expect(keys).toEqual(
+      [TRIP, GARDEN, EVERYONE_SET_ID].map((owner) => `apps/league/${owner}/syncable/${file}`),
+    );
+    // The session, with the key of the right file.
+    const { sessions, mayReach } = cloud.s3;
+    const policy = setFilesSessionPolicy({ bucket: "fake-bucket", appId: BOTH!, ownerId: GARDEN });
+    sessions.set("of-garden", { prefix: `apps/league/${GARDEN}/`, policy });
+    sessions.set("wrong-tag", { prefix: `apps/league/${TRIP}/`, policy });
+    sessions.set("wrong-policy", { prefix: "apps/league/", policy });
+    for (const action of ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]) {
+      for (const session of ["of-garden", "wrong-tag", "wrong-policy"]) {
+        expect(mayReach(session, action, keys[0]!), `${session} ${action}`).toBe(false);
+        expect(mayReach(session, action, keys[2]!), `${session} ${action}`).toBe(false);
+      }
+      expect(mayReach("of-garden", action, keys[1]!), action).toBe(true);
+    }
+  });
+
+  it("keeps two files with one ID apart, each with its own bytes", async () => {
+    const file = await attach("will", TRIP, "a picture of the trip");
+    const twin = await attach("will", GARDEN, "a picture of the garden");
+    await cloud.database.query(`UPDATE ${FILES} SET id = $1 WHERE id = $2`, [file, twin]);
+    const key = (group: string, id: string) => `apps/league/${group}/syncable/${id}`;
+    cloud.s3.bucket.set(key(GARDEN, file), cloud.s3.bucket.get(key(GARDEN, twin))!);
+    expect(await open("will", TRIP, file)).toBe("a picture of the trip");
+    expect(await open("will", GARDEN, file)).toBe("a picture of the garden");
+    done(await remove("will", TRIP, file));
+    expect(await open("will", TRIP, file)).toBeNull();
+    expect(await open("will", GARDEN, file)).toBe("a picture of the garden");
+  });
+
+  it("takes a session of its own after one of another group", async () => {
+    const inTrip = await attach("will", TRIP, "trip");
+    const inGarden = await attach("will", GARDEN, "garden");
+    for (let round = 0; round < 2; round++) {
+      expect(await open("will", TRIP, inTrip)).toBe("trip");
+      expect(await open("will", GARDEN, inGarden)).toBe("garden");
+    }
+  });
+});
+
+describe("an app that keeps files in groups alone", () => {
+  it("stores and opens no file for all users (APP-DATA-1194)", async () => {
+    done(await ask("olga", "POST", "/groups", { id: TRIP }, GROUPS_ALONE));
+    const file = await attach("olga", TRIP, SKETCH, GROUPS_ALONE);
+    const before = await everything();
+    for (const [what, method, path, body] of [
+      ["starts an upload", "POST", "", announce()],
+      ["asks for a link", "POST", "/links", linksBody(file)],
+      ["confirms a file", "POST", `/${file}/keep`, undefined],
+      ["removes a file", "DELETE", `/${file}`, undefined],
+    ] as const) {
+      const answer = await ask(
+        "olga",
+        method,
+        `/${EVERYONE_SET_ID}/files${path}`,
+        body,
+        GROUPS_ALONE,
+      );
+      expect(answer.status, what).toBe(404);
+      expect(answer.body, what).not.toHaveProperty("links");
+    }
+    expect(await everything()).toEqual(before);
+    expect(await open("olga", TRIP, file, GROUPS_ALONE)).toBe(SKETCH);
+  });
+
+  it("differs from an app that keeps files for all users alone, whose groups have none", async () => {
+    done(await ask("olga", "POST", "/groups", { id: TRIP }, NO_FILES));
+    const file = await attach("olga", EVERYONE_SET_ID, SKETCH, NO_FILES);
+    for (const [method, path, body] of [
+      ["POST", "", announce()],
+      ["POST", "/links", linksBody(file)],
+      ["POST", `/${file}/keep`, undefined],
+      ["DELETE", `/${file}`, undefined],
+    ] as const) {
+      const answer = await ask("olga", method, `/${TRIP}/files${path}`, body, NO_FILES);
+      expect(answer, path).toEqual(NOT_FOUND);
+    }
+    expect(await open("nora", EVERYONE_SET_ID, file, NO_FILES)).toBe(SKETCH);
+  });
+});
+
+describe("a request about files that nothing fits", () => {
+  it("gets no link, or the 404 of an address that does not exist", async () => {
+    const file = await attach("will", TRIP);
+    const removed = await attach("will", TRIP);
+    done(await remove("will", TRIP, removed));
+    const waiting = await start("will", TRIP);
+    const odd = [
+      file.toUpperCase(),
+      `../${GARDEN}/${file}`,
+      `${file}/../${file}`,
+      encodeURIComponent(`${file}/`),
+      randomUUID(),
+      removed,
+      waiting.id,
+      "",
+    ];
+    for (const one of odd) {
+      const answer = await ask("will", "POST", `/${TRIP}/files/links`, linksBody(one));
+      expect(answer, one).toEqual({ status: 200, body: { links: [] } });
+    }
+    const twice = await ask("will", "POST", `/${TRIP}/files/links`, linksBody(file, file));
+    expect(twice.body["links"]).toHaveLength(2);
+    for (const one of odd.filter((name) => name !== waiting.id && name !== removed)) {
+      const answer = await remove("will", TRIP, encodeURIComponent(one));
+      expect(answer.status, one).toBe(404);
+    }
+    expect(await open("rita", TRIP, file)).toBe(SKETCH);
+  });
+
+  it.each(["set-1", "SET-EVERYONE", "olga", "groups", TRIP.toUpperCase(), `${TRIP}%20`])(
+    "opens nothing for %s in the place of a group",
+    async (name) => {
+      const file = await attach("olga", TRIP);
+      const answer = await ask("olga", "POST", `/${name}/files/links`, linksBody(file));
+      expect(answer).toEqual(NOT_FOUND);
+    },
+  );
+});
+
+describe("the room of an app's files", () => {
+  it("counts the files of every group and of all users together (APP-DATA-1188)", async () => {
+    const room = SHARED_FILES_MAX_BYTES - bytesOf(SKETCH).length;
+    const large = await fill(TRIP, room - 10);
+    const everyones = await fill(EVERYONE_SET_ID, 11);
+    done(await ask("nora", "POST", "/groups", { id: DIARY }));
+    const refused = await ask("nora", "POST", `/${DIARY}/files`, announce());
+    expect(refused).toMatchObject({ status: 409, body: { code: "files-full" } });
+    // The refusal names no group and no person.
+    expect(JSON.stringify(refused.body)).not.toMatch(/set-|olga/);
+    // So do the files of all users, and the member's own group.
+    expect((await ask("nora", "POST", `/${EVERYONE_SET_ID}/files`, announce())).status).toBe(409);
+    done(await remove("olga", EVERYONE_SET_ID, everyones));
+    await attach("nora", DIARY);
+    expect((await ask("nora", "POST", `/${DIARY}/files`, announce())).status).toBe(409);
+    done(await remove("will", TRIP, large));
+    const file = await attach("nora", DIARY);
+    expect(await open("nora", DIARY, file)).toBe(SKETCH);
+  });
+
+  it("comes back from every group's unconfirmed uploads, and no confirmed file goes", async () => {
+    await right(GARDEN, "will", "write");
+    const kept = [
+      [TRIP, await attach("will", TRIP)],
+      [GARDEN, await attach("will", GARDEN)],
+      [EVERYONE_SET_ID, await attach("will", EVERYONE_SET_ID)],
+    ] as const;
+    for (const group of [TRIP, GARDEN, EVERYONE_SET_ID]) await upload(await start("will", group));
+    await wait(119);
+    done(await ask("nora", "POST", "/groups", { id: DIARY }));
+    const first = await start("nora", DIARY);
+    expect(cloud.s3.bucket.size).toBe(6);
+    await wait(2);
+    // Any request that adds or removes a file cleans up for the whole app.
+    done(await remove("nora", DIARY, first.id));
+    expect([...cloud.s3.bucket.keys()].sort()).toEqual(
+      kept.map(([group, file]) => `apps/league/${group}/syncable/${file}`).sort(),
+    );
+    for (const [group, file] of kept) expect(await open("will", group, file)).toBe(SKETCH);
+  });
+
+  it("is cleaned up through a session that only deletes in the folders of sets", async () => {
+    await upload(await start("will", TRIP));
+    await wait(121);
+    await start("olga", GARDEN);
+    expect(cloud.s3.bucket.size).toBe(0);
+    const cleanups = [...cloud.s3.sessions].filter(([, { policy }]) => policy?.includes("set-*"));
+    expect(cleanups).not.toEqual([]);
+    for (const [key] of cleanups) {
+      const reach = (action: string, name: string) => cloud.s3.mayReach(key, action, name);
+      expect(reach("s3:DeleteObject", `apps/league/${TRIP}/syncable/a`)).toBe(true);
+      for (const [action, name] of [
+        ["s3:GetObject", `apps/league/${TRIP}/syncable/a`],
+        ["s3:PutObject", `apps/league/${TRIP}/syncable/a`],
+        ["s3:DeleteObject", "apps/league/olga/syncable/a"],
+        ["s3:DeleteObject", `apps/planner/${TRIP}/syncable/a`],
+        ["s3:DeleteObject", "common-data/olga/image/a"],
+      ] as const) {
+        expect(reach(action, name), `${action} ${name}`).toBe(false);
+      }
+    }
+  });
+
+  it("keeps the request alive when the cleanup fails", async () => {
+    await upload(await start("will", TRIP));
+    await wait(121);
+    cloud.files.on(DeleteObjectCommand).rejects(new Error("SlowDown"));
+    await start("olga", GARDEN);
+    expect(cloud.s3.bucket.size).toBe(1);
+    await start("olga", GARDEN);
+    expect(cloud.s3.bucket.size).toBe(1);
+    cloud.s3.answer(cloud.files);
+    await start("olga", GARDEN);
+    expect(cloud.s3.bucket.size).toBe(0);
+  });
+});

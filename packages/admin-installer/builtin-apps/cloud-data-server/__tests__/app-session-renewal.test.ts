@@ -16,6 +16,7 @@ import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
 import { S3Client, HeadBucketCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { signRequest } from "@starkeep/app-client";
+import { sharedTableInfo } from "@starkeep/common-data-api";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { installUserTokenFixture } from "./user-token.js";
 import { fakeDsqlWithGrants } from "./fake-dsql.js";
@@ -193,12 +194,12 @@ function registerEvent(appId: string): APIGatewayEvent {
 }
 
 /** A marked request of `appId`'s server for the link of one shared file. */
-function linksEvent(appId: string, file: string): APIGatewayEvent {
+function linksEvent(appId: string, file: string, owner: string): APIGatewayEvent {
   const hmacSecret = `secret-${appId}`;
   ssmMock
     .on(GetParameterCommand, { Name: `/teststack/app-creds/${appId}`, WithDecryption: true })
     .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret }) } });
-  const path = "/app-data/sets/set-everyone/files/links";
+  const path = `/app-data/sets/${owner}/files/links`;
   const body = JSON.stringify({ files: [{ id: file, name: "x.png" }] });
   const headers = signRequest({ appId, hmacSecret, method: "POST", path, body, appServer: true });
   return {
@@ -210,19 +211,36 @@ function linksEvent(appId: string, file: string): APIGatewayEvent {
 }
 
 const SHARED_FILE = "5b7a4d1e-0000-4000-8000-000000000001";
+const [TRIP, GARDEN] = [1, 2].map((n) => `set-00000000-0000-4000-8000-00000000000${n}`) as [
+  string,
+  string,
+];
 
-/** The database of an app whose users keep one file together. */
+const GROUP_TABLES = JSON.stringify([
+  sharedTableInfo({
+    name: "tasks",
+    changeBy: "everyone",
+    columns: [{ name: "id", type: "text", notNull: true, primaryKey: true }],
+  }),
+]);
+
+/** The database of an app that keeps one file, in whichever group a request names. */
 async function answerWithOneSharedFile(): Promise<void> {
   const sql = await fakeDsqlWithGrants([])
     .on(/^select "shared_files_enabled"/, [{ shared_files_enabled: true }])
+    .on(/^select "group_files_enabled"/, [{ group_files_enabled: true }])
+    .on(/^select "group_tables_json"/, [{ group_tables_json: GROUP_TABLES }])
+    .on(/^select .*"platform"\."app_groups"/s, ({ values }) => [
+      { owner_user_id: values[0], can: null },
+    ])
     .on(/_starkeep_shared_files"/, [{ id: SHARED_FILE, mime_type: "image/png" }])
     .createClient({ hostname: "dsql.test.localdomain", region: "us-east-1" });
   db.query = (text, values) => sql.query(text, values);
 }
 
 /** The session that signs a new link of the shared file. */
-async function sessionOfLink(appId: string): Promise<string | null> {
-  const res = await handler(linksEvent(appId, SHARED_FILE), context);
+async function sessionOfLink(appId: string, owner = "set-everyone"): Promise<string | null> {
+  const res = await handler(linksEvent(appId, SHARED_FILE, owner), context);
   expect(res.statusCode, res.body).toBe(200);
   const { links } = JSON.parse(res.body) as { links: { url: string }[] };
   return new URL(links[0]!.url).searchParams.get("X-Amz-Security-Token");
@@ -322,6 +340,39 @@ describe("a cached app session that the database refuses (STA-305)", () => {
     db.refusedSessions.add("old-set");
     expect(await after(14.5)).toBe("new-files");
     expect(db.connects.filter((session) => session === "new-set")).toHaveLength(1);
+  });
+
+  it("signs the links of every group's files with a new session, too (STA-625)", async () => {
+    const app = "app-recreated-groups";
+    scriptAppSessions(
+      app,
+      "old-set",
+      "old-trip",
+      "old-garden",
+      "new-set",
+      "new-trip",
+      "new-garden",
+    );
+    await answerWithOneSharedFile();
+    // Each group has a session of its own, which the cache keeps.
+    for (let round = 0; round < 2; round++) {
+      expect(await sessionOfLink(app, TRIP)).toBe("old-trip");
+      expect(await sessionOfLink(app, GARDEN)).toBe("old-garden");
+    }
+    db.refusedSessions.add("old-set");
+    expect(await sessionOfLink(app, TRIP)).toBe("new-trip");
+    // The request for "Trip" renewed the entries, and the session of "Garden" went, too.
+    expect(await sessionOfLink(app, GARDEN)).toBe("new-garden");
+    expect(await sessionOfLink(app, TRIP)).toBe("new-trip");
+  });
+
+  it("leaves the sessions of another app alone when one app's role is new (STA-625)", async () => {
+    await answerWithOneSharedFile();
+    scriptAppSessions("app-stays", "stays-set", "stays-trip");
+    expect(await sessionOfLink("app-stays", TRIP)).toBe("stays-trip");
+    scriptAppSessions("app-goes", "goes-set", "goes-trip");
+    expect(await sessionOfLink("app-goes", TRIP)).toBe("goes-trip");
+    expect(await sessionOfLink("app-stays", TRIP)).toBe("stays-trip");
   });
 
   it("assumes the role again at most once per connection, when the new session is refused too", async () => {

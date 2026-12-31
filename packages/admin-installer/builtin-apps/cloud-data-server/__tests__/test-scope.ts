@@ -9,7 +9,7 @@ import {
   type NewDelegationToken,
 } from "../src/delegation-tokens.js";
 import type { ViewOffer } from "../src/library-views.js";
-import type { OwnScope, SetScope, ViewScope } from "../src/request-scope.js";
+import type { GroupScope, OwnScope, SetScope, ViewScope } from "../src/request-scope.js";
 
 export function testScope(appId: string, personId: string, commonData = true): OwnScope {
   const scope = { appId, personId, libraryId: personId, commonData, reaches: "own" };
@@ -35,8 +35,34 @@ export function testViewScope(
 
 /** The scope of the set of all users of an app, for a person who uses the app. */
 export function testSetScope(appId: string, personId: string, setId = "set-everyone"): SetScope {
-  const scope = { appId, personId, libraryId: setId, commonData: false, reaches: "set" };
+  const scope = {
+    appId,
+    personId,
+    libraryId: setId,
+    commonData: false,
+    reaches: "set",
+    mayWrite: true,
+  };
   return scope as unknown as SetScope;
+}
+
+/** The scope of one group, for a person who may write in it unless `can` says less. */
+export function testGroupScope(
+  appId: string,
+  personId: string,
+  groupId: string,
+  can: GroupScope["can"] = "write",
+): GroupScope {
+  return {
+    appId,
+    personId,
+    libraryId: groupId,
+    commonData: false,
+    reaches: "group",
+    can,
+    mayWrite: can !== "read",
+    mayDeleteAny: can === "owner",
+  } as unknown as GroupScope;
 }
 
 export interface TestToken extends NewDelegationToken {

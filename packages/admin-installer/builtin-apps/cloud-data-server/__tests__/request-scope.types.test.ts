@@ -21,7 +21,12 @@ import { registerBrowserKey } from "../src/browser-keys.js";
 import { handleJobRoute } from "../src/job-routes.js";
 import { loadAccessGrants } from "../src/access-enforcer.js";
 import { answerSetRequest, sharedEntries } from "../src/app-shared-data.js";
-import { answerFileRequest, sharedFileKey, type SharedFileBytes } from "../src/app-shared-files.js";
+import {
+  answerFileRequest,
+  sharedFileKey,
+  type LeftoverKey,
+  type SharedFileBytes,
+} from "../src/app-shared-files.js";
 import { answerLibraryViewRoute } from "../src/library-view-routes.js";
 import { storeMobileKey } from "../src/mobile-keys.js";
 import { issueTicket } from "../src/push-ticket.js";
@@ -96,6 +101,8 @@ function _throughAGroup(
   entries: Parameters<typeof sharedEntries>,
   request: Parameters<typeof answerSetRequest>,
   file: Parameters<typeof answerFileRequest>,
+  bytes: SharedFileBytes,
+  leftover: LeftoverKey,
 ): void {
   // @ts-expect-error Jobs run for one person.
   void handleJobRoute(job[0], group, job[2]);
@@ -108,10 +115,15 @@ function _throughAGroup(
   // @ts-expect-error A group has no session of its own.
   const files: BrokerSubject = { ...subject, reaches: group.reaches };
   void files;
-  // @ts-expect-error The files belong to all users of the app.
+  // A group keeps files of its own.
   void answerFileRequest(group, file[1], file[2], file[3]);
-  // @ts-expect-error A group has no file.
   sharedFileKey(group, "a");
+  // @ts-expect-error The list of groups names no group whose files it opens.
+  void answerFileRequest(groups, file[1], file[2], file[3]);
+  // @ts-expect-error The list of groups names no file.
+  sharedFileKey(groups, "a");
+  // @ts-expect-error The cleanup only deletes, so nothing signs the key of a leftover.
+  void bytes.getSignedUrl(leftover, { expiresIn: 1 });
   // @ts-expect-error The addresses of all users take the scope of the set.
   void answerSetRequest(group, request[1], request[2]);
   // @ts-expect-error The list of groups names no group whose entries it opens.

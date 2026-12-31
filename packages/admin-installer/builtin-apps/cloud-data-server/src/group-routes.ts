@@ -9,6 +9,7 @@
  * - `PUT` and `DELETE /<group>/members/<person>` give and take a right.
  * - `GET /<group>/people?ids=` answers names.
  * - `/<group>/db/<table>` reads and changes entries, as for all users.
+ * - `/<group>/files` takes the four requests of `app-shared-files.ts`.
  *
  * The decision in `request-scope.ts` read the group's list before a request gets
  * here, so a {@link GroupScope} says what the person may do. A person outside the
@@ -26,6 +27,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import {
   isRetryableDsqlConflict,
+  keepsGroupFiles,
   loadGroupNamespace,
   readGroups,
 } from "@starkeep/storage-aurora-dsql";
@@ -42,6 +44,7 @@ import {
   CONFLICT_MESSAGE,
   SETS_ROUTE,
   answerEntries,
+  answerFiles,
   answerPeople,
   answerSetRequest,
   noting,
@@ -50,6 +53,7 @@ import {
   type SetRequestInput,
   type SharedTables,
 } from "./app-shared-data.js";
+import { fileRequestOf } from "./app-shared-files.js";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
 import type { GroupScope, GroupsScope, SetScope } from "./request-scope.js";
 
@@ -127,6 +131,12 @@ async function answerGroup(
   const { method } = input;
   const table = tableOf(rest);
   if (table !== null) return answerEntries(scope, table, input, connections, tables);
+
+  if (rest === "/files" || rest.startsWith("/files/")) {
+    const request = fileRequestOf(method, rest.slice("/files".length));
+    if (!request || !(await keepsGroupFiles(tables.client, appId))) return notFound();
+    return answerFiles(scope, request, input, connections, tables.client);
+  }
 
   if (rest === "/people" && method === "GET") {
     // The people of the app stand at the address of all users.

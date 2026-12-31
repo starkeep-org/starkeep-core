@@ -1713,6 +1713,7 @@ An app that names groups under `files` of `infraRequirements.appSharedData` keep
 @cloud
 Scenario: [APP-DATA-1180] A member who can only read a project opens the files that others attached to its tasks
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "a file of a group > opens for a person who may only read, also when it is older than the right (APP-DATA-1180)"
   Given another member attached "sketch.png" to a task of the project "Trip to Boston" before the member could see the project
   When the project's owner gives the member the right to read, and the member opens the task
   Then the page shows the picture with the bytes that the other member chose
@@ -1723,6 +1724,8 @@ Scenario: [APP-DATA-1180] A member who can only read a project opens the files t
 @cloud
 Scenario Outline: [APP-DATA-1181] An app developer's app adds and removes the files of a group for a person who can write in it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "a file of a group > is added and removed for a person who can write in the group (APP-DATA-1181)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "a file of a group > is added and removed for a person who owns the group (APP-DATA-1181)"
   # Note: APP-DATA-1189 states what a person who can write may do with a file that somebody else uploaded.
   Given an app developer's app keeps files in groups, and acts for a person who <right>
   When the app <change>
@@ -1741,6 +1744,7 @@ Scenario Outline: [APP-DATA-1181] An app developer's app adds and removes the fi
 @cloud
 Scenario Outline: [APP-DATA-1182] An app developer's app gets a refusal when a person who can only read a group changes its files
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "a file of a group > changes for nobody who may only read (APP-DATA-1182)"
   Given an app developer's app keeps files in groups, and acts for a person who can only read a group
   And <situation>
   When the app <attempt>
@@ -1759,6 +1763,7 @@ Scenario Outline: [APP-DATA-1182] An app developer's app gets a refusal when a p
 @cloud
 Scenario Outline: [APP-DATA-1183] A member whom the owner takes off a project reaches none of its files with the next request
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "a file of a group > closes with the next request for a person whom the owner takes off the list (APP-DATA-1183)"
   # Note: A link that the member already holds ends by itself, as APP-DATA-766 states. Nobody can take back what the member saw or saved before.
   Given the member can write in another member's project, uploaded one of its two files, and has the project open
   When the other member takes the member off the project, and the member then <action>
@@ -1776,6 +1781,8 @@ Scenario Outline: [APP-DATA-1183] A member whom the owner takes off a project re
 @cloud
 Scenario Outline: [APP-DATA-1185] An app developer's app reaches a file only through the group to which the file belongs
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "a request that names another group than the file's own > opens, confirms and removes nothing (APP-DATA-1185)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "a request that names another group than the file's own > stops at the row, at the key and at the session, each without the others (APP-DATA-1185)"
   # Note: The id of a file stands in every link, so a person can know the id of a file that the person may no longer open.
   Given an app developer's app keeps files for all users of the app and in groups
   And the app acts for a person who can write in the group "Garden", and knows the id of <file>
@@ -1795,6 +1802,7 @@ Scenario Outline: [APP-DATA-1185] An app developer's app reaches a file only thr
 @cloud
 Scenario: [APP-DATA-1186] A member who deletes a project closes its files for everybody
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "a file of a group > closes for everybody with its group, and other groups keep theirs (APP-DATA-1186)"
   # Note: A link that somebody already holds ends by itself, as APP-DATA-766 states.
   Given the member owns the projects "Trip to Boston" and "Garden", each with a file, and another member can write in both
   When the member deletes "Trip to Boston"
@@ -1820,6 +1828,7 @@ Scenario: [APP-DATA-1187] A member attaches files again after the deletion of a 
 @cloud
 Scenario: [APP-DATA-1188] A member cannot attach a file when the files of all projects together fill the app
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "the room of an app's files > counts the files of every group and of all users together (APP-DATA-1188)"
   # Note: The app counts the files of every group and of all its users together. The refusal names no project and no person.
   Given the files in another member's private project take almost 1 GB, and the member's own project holds no file
   When the member attaches a picture that would exceed 1 GB to a task of the own project
@@ -1833,6 +1842,7 @@ Scenario: [APP-DATA-1188] A member cannot attach a file when the files of all pr
 @cloud
 Scenario: [APP-DATA-1189] A member who can write in a project removes a file that another member attached
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "a file of a group > goes when another person who can write removes it (APP-DATA-1189)"
   # Note: An app can hold back more, such as the file of another person's comment.
   Given two members can write in a third member's project, and one of them attached a picture to a task
   When the other one removes the picture
@@ -1843,6 +1853,7 @@ Scenario: [APP-DATA-1189] A member who can write in a project removes a file tha
 @cloud
 Scenario Outline: [APP-DATA-1194] An app developer's app that keeps files in groups alone stores and opens no file for all users
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "an app that keeps files in groups alone > stores and opens no file for all users (APP-DATA-1194)"
   # Note: A forgotten group in one call therefore never puts the file of a private project where every user of the app could open it.
   Given an app developer's manifest declares files in groups alone
   When the app <request> and names no group

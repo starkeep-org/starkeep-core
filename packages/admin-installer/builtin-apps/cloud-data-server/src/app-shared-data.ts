@@ -9,7 +9,8 @@
  * - `GET`, `POST`, `PATCH` and `DELETE /<set>/db/<table>` read and change
  *   entries, as `/app-data/db/<table>` does for the person's own rows.
  * - `GET /<set>/people` answers names.
- * - `/<set>/files` takes the four requests of `app-shared-files.ts`.
+ * - `/<set>/files` takes the four requests of `app-shared-files.ts`, as
+ *   `/<group>/files` does.
  *
  * Groups have addresses of their own beside these, in `group-routes.ts`.
  *
@@ -54,8 +55,9 @@ import { loadAccountNames } from "./account-names.js";
 import {
   answerFileRequest,
   fileRequestOf,
+  type FileConnections,
   type FileRequest,
-  type SharedFileBytes,
+  type FileScope,
 } from "./app-shared-files.js";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
 import type { GroupScope, Reaches, SetScope } from "./request-scope.js";
@@ -105,15 +107,13 @@ export interface SetRequestInput {
 }
 
 /** What the answer needs from the request's connections. Each opens on first use. */
-export interface SetConnections {
+export interface SetConnections extends FileConnections {
   /** A connection of the app's role. */
   openApp(): Promise<DatabaseClient>;
   /** A connection of Starkeep Drive with no user, for the names. */
   openPlatform(): Promise<DatabaseClient>;
   /** The clock of the set in this container. */
   clock(client: DatabaseClient): Promise<HLCClock>;
-  /** The bytes of the set's files, through a session that reaches no others. */
-  openFiles(): Promise<SharedFileBytes>;
 }
 
 export async function answerSetRequest(
@@ -128,18 +128,7 @@ export async function answerSetRequest(
     if (!(await keepsSharedFiles(client, scope.appId))) {
       return clientErr("This app keeps no shared files", 404);
     }
-    if (!input.appServer) {
-      return clientErr("Only the app's own server reaches shared files", 403, APP_SERVER_ONLY);
-    }
-    try {
-      return await answerFileRequest(scope, request.request, input.body, {
-        client,
-        openFiles: connections.openFiles,
-      });
-    } catch (err) {
-      if (!isRetryableDsqlConflict(err)) throw err;
-      return clientErr(CONFLICT_MESSAGE, 503);
-    }
+    return answerFiles(scope, request.request, input, connections, client);
   }
   const namespace = await loadSharedNamespace(client, scope.appId);
   if (request.kind === "people") {
@@ -151,6 +140,25 @@ export async function answerSetRequest(
   if (!namespace) return keepsNone();
   if (request.kind === "sets") return ok({ sets: [{ id: scope.libraryId, kind: "everyone" }] });
   return answerEntries(scope, request.table, input, connections, { client, namespace });
+}
+
+/** A request for the files of all users, or of a group, of an app that keeps such files. */
+export async function answerFiles(
+  scope: FileScope,
+  request: FileRequest,
+  { appServer, body }: SetRequestInput,
+  { openFiles, openLeftovers }: FileConnections,
+  client: DatabaseClient,
+): Promise<APIGatewayResponse> {
+  if (!appServer) {
+    return clientErr("Only the app's own server reaches shared files", 403, APP_SERVER_ONLY);
+  }
+  try {
+    return await answerFileRequest(scope, request, body, { client, openFiles, openLeftovers });
+  } catch (err) {
+    if (!isRetryableDsqlConflict(err)) throw err;
+    return clientErr(CONFLICT_MESSAGE, 503);
+  }
 }
 
 const keepsNone = () => clientErr("This app keeps no shared entries", 404);

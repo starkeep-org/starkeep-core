@@ -72,21 +72,6 @@ export class DsqlSharedFiles {
     return runFileQuery(this.client, what, query);
   }
 
-  /**
-   * How many bytes the files may hold. A started file counts, because its bytes
-   * may be there. A removed file does not.
-   */
-  async totalBytes(): Promise<number> {
-    const [row] = await this.run(
-      "total",
-      this.qb
-        .selectFrom(this.table)
-        .select(sql<string>`coalesce(sum(size_bytes), 0)`.as("bytes"))
-        .where("removed_at", "is", null),
-    );
-    return Number(row?.["bytes"] ?? 0);
-  }
-
   async start(id: string, personId: string, file: AnnouncedSharedFile): Promise<void> {
     await this.run(
       "start",
@@ -170,15 +155,6 @@ export class DsqlSharedFiles {
         .returning("id"),
     );
     return rows.length > 0;
-  }
-
-  /** The IDs of up to `limit` leftovers. */
-  async leftovers(limit: number): Promise<string[]> {
-    const rows = await this.run(
-      "leftovers",
-      this.qb.selectFrom(this.table).select("id").where(isLeftover).limit(limit),
-    );
-    return rows.map((row) => String(row["id"]));
   }
 
   /** Delete the rows of leftovers whose bytes are gone. */

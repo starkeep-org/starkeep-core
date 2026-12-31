@@ -115,6 +115,26 @@ describe("the source around the admission", () => {
     expect([...new Set(names)]).toEqual(["app-groups.ts"]);
   });
 
+  it("reaches the files of every group of an app in one file, and for its room only", () => {
+    const opens = filesWith(
+      (node, source) =>
+        ts.isNewExpression(node) && node.expression.getText(source) === "DsqlFileRoom",
+    );
+    // The limit over the app's files, and the cleanup of the leftovers.
+    expect(opens).toEqual(["app-shared-files.ts", "app-shared-files.ts"]);
+    // The session for leftovers opens for one caller.
+    const text = readFileSync(new URL("api-handler.ts", SRC), "utf8");
+    const uses = matchesIn(
+      "api-handler.ts",
+      text,
+      (node, source) =>
+        ts.isCallExpression(node) &&
+        node.expression.getText(source) === "getAppCreds" &&
+        node.arguments.some((arg) => arg.getText(source) === "LEFTOVERS"),
+    );
+    expect(uses).toHaveLength(1);
+  });
+
   it("asks for an account's apps and for a view in the decision only", () => {
     const asks = filesWith(
       (node, source) =>
