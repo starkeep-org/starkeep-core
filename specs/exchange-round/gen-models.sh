@@ -110,7 +110,7 @@ ANSWER="NumNodes=2 NumLab=0 NumApp=1 MaxTime=3 MaxWrites=3 CloudScan=\"measured\
 SIZES="$SAFE AnswerSaysWhatWaits AnswerFits"
 LIVE="PROP:EveryRowArrives"
 SPEC=FairSpec
-# Before the change, an answer above what the cloud can send is lost each time.
+# Without the limit, an answer above what the cloud can send is lost each time.
 mk finding-answer-size    "$SAFE" $ANSWER NumRec=0 NumApp=2 MaxTime=2 MaxWrites=2 CloudScan=\"bounded\" $LIVE
 mk answer-size            "$SIZES" $ANSWER NumRec=0 NumApp=2 MaxTime=2 MaxWrites=2 BigMeasured=2 $LIVE
 mk answer-rewrites        "$SIZES" $ANSWER NumRec=0 NumApp=2 $LIVE

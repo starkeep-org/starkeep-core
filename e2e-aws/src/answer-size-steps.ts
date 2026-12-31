@@ -9,8 +9,9 @@
  * pnpm --filter @starkeep/e2e-aws answer-size-steps units
  * ```
  *
- * The test cloud needs Probe. `before` runs against a cloud of main, and `after`
- * and `units` once the cloud alone runs this change. The steps hold what no local test can:
+ * The test cloud needs Probe. `before` runs against a cloud whose answers have
+ * no limit in bytes, and `after` and `units` once the cloud alone has the limit.
+ * The steps hold what no local test can:
  *
  * - The function refuses an answer above 6 MB, and a device of the last release
  *   gets its rows after the cloud's update alone (SYNC-1050, SYNC-1051,
@@ -28,8 +29,8 @@
  * Each device is the sync engine and the SQLite store of its release, in this
  * process. The member and the units of `before` are in `answer-size.json` in the
  * run state of the prefix. `after` stores its own rows, so a failed `after` runs
- * again without the cloud of main. It deletes the rows at its end, also when a
- * step fails.
+ * again without the cloud of `before`. It deletes the rows at its end, also when
+ * a step fails.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -74,7 +75,7 @@ const TABLE = "probe_notes";
 const NOTES = cloudAppTable(APP, TABLE);
 const MARKS = cloudAppTable(APP, "_starkeep_node_watermarks");
 
-/** The goals of the plan. */
+/** The most that the steps allow. */
 const LONGEST_ANSWER_MS = 10_000;
 const MOST_MEMORY_MB = 240;
 const LONGEST_MEASURING_MS = 1_000;
@@ -336,7 +337,7 @@ async function unitsOfAnswer(cloud: Cloud, released: string, measures: Measures)
   return each.reduce((sum, u) => sum + u, 0) / each.length;
 }
 
-/** Against a cloud of main: the failure that the change ends. Answers the units of one answer. */
+/** Against a cloud without the limit, whose function fails. Answers the units of one answer. */
 export async function stepsBefore(
   cloud: Cloud,
   released: string,
@@ -349,7 +350,7 @@ export async function stepsBefore(
     return units.toFixed(4);
   });
   await step("a computer of the last release gets nothing of 1,000 long rows", async () => {
-    // A second writer would halve the rows that main reads of the phone at once.
+    // A second writer would halve the rows that the cloud reads of the phone at once.
     await clear(cloud);
     await plant(cloud, writer("e2e-phone"), 1_000, LONG);
     const laptop = await computer(cloud, "e2e-laptop-before", released);
@@ -538,7 +539,7 @@ function measuresOf(config: TestStackConfig): Measures {
   };
 }
 
-/** What `before` leaves for `after`. */
+/** What `before` leaves for `units`. */
 interface Kept {
   readonly member: Awaited<ReturnType<typeof addAccount>>;
   readonly unitsBefore?: number;

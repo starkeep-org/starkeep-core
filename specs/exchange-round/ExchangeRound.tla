@@ -64,8 +64,8 @@ CONSTANTS
                  \*        (in-process-transport.ts before fix B).
                  \* TRUE:  per author in HLC order across both streams, as
                  \*        docs/system-design.md describes (step 1, today).
-  ApplyUnit,     \* "statement": every put is its own DSQL transaction (today).
-                 \* "timestamp": all rows sharing one HLC commit together.
+  ApplyUnit,     \* "statement": every put is its own DSQL transaction.
+                 \* "timestamp": all rows sharing one HLC commit together (today).
                  \* "deferred":  rows commit one at a time and raise nothing;
                  \*        the author's coverage is raised in a statement of its
                  \*        own once a whole HLC has been applied, and the cloud's
@@ -84,14 +84,13 @@ CONSTANTS
                  \*        row's, so no row sharing its HLC is claimed (today).
   GuardedWrite,  \* FALSE: the LWW check (get) and the write (put / putLabel)
                  \*        are separate transactions, and the write is an
-                 \*        unconditional upsert (today).
-                 \* TRUE:  the comparison and the write are one atomic step.
-  CloudScan,     \* How the cloud reads its two tables for a response.
-                 \* "atomic":  both tables at one moment (a snapshot).
+                 \*        unconditional upsert.
+                 \* TRUE:  the comparison and the write are one atomic step (today).
+  CloudScan,     \* How the cloud reads its tables for a response.
+                 \* "atomic":  all tables at one moment (a snapshot).
                  \* "tables":  one table after the other (without the bound).
                  \* "bounded": the marks first, then one table after the other,
-                 \*        and the round drops every row above the marks
-                 \*        (before the limit in bytes).
+                 \*        and the round drops every row above the marks.
                  \* "measured": as "bounded", and the answer has a limit in
                  \*        bytes. The app table is measured first, and only what
                  \*        the cut chose is loaded (today).
@@ -443,7 +442,7 @@ CloudRaise(n) ==
   /\ pr'  = [pr EXCEPT ![n] = 0]
   /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, pc, queue, rd, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
-\* Today's apply, in two transactions: `databaseAdapter.get` (or getLabel),
+\* An apply in two transactions: `databaseAdapter.get` (or getLabel),
 \* the LWW comparison in JavaScript, then `put` (or putLabel), an upsert that
 \* overwrites whatever the row holds by then. Another round may write the same
 \* key in between.
@@ -831,7 +830,6 @@ WitnessBatchDelivered ==
 WitnessCrash == crashes = 0
 WitnessHalt == halts = 0
 WitnessDeviceFail == dfails = 0
-\* Every write reaches every device and the cloud after a refusal on each side.
 \* A chosen app row changes between the measuring and the load.
 WitnessChangedBetween ==
   ~ \E n \in Nodes : /\ pc[n] = "loading"
@@ -850,6 +848,7 @@ WitnessSecondCut ==
 WitnessMixedAnswer ==
   ~ \E n \in Nodes : pc[n] = "responded" /\ {Stream(it[1]) : it \in resp[n].items} = {"rec", "lab", "app"}
 WitnessTableFail == tfails = 0
+\* Every write reaches every device and the cloud after a refusal on each side.
 WitnessConvergedAfterFailures ==
   ~ (/\ halts = MaxHalts /\ dfails = MaxDeviceFails
      /\ nwrites = MaxWrites
