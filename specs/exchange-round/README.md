@@ -206,6 +206,7 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | answer-crash                     | as above, 2 writes, 1 crash                                                 | pass                | 265,528         | 39    |
 | answer-down                      | the app table fails for ever, 2 writers, and other writers' rows arrive     | pass                | 448,274         | 53    |
 | answer-writers                   | the code today: 2 writers                                                   | pass                | 387,614         | 47    |
+| answer-pulls                     | as above without progress, and with rounds that only pull                   | pass                | 392,574         | 47    |
 | answer-measures-more             | the database measures more than the answer holds                            | pass                | 90,810          | 44    |
 | answer-one-time                  | batches of 2 sharing an HLC, larger than the limit                          | pass                | 62,565          | 33    |
 | answer-mutant-first              | a first time above the limit does not go                                    | EveryRowArrives     | 19,056          | -     |
@@ -406,7 +407,7 @@ The mutants show the model catches the rules the code's comments call load-beari
 - A limit in bytes for what a device sends. The device's cut counts rows alone.
 - These parts of the limit of an answer:
   - A second app table. The failure of the one table also holds back its writers' records, as it would hold back their rows in another table.
-  - A write between two reads of one measuring, or between the loads of two writers. Each of them is one step.
+  - A write between two reads of one measuring, or between the loads of two writers. Each of them is one step. The random histories in `answer-size-histories.test.ts` write there.
   - More than three writes and four rows, so no measuring takes more than two reads. A large row has one size.
   - One time above what the cloud can send. It never arrives, and it holds back the rows behind it.
   - The memory of the function, the metadata of a record, and a failed read of it.

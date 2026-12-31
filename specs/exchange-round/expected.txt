@@ -53,6 +53,7 @@ answer-fails                  pass                        slow
 answer-crash                  pass                        quick
 answer-down                   pass                        slow
 answer-writers                pass                        slow
+answer-pulls                  pass                        slow
 answer-measures-more          pass                        quick
 answer-one-time               pass                        quick
 answer-mutant-first           EveryRowArrives             quick

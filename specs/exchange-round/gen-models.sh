@@ -119,6 +119,11 @@ mk answer-fails           "$SIZES" $ANSWER MaxTableFails=1 "BigTimes={1,2}" BigM
 mk answer-crash           "$SIZES" $ANSWER MaxTime=2 MaxWrites=2 MaxTableFails=1 MaxCrashes=1 $LIVE
 mk answer-down            "$SIZES" $ANSWER "Writers={1,2}" "BigTimes={2}" TableDown=TRUE PROP:OtherWritersArrive
 mk answer-writers         "$SIZES" $ANSWER "Writers={1,2}" "BigTimes={2}" $LIVE
+# Every sync starts with a round that only pulls. FairSpec leaves these rounds
+# out, because a device that never pushes keeps its own rows for ever.
+SPEC=Spec
+mk answer-pulls           "$SIZES" $ANSWER "Writers={1,2}" "BigTimes={2}"
+SPEC=FairSpec
 # The database can also measure more than the answer holds. The measuring then
 # stops early, and its ceiling holds a later record back.
 MORE="NumApp=2 BigTimes={1} BigSize=1 BigMeasured=2"
