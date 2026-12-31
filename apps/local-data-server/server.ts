@@ -75,7 +75,13 @@ import {
 import { setHashFactory } from "@starkeep/storage-adapter";
 import { answerSharedDataRequest } from "./shared-data-routes.js";
 import { createSharedEntriesOf } from "./shared-entries.js";
-import { createSyncSupervisor, DRIVE_APP_ID, type SyncSupervisor } from "./sync-supervisor.js";
+import {
+  createSyncSupervisor,
+  librarySync,
+  DRIVE_APP_ID,
+  type SyncSupervisor,
+} from "./sync-supervisor.js";
+import { signInRefusalWithoutCommonData } from "./account-sign-in.js";
 import {
   typeCategory,
   isCategoryId,
@@ -126,6 +132,7 @@ import {
   type CloudTokenSource,
   type CognitoClient,
   type DeviceAuthConfig,
+  type LibrarySync,
   COMMON_DATA_KEY_PREFIX,
   LOCAL_TABLES,
   LOCAL_FILENAME_HASH_INDEX,
@@ -838,6 +845,33 @@ async function main() {
       };
   let sessionState: SessionState = { state: "signed-out" };
 
+  /**
+   * Whether the signed-in account has common data, by its last token. Without it
+   * the library stays on this computer, and the apps sync (STA-634).
+   */
+  let hasCommonData = deviceSession.commonData();
+
+  /** Take over what a new token says. It runs before any request carries the token. */
+  function learnCommonData(idToken: string): void {
+    const holds = idTokenClaims(idToken).groups.includes(DATA_GROUP);
+    if (holds === hasCommonData) return;
+    hasCommonData = holds;
+    deviceSession.writeCommonData(holds);
+    console.log(
+      holds
+        ? "[auth] the account has common data again; the library syncs"
+        : "[auth] the account has no common data; the library stops syncing, and its files stay here",
+    );
+    if (supervisorStarted) supervisor?.rescan();
+  }
+
+  /** What the status answers say about the library, while an account is signed in. */
+  function libraryNow(): { library?: LibrarySync } {
+    return sessionState.state === "signed-in" || sessionState.state === "confirm-account"
+      ? { library: librarySync(hasCommonData) }
+      : {};
+  }
+
   // The token source for the stored session's pool, rebuilt when a sign-in
   // names a different pool. Null before any sign-in.
   let tokenSource: CloudTokenSource | null = null;
@@ -866,6 +900,7 @@ async function main() {
         sessionState = { state: "signed-out" };
         pauseSyncWithoutCredential();
       },
+      onRefreshed: learnCommonData,
     });
   }
 
@@ -1146,6 +1181,7 @@ async function main() {
       // rather than a value, because the sign-in changes while the server
       // runs — see makeSignerFor in sync-supervisor.ts.
       getTokenSource: activeTokenSource,
+      librarySyncs: () => hasCommonData,
       // Change notices replace the idle timer while the cloud offers them
       // (STA-353); a notice from this computer's own exchange starts none.
       // A test that runs its own broker names it here, as it names its pool.
@@ -1228,7 +1264,7 @@ async function main() {
   installLocal(localDb, driveManifest);
 
   // Now that the watcher, Drive, and any other apps are in the registry, start
-  // sync loops (the always-on Drive channel + per-app channels). New installs
+  // sync loops (the Drive channel + per-app channels). New installs
   // via /admin/apps/install call `supervisor.rescan()` to pick up the new app.
   //
   // Sync starts once this machine is signed in and its library is bound to the
@@ -1300,6 +1336,8 @@ async function main() {
       void supervisor.resume();
       return;
     }
+    // This sign-in may have changed whether the library syncs.
+    supervisor.rescan();
     supervisor.kick();
   }
 
@@ -1674,6 +1712,7 @@ async function main() {
                       : "connecting",
                 email: sessionState.email,
                 userId: sessionState.userId,
+                ...libraryNow(),
               }
             : sessionState.state === "bound-elsewhere"
               ? {
@@ -1787,16 +1826,17 @@ async function main() {
           json(res, { error: "The pool's token names no user" });
           return;
         }
-        // An account without a data library, such as an admin-only one, can
-        // never sync: the cloud refuses its token. Refused before the library
-        // binds to it, which would leave the library stuck with that account.
-        if (!claims.groups.includes(DATA_GROUP)) {
+        // An account without common data and without a chosen app, such as an
+        // admin-only one, has nothing to sync. Refused before the library binds
+        // to it, which would leave the library stuck with that account.
+        const commonData = claims.groups.includes(DATA_GROUP);
+        const refusal = commonData
+          ? null
+          : await signInRefusalWithoutCommonData(CLOUD_URL, tokens.idToken);
+        if (refusal) {
           await client.revoke(tokens.refreshToken).catch(() => undefined);
-          res.writeHead(403);
-          json(res, {
-            error:
-              "This account has no library to sync. An admin can give it one in admin-web's Users section.",
-          });
+          res.writeHead(refusal.status);
+          json(res, { error: refusal.error });
           return;
         }
         // A library already bound to another person stays theirs. Refused
@@ -1821,7 +1861,9 @@ async function main() {
           userId,
           { refreshToken: tokens.refreshToken, email: signedInEmail },
           confirmAccount,
+          commonData,
         );
+        hasCommonData = commonData;
         useSessionPool(auth);
         if (confirmAccount) {
           sessionState = { state: "confirm-account", email: signedInEmail, userId };
@@ -3509,7 +3551,11 @@ async function main() {
           probes: probe ? [probe] : [],
           dryRun: body.dryRun === true,
         });
-        json(res, { ...report, cloudReachable: probe !== null });
+        json(res, {
+          ...report,
+          cloudReachable: probe !== null,
+          ...(signedInPerson() !== null && !hasCommonData ? libraryNow() : {}),
+        });
         return;
       }
 

@@ -6,7 +6,7 @@
  * mode only when it creates the file. ID tokens are never written; they live
  * fifteen minutes and are re-obtained on demand.
  *
- * Besides the session the file keeps four things a fresh process needs before
+ * Besides the session the file keeps five things a fresh process needs before
  * it can reach the network:
  *
  * - **How to reach the pool** (`auth`): the region, pool and device client the
@@ -19,6 +19,10 @@
  * - **Whether the account waits for the person's answer** (`confirmAccount`):
  *   the first sign-in names the account before the library becomes the
  *   account's. A restart in between must not answer for the person.
+ * - **Whether the account has common data** (`commonData`): the groups of the
+ *   last token, so a machine that starts offline knows whether its library syncs
+ *   (STA-634). A file from before the field belongs to an account that has it,
+ *   because no other account could sign a computer in.
  * - **A sign-out still waiting on its pool** (`pendingRevocation`): the token
  *   and the pool that issued it, so a retry after a move to another cloud
  *   still reaches the right pool.
@@ -40,6 +44,7 @@ interface FileShape {
   userId: string | null;
   session: StoredSession | null;
   confirmAccount: boolean;
+  commonData: boolean;
   pendingRevocation: PendingRevocation | null;
 }
 
@@ -48,6 +53,7 @@ const EMPTY: FileShape = {
   userId: null,
   session: null,
   confirmAccount: false,
+  commonData: true,
   pendingRevocation: null,
 };
 
@@ -62,12 +68,20 @@ export interface DeviceSessionFile {
   confirmAccount(): boolean;
   /** The person agreed. */
   accountConfirmed(): void;
-  /** Record a completed sign-in: the pool, the user, the session, and whether to ask. */
+  /** Whether the signed-in account has common data, by its last token. */
+  commonData(): boolean;
+  /** Keep what a new token says about common data. */
+  writeCommonData(holds: boolean): void;
+  /**
+   * Record a completed sign-in: the pool, the user, the session, whether to ask,
+   * and whether the account has common data.
+   */
   writeSignIn(
     auth: DeviceAuthConfig,
     userId: string,
     session: StoredSession,
     confirmAccount: boolean,
+    commonData: boolean,
   ): void;
 }
 
@@ -102,7 +116,13 @@ export function openDeviceSessionFile(starkeepDir: string): DeviceSessionFile {
       update((f) => ({ ...f, session }));
     },
     async clear() {
-      update((f) => ({ ...f, session: null, userId: null, confirmAccount: false }));
+      update((f) => ({
+        ...f,
+        session: null,
+        userId: null,
+        confirmAccount: false,
+        commonData: true,
+      }));
     },
     async readPendingRevocation() {
       return read().pendingRevocation;
@@ -123,8 +143,12 @@ export function openDeviceSessionFile(starkeepDir: string): DeviceSessionFile {
     accountConfirmed() {
       update((f) => ({ ...f, confirmAccount: false }));
     },
-    writeSignIn(auth, userId, session, confirmAccount) {
-      update((f) => ({ ...f, auth, userId, session, confirmAccount }));
+    commonData: () => read().commonData,
+    writeCommonData(holds) {
+      update((f) => ({ ...f, commonData: holds }));
+    },
+    writeSignIn(auth, userId, session, confirmAccount, commonData) {
+      update((f) => ({ ...f, auth, userId, session, confirmAccount, commonData }));
     },
   };
 }

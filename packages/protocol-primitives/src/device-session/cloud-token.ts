@@ -70,6 +70,11 @@ export interface CloudTokenSourceOptions {
    * ends, so the host can stop sync and say "Sign in to sync".
    */
   readonly onRejected?: (reason: string) => void;
+  /**
+   * Called once with each new ID token, before any request carries it, so the
+   * host reads the account's groups from the token.
+   */
+  readonly onRefreshed?: (idToken: string) => void;
 }
 
 interface Cached {
@@ -106,6 +111,7 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
       expiresAtMs: expSec === null ? now() : expSec * 1000,
       refreshToken: outcome.session.refreshToken,
     };
+    options.onRefreshed?.(idToken);
     return idToken;
   }
 
