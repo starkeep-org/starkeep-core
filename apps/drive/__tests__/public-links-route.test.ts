@@ -279,4 +279,10 @@ describe("linkFileName", () => {
     expect(linkFileName("x?y#z")).toBe("x%3Fy%23z");
     expect(linkFileName("  ")).toBe("file");
   });
+
+  it("writes a percent sign as a hyphen, so the link opens (DRIVE-1170)", () => {
+    expect(linkFileName("100%")).toBe("100-");
+    expect(linkFileName("100%25")).toBe("100-25");
+    expect(linkFileName("50%30")).toBe("50-30");
+  });
 });

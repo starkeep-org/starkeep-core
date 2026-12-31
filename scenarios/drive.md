@@ -870,6 +870,25 @@ Scenario: [DRIVE-1076] A member on a computer that joined at the cloudfront.net 
 
 ```gherkin
 @local @cloud
+Scenario Outline: [DRIVE-1170] A member shares a file whose title holds a percent sign, and the link opens
+  # Intent: confirmed
+  # Test: apps/drive/__tests__/public-links-route.test.ts › "linkFileName > writes a percent sign as a hyphen, so the link opens (DRIVE-1170)"
+  # Coverage: partial. The test checks the address. No test opens such a link in a cloud.
+  Given the member has a file with the title "<title>"
+  When the member creates a public link to the file in Drive
+  Then the link's address ends with "/file/<ending>"
+  And the Public links table shows the title "<title>"
+  And a visitor who opens the link gets the file
+
+  Examples:
+    | title  | ending |
+    | 100%   | 100-   |
+    | 100%25 | 100-25 |
+    | 50%30  | 50-30  |
+```
+
+```gherkin
+@local @cloud
 Scenario: [DRIVE-061] A member whose photo's original was archived after Drive listed it reads why the link was refused
   # Intent: confirmed
   Given the member opened the "Share link" dialog for a photo and chose "Original"

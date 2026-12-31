@@ -34,10 +34,11 @@ import {
 
 /**
  * The last segment of a link's address: the title, so a recipient sees what
- * the link opens. The platform reads nothing from it.
+ * the link opens. The platform reads nothing from it. A cloud can refuse
+ * an address with an encoded `%`, so a hyphen stands in, as for a slash.
  */
 export function linkFileName(title: string): string {
-  const name = title.replace(/[\u0000-\u001f\u007f/\\]/g, "-").trim();
+  const name = title.replace(/[\u0000-\u001f\u007f/\\%]/g, "-").trim();
   return encodeURIComponent(name || "file");
 }
 
