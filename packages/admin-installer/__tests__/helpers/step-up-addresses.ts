@@ -3,7 +3,10 @@
  * gets 404, in whichever spelling, and every other address keeps its answer.
  */
 
-/** One segment that steps up, or that ends the path with a step up. */
+/**
+ * One segment that steps up, or that ends the path with a step up. The rule
+ * reads the address as the visitor sent it, also with two forms in a row.
+ */
 export const STEP_UPS = [
   "..",
   "%2e%2e",
@@ -11,6 +14,7 @@ export const STEP_UPS = [
   ".%2e",
   "%252e%252e",
   "%25252e%25252e",
+  "%252e%252e%2f/..",
   "%25%32%65.",
   "%2%65.",
   "x%2f..",
