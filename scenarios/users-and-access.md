@@ -2571,6 +2571,19 @@ Scenario: [ACCESS-1139] A member whose account loses its last app and common dat
   Then Planner in a browser shows the task within fifteen minutes, with no new sign-in on the computer
 ```
 
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1149] A member with all apps who loses common data keeps an app's shared entries on the computer until an admin chooses the apps
+  # Intent: unclear
+  # Note: ACCESS-994 states what happens once a cloud operator removes the app itself.
+  Given a member's account has common data and may use all apps
+  And the member's computer holds the shared entries of an app, with a todo that waits for the cloud
+  When a cloud operator clears the member's "Common data" box
+  Then the app on the computer still shows the shared entries and the waiting todo an hour later
+  When the cloud operator ticks the app in the member's apps
+  Then the other users of the app see the todo within fifteen minutes, with no new sign-in on the computer
+```
+
 ## Signing in on a phone
 
 A member signs in to a phone app on the managed login page. After each sign-in the phone registers a hardware key that the platform ties to one app's declared build, and the phone signs every later request with that key. Phone apps sync without their cloud app: an app registered for its mobile surface alone still syncs.
