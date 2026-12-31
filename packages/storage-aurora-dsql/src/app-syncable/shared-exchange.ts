@@ -404,8 +404,8 @@ function entryOf(appId: string, table: AppSyncableTableInfo, stored: Row): Share
 // ---- The news ---------------------------------------------------------------
 
 /**
- * How many entries one query loads. The function has 256 MB, and 500 entries at
- * the size limit take it to 225 MB.
+ * How many entries one query loads. The function has 256 MB of memory, which 500
+ * entries at the size limit nearly fill.
  */
 const NEWS_AT_ONCE = 100;
 

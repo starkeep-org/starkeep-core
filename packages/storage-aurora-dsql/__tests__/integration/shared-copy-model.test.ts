@@ -1,6 +1,6 @@
 /**
- * Two histories that the model in `specs/shared-copy` found (STA-463), with the
- * cloud's real half on PGlite and a computer's real copy on SQLite.
+ * Two histories of the model in `specs/shared-copy` (STA-463), with the cloud's
+ * real half on PGlite and a computer's real copy on SQLite.
  */
 import { DatabaseSync } from "node:sqlite";
 import { sharedTableInfo, type DeclaredSharedTable } from "@starkeep/common-data-api";
