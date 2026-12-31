@@ -5,8 +5,8 @@
  *
  * Up to three writers of unequal activity fill two tables with rows of random
  * sizes. Some rows share one time, also across the tables. Rows land and change
- * between two requests and between two statements of one answer, answers get
- * lost, and syncs stop halfway. After each answer the test looks for a row below
+ * between two requests and between two statements of one answer, statements
+ * fail, answers get lost, and syncs stop halfway. After each answer the test looks for a row below
  * the new position that the answer lacks. A check at a random moment may name no
  * row as missing. A sync that ends leaves the device equal to the cloud at once.
  *
@@ -42,7 +42,7 @@ function seeded(seed: number) {
 }
 
 /** What the histories went through, so that a run without cuts counts as a failure. */
-const met = { cuts: 0, rowsDuringAnswers: 0, lost: 0, checks: 0, alone: 0 };
+const met = { cuts: 0, rowsDuringAnswers: 0, failed: 0, lost: 0, checks: 0, alone: 0 };
 
 async function history(seed: number): Promise<string[]> {
   const random = seeded(seed);
@@ -119,8 +119,12 @@ async function history(seed: number): Promise<string[]> {
   });
   w.hooks.before = async (statement) => {
     // Between two statements that read the tables, as another container writes.
-    if (quiet || !/^select .*app__(albums|photos)"/.test(statement) || pick(12) > 0) return;
-    if (ids.length >= 90) return;
+    if (quiet || !/^select .*app__(albums|photos)"/.test(statement)) return;
+    if (pick(15) === 0) {
+      met.failed += 1;
+      throw new Error("the table does not answer");
+    }
+    if (pick(12) > 0 || ids.length >= 90) return;
     landed = true;
     met.rowsDuringAnswers += 1;
     await write(1 + pick(2));
@@ -151,7 +155,8 @@ async function history(seed: number): Promise<string[]> {
       const { complete } = await device.engine.sync({ maxRounds: pick(3) === 0 ? 2 : 1_000 });
       if (complete && !landed) await compare("at the end of a sync");
     } catch (error) {
-      if (!/the answer got lost/.test((error as Error).message)) throw error;
+      if (!/the answer got lost|the table does not answer/.test((error as Error).message))
+        throw error;
     }
     if (pick(3) === 0) await check("between two syncs");
     if (pick(3) === 0) await write(pick(3));
