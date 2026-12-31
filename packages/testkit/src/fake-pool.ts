@@ -29,6 +29,9 @@ export const FAKE_COGNITO_DOMAIN = "fake-pool.auth.us-east-1.amazoncognito.com";
 /** Fifteen minutes, as the real device client issues. */
 const ID_TOKEN_LIFETIME_SECONDS = 15 * 60;
 
+/** The pool's group of the accounts with common data, `DATA_GROUP` of the cloud. */
+export const FAKE_DATA_GROUP = "starkeep-users";
+
 interface FakeUser {
   sub: string;
   password: string;
@@ -48,6 +51,18 @@ export interface FakePool {
     password: string,
     options?: { sub?: string; temporary?: boolean; groups?: string[] },
   ): void;
+  /**
+   * Give or take a user's common data, as the box in admin-web does. A token
+   * names the groups of the moment that issued it, so a device learns the change
+   * with its next token.
+   */
+  setCommonData(email: string, holds: boolean): void;
+  /**
+   * How long an ID token lives, fifteen minutes to begin with. A device refreshes
+   * a token with less than two minutes left at each request, so a short life lets
+   * a test see a change of the groups at once.
+   */
+  idTokenSeconds: number;
   /** End every sign-in of a user, as `AdminUserGlobalSignOut` does. */
   signOutEverywhere(email: string): void;
   /** Refresh tokens a device revoked with `RevokeToken`. */
@@ -81,6 +96,7 @@ export function createFakePool(): FakePool {
   const signInCounts = new Map<string, number>();
   const sessions = new Map<string, string>();
   const codes = new Map<string, { email: string; codeChallenge: string; redirectUri: string }>();
+  const lifetime = { idTokenSeconds: ID_TOKEN_LIFETIME_SECONDS };
 
   const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const sign = (data: string) => createHmac("sha256", secret).update(data).digest("base64url");
@@ -95,7 +111,7 @@ export function createFakePool(): FakePool {
       email,
       "cognito:groups": user.groups,
       origin_jti: originJti,
-      exp: Math.floor(Date.now() / 1000) + ID_TOKEN_LIFETIME_SECONDS,
+      exp: Math.floor(Date.now() / 1000) + lifetime.idTokenSeconds,
     });
     return `${header}.${payload}.${sign(`${header}.${payload}`)}`;
   }
@@ -109,7 +125,7 @@ export function createFakePool(): FakePool {
         AccessToken: `access-${randomUUID()}`,
         IdToken: idTokenFor(email, user, issued.originJti),
         ...(refreshToken ? {} : { RefreshToken: refresh }),
-        ExpiresIn: ID_TOKEN_LIFETIME_SECONDS,
+        ExpiresIn: lifetime.idTokenSeconds,
       },
     };
   }
@@ -125,8 +141,22 @@ export function createFakePool(): FakePool {
         sub: options.sub ?? `sub-${randomUUID()}`,
         password,
         temporary: options.temporary ?? false,
-        groups: options.groups ?? ["starkeep-users"],
+        groups: options.groups ?? [FAKE_DATA_GROUP],
       });
+    },
+
+    setCommonData(email, holds) {
+      const user = users.get(email);
+      if (!user) throw new Error(`The fake pool has no user ${email}`);
+      const others = user.groups.filter((group) => group !== FAKE_DATA_GROUP);
+      user.groups = holds ? [...others, FAKE_DATA_GROUP] : others;
+    },
+
+    get idTokenSeconds() {
+      return lifetime.idTokenSeconds;
+    },
+    set idTokenSeconds(seconds) {
+      lifetime.idTokenSeconds = seconds;
     },
 
     signOutEverywhere(email) {

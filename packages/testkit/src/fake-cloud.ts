@@ -39,6 +39,7 @@ import {
   contentHashFromDataRecordObjectKey,
   AUTH_CONFIG_ROUTE,
   DEPLOYMENT_SETTINGS_ROUTE,
+  DEVICE_ACCOUNT_ROUTE,
   SYNC_PROTOCOL_VERSION,
   isSyncClientRequest,
   SYNC_VERSION_HEADER,
@@ -57,6 +58,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import { sha256HexToBase64 } from "@starkeep/storage-adapter";
 import {
+  FAKE_DATA_GROUP,
   createFakePool,
   FAKE_COGNITO_DOMAIN,
   FAKE_DEVICE_CLIENT_ID,
@@ -149,6 +151,8 @@ export interface FakeCloudFailures {
   blobPuts: number;
   /** While true, the deployment-settings route answers 503. */
   deploymentSettings: boolean;
+  /** The status that the route of a computer's account answers in place of the account. */
+  account: number | null;
 }
 
 /**
@@ -165,6 +169,12 @@ export interface FakeCloudPlatform {
   syncProtocolVersion: number | null;
   /** While true, every app route except health answers 503 "upgrading". */
   upgrading: boolean;
+  /**
+   * While true, the cloud is from before apps without common data (STA-634). It
+   * refuses every request of a computer whose account has no common data, and
+   * has no route for a computer's account.
+   */
+  computersNeedCommonData: boolean;
 }
 
 /**
@@ -225,7 +235,8 @@ export interface FakeCloud {
    * Limit the apps {@link FAKE_CLOUD_USER_ID}'s account may use, as a cloud
    * operator does (STA-351). Every request for another app gets the real
    * cloud's 403, `APP_NOT_ALLOWED`. Drive's channel stays open, except on the
-   * path of a refused app. `"all"`, the start value, lifts the limit. The real
+   * path of a refused app. `"all"`, the start value, lifts the limit, and counts
+   * for no app of an account without common data (`pool.setCommonData`). The real
    * cloud keeps an answer for two minutes; this one obeys at once.
    */
   setAccountApps(apps: "all" | readonly string[]): void;
@@ -395,10 +406,12 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
     blobGets: 0,
     blobPuts: 0,
     deploymentSettings: false,
+    account: null,
   };
   const platform: FakeCloudPlatform = {
     syncProtocolVersion: SYNC_PROTOCOL_VERSION,
     upgrading: false,
+    computersNeedCommonData: false,
   };
   const health = () =>
     platform.syncProtocolVersion === null
@@ -419,6 +432,24 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
 
   // The apps the account may use; null for every app.
   let accountApps: ReadonlySet<string> | null = null;
+
+  /**
+   * The code of the refusal of an app's own data to this person, or null. The
+   * real cloud's `mayUseApp` decides by the same rule.
+   */
+  const appRefusal = (appId: string, commonData: boolean): string | null => {
+    if (accountApps === null) return commonData ? null : NO_COMMON_DATA;
+    return accountApps.has(appId) ? null : APP_NOT_ALLOWED;
+  };
+  /** Whether a path belongs to the app itself, as `asksFor` of the real cloud says. */
+  const isAppsOwn = (appId: string, rest: string): boolean =>
+    appId !== "starkeep-drive" && !rest.startsWith("/data/");
+  /** What a computer asks on Drive's channel about its account, which needs no common data. */
+  const ACCOUNT_ROUTES: ReadonlySet<string> = new Set([
+    DEPLOYMENT_SETTINGS_ROUTE,
+    PUSH_TICKET_ROUTE,
+    DEVICE_ACCOUNT_ROUTE,
+  ]);
 
   const pool = createFakePool();
   pool.addUser(FAKE_CLOUD_ACCOUNT.email, FAKE_CLOUD_ACCOUNT.password, { sub: person.id });
@@ -672,6 +703,11 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
       return;
     }
     appRequestLog.push(`${req.method} ${pathname}`);
+    // The gateway of such a cloud has no such route, so no credential counts.
+    if (platform.computersNeedCommonData && rest === DEVICE_ACCOUNT_ROUTE) {
+      sendJson(res, 404, { message: "Not Found" });
+      return;
+    }
 
     // The real cloud's order: the maintenance flag first, then the sync
     // version gate on the platform's sync routes, before any read or write.
@@ -712,6 +748,7 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
     // (see verifyAppHmac), off by default so rubber-stamp sync tests are
     // unaffected.
     const userTokenHeader = req.headers["x-starkeep-user-token"];
+    let commonData = true;
     if (typeof userTokenHeader === "string" && !req.headers["x-starkeep-app-sig"]) {
       // A signed-in device: the pool's token alone, as the real device-token
       // branch accepts it. This cloud serves one user, so the token must be
@@ -721,7 +758,13 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
         sendJson(res, 401, { error: "Invalid or expired device token" });
         return;
       }
-      if (!claims.groups.includes("starkeep-users")) {
+      commonData = claims.groups.includes(FAKE_DATA_GROUP);
+      const needsCommonData = platform.computersNeedCommonData
+        ? true
+        : isAppsOwn(appId, rest)
+          ? appRefusal(appId, commonData) === NO_COMMON_DATA
+          : appId !== "starkeep-drive" || !ACCOUNT_ROUTES.has(rest);
+      if (!commonData && needsCommonData) {
         sendJson(res, 403, { error: NO_COMMON_DATA_MESSAGE, code: NO_COMMON_DATA });
         return;
       }
@@ -753,6 +796,30 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
         error: appNotAllowedMessage(app?.name ?? pathAppId),
         code: APP_NOT_ALLOWED,
       });
+      return;
+    }
+
+    if (rest === DEVICE_ACCOUNT_ROUTE && req.method === "GET") {
+      if (appId !== "starkeep-drive" || userTokenHeader === undefined) {
+        sendJson(res, 404, { error: "Not found" });
+        return;
+      }
+      if (failures.account !== null) {
+        sendJson(res, failures.account, { error: "injected failure of the account" });
+        return;
+      }
+      const installed = new Set(
+        (
+          db
+            .prepare(
+              sqliteCompiler.selectFrom(LOCAL_TABLES.appRegistry).select("app_id").compile().sql,
+            )
+            .all() as { app_id: string }[]
+        ).map((row) => row.app_id),
+      );
+      const apps =
+        accountApps === null ? "all" : [...accountApps].filter((id) => installed.has(id));
+      sendJson(res, 200, { commonData, apps });
       return;
     }
 
@@ -792,17 +859,21 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
         .filter((c): c is string => typeof c === "string" && isNoticeChannelId(c))
         .slice(0, MAX_TICKET_CHANNELS);
       ticketRequests.push(channels);
+      // Each channel gets the answer of its own exchange.
+      const admitted = channels.filter((c) =>
+        c === "starkeep-drive" ? commonData : appRefusal(c, commonData) === null,
+      );
       const iat = Math.floor(Date.now() / 1000);
       const exp = iat + (push.ticketSeconds ?? TICKET_LIFETIME_SECONDS);
       const cid = noticeClientIdPrefix(push.prefix, person.id);
       sendJson(res, 200, {
         ticket: encodeNoticeTicket(
-          { v: 1, p: push.prefix, lib: person.id, ch: channels, cid, exp },
+          { v: 1, p: push.prefix, lib: person.id, ch: admitted, cid, exp },
           push.key,
         ),
         iat,
         exp,
-        channels,
+        channels: admitted,
         endpoint: push.broker.endpoint,
         authorizer: push.broker.authorizer,
         clientIdPrefix: cid,

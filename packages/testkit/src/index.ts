@@ -21,6 +21,7 @@ export {
   FAKE_POOL_REGION,
   FAKE_DEVICE_CLIENT_ID,
   FAKE_COGNITO_DOMAIN,
+  FAKE_DATA_GROUP,
   adminPasswordSignIn,
   createFakePool,
   type FakePool,
