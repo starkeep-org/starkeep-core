@@ -170,8 +170,10 @@ export function awaitsInArguments(code: string): string[] {
  * The parts of `functionName` whose cost grows with each character or each
  * match: loops, callbacks, and every call except a scan (`test`), the runtime's
  * decoder, and `replaceAll` of one text by another. CloudFront stops such code
- * for a name of some 40 to 85 letters, although Node runs it. The numbers stand
- * at `STEP_UP_SOURCE` in `edge-functions.ts`.
+ * for a name of some 40 to 85 letters, although Node runs it. An expression that
+ * repeats a group or any character (`.*`) counts too, because CloudFront stops
+ * its scan at some 2,500 characters. The numbers stand at `STEP_UP_SOURCE` and
+ * at `appAssetHostFunctionCode` in `edge-functions.ts`.
  */
 export function costPerCharacter(code: string, functionName: string): string[] {
   const file = ts.createSourceFile("fn.js", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -197,6 +199,7 @@ export function costPerCharacter(code: string, functionName: string): string[] {
       ts.isFunctionLike(node) ||
       ts.isNewExpression(node) ||
       ts.isTaggedTemplateExpression(node) ||
+      (ts.isRegularExpressionLiteral(node) && /\)[*+{]|\.[*+{]/.test(node.text)) ||
       (ts.isCallExpression(node) && !cheap(node))
     ) {
       found.push(node.getText(file));
