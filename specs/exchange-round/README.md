@@ -535,7 +535,7 @@ You need Java 11 or later and `tla2tools.jar`. Set `TLA2TOOLS` to the jar's path
 ```sh
 ./gen-models.sh                       # regenerate models/*.cfg from the table in the script
 ./check-all.sh                        # every model, compared with expected.txt (about 45 minutes with two workers)
-QUICK=1 ./check-all.sh                # only the models tiered "quick" (about seven minutes in CI)
+QUICK=1 ./check-all.sh                # only the models tiered "quick" (about eleven minutes in CI)
 ./check-all.sh fixed                  # only the models whose name contains "fixed"
 ./run.sh models/finding-crash.cfg     # one model, with TLC's full trace
 ```
