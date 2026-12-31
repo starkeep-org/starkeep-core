@@ -79,6 +79,7 @@ request-crash                 pass                        slow
 request-writers               pass                        slow
 request-one-time              pass                        quick
 request-answer                pass                        quick
+request-answer-writers        pass                        slow
 request-huge                  pass                        quick
 request-huge-writers          pass                        quick
 request-mutant-first          EveryRowArrives             quick
@@ -88,6 +89,7 @@ request-mutant-sent           CloudNoLoss                 quick
 request-mutant-time           CloudNoLoss                 quick
 request-witness-older         WitnessOlderLeft            quick
 request-witness-shortened     WitnessShortened            quick
+request-witness-beside        WitnessLargeBeside          quick
 request-witness-refused       WitnessRefused              quick
 mutant-nocap                  DeviceNoGap                 quick
 mutant-notrim                 CloudNoLoss                 quick

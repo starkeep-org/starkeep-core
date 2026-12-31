@@ -891,6 +891,11 @@ WitnessShortened ==
   ~ \E w \in written : /\ w[2] \in HugeTimes /\ cdb[w[1]] > w[2]
                        /\ \E k \in Keys : k # w[1] /\ cdb[k] > w[2]
                        /\ nwrites = MaxWrites /\ \A n \in Nodes : db[n] = cdb
+\* A large row had a request of its own, and an answer holds it beside another time.
+WitnessLargeBeside ==
+  ~ \E n \in Nodes : /\ pc[n] = "responded"
+                     /\ Cardinality({it[2] : it \in resp[n].items}) > 1
+                     /\ \E it \in resp[n].items : Size(it[2]) > SendRoom
 WitnessRefused == \A n \in Nodes : ~refused[n]
 \* A chosen app row changes between the measuring and the load.
 WitnessChangedBetween ==

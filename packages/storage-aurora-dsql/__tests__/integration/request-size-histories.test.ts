@@ -27,14 +27,16 @@ const actual = await vi.importActual<typeof import("../../../sync-engine/src/ans
   "../../../sync-engine/src/answer-size.js",
 );
 const LIMIT = 20_000;
-/** What the function takes, in the proportion of 6 MB to the limit. */
+/** The limit of an answer, in its proportion to the one of a request. */
+const ANSWER_LIMIT = (LIMIT * actual.MAX_ANSWER_BYTES) / actual.MAX_REQUEST_BYTES;
+/** What the function takes, in the proportion of 6 MB to the limit of a request. */
 const FUNCTION_LIMIT = (LIMIT * 6 * 1024 * 1024) / actual.MAX_REQUEST_BYTES;
 const cloud = vi.hoisted(() => ({ earlier: false }));
 vi.mock("../../../sync-engine/src/answer-size.js", async (original) => ({
   ...(await original<object>()),
   MAX_REQUEST_BYTES: 20_000,
   get MAX_ANSWER_BYTES() {
-    return cloud.earlier ? Number.MAX_SAFE_INTEGER : 20_000;
+    return cloud.earlier ? Number.MAX_SAFE_INTEGER : ANSWER_LIMIT;
   },
 }));
 
