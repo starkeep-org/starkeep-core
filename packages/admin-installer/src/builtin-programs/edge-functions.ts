@@ -435,7 +435,8 @@ async function handler(event) {
  *
  * A link's page has one address, so the edge keeps one copy of it: the function
  * drops the query, which chat apps extend, and answers 404 to any other
- * spelling, such as `/apps/%70hotos/p/…`.
+ * spelling, such as `/apps/%70hotos/p/…`. It also answers 404 to OPTIONS, which
+ * the behavior must admit for its origin group.
  */
 export function appAssetHostFunctionCode(map: AddressMap, opts: EdgeFunctionOptions): string {
   return `${mapPrelude(map, opts)}
@@ -445,7 +446,7 @@ async function handler(event) {
   var host = hostOf(request);
   var m = request.uri.match(/^\\/apps\\/([^/]+)\\//);
   var built = /^\\/apps\\/.*\\/_(immutable|static)\\//.test(request.uri);
-  if (!built && !/^\\/apps\\/[a-z0-9][a-z0-9._-]*\\/p\\/[A-Za-z0-9_-]{22}$/.test(request.uri)) return notFound();
+  if (!built && (request.method === "OPTIONS" || !/^\\/apps\\/[a-z0-9][a-z0-9._-]*\\/p\\/[A-Za-z0-9_-]{22}$/.test(request.uri))) return notFound();
   var own = await ownApp(host);
   if (own === null) return back(request, host);
   if (own && !(m && m[1] === own)) return notFound();

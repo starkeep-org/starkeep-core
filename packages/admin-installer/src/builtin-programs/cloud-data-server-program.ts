@@ -2065,9 +2065,9 @@ export function buildCloudDataServerProgram(
         {
           // The page of a public link, for a visitor or a chat app. Like the
           // items, it reads no cookie and no header, and the edge keeps it for a
-          // minute. Its function drops the query and refuses other spellings.
-          // OPTIONS is a cached method because CloudFront turns to the second
-          // origin of a group only then.
+          // minute. Its function drops the query and refuses other spellings
+          // and OPTIONS. OPTIONS is a cached method because CloudFront turns to
+          // the second origin of a group only then.
           pathPattern: LINK_PAGE_PATH_PATTERN,
           targetOriginId: linkPageOriginGroupId,
           viewerProtocolPolicy: "redirect-to-https",
