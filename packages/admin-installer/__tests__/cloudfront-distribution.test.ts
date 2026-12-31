@@ -456,7 +456,12 @@ describe("every way from the edge to the gateway", () => {
       expect(fn, `${pattern} runs a function on each request`).toBeDefined();
       const handler = loadFunction(fn!.inputs.code as string);
       for (const segment of [...STEP_UPS, ...STEP_UPS_BEHIND_A_BROKEN_LETTER]) {
-        for (const inside of [`x/${segment}/x`, `x/file/${segment}`]) {
+        for (const inside of [
+          `x/${segment}/x`,
+          `x/file/${segment}`,
+          `x/_static/${segment}/x`,
+          `x/_immutable/${segment}`,
+        ]) {
           const uri = pattern.replaceAll("?", "A").replace("*", () => inside);
           const request = cfRequest(uri, { host: "d111.cloudfront.net" });
           expect(outcome(await handler({ request })), uri).toBe(404);

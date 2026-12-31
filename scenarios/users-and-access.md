@@ -1741,6 +1741,7 @@ Scenario Outline: [ACCESS-1171] A visitor finds nothing at an address that holds
     | an app's page on the cloud's cloudfront.net address |
     | a page of "dice" on its own address                 |
     | a public link's file                                |
+    | the page of a public link                           |
     | the start of a sign-in                              |
 ```
 

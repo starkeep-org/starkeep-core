@@ -617,6 +617,8 @@ describe("an address that holds a step up", () => {
     ]),
     { fn: router, host: DICE, at: (s) => `/apps/dice/scores/${s}` },
     { fn: router, host: DICE, at: (s) => `/auth/${s}/x` },
+    { fn: assets, host: DICE, at: (s) => `/apps/dice/_static/${s}/x` },
+    { fn: assets, host: DOMAIN, at: (s) => `/apps/photos/_immutable/${s}` },
   ];
 
   it("answers 404 in every spelling, on every host (ACCESS-1170, ACCESS-1171)", async () => {
@@ -693,7 +695,11 @@ describe("an address that holds a step up", () => {
   });
 
   it("is found without work for each character, which CloudFront stops for a long name", () => {
-    for (const code of [edgeRouterFunctionCode(MAP, opts), mainAddressOnlyFunctionCode(opts)]) {
+    for (const code of [
+      edgeRouterFunctionCode(MAP, opts),
+      appAssetHostFunctionCode(MAP, opts),
+      mainAddressOnlyFunctionCode(opts),
+    ]) {
       expect(costPerCharacter(code, "stepsUp")).toEqual([]);
     }
     const costly = [
