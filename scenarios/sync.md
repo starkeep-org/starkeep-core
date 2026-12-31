@@ -412,7 +412,7 @@ Scenario: [SYNC-725] A laptop that sends the cloud 1,000 photos again changes no
 
 ### Entries with long texts
 
-The cloud's answer to one request holds only a few megabytes, so many long entries reach a device in several answers.
+A device's request and the cloud's answer each hold only a few megabytes, so many long entries leave a device in several requests and reach a device in several answers.
 
 ```gherkin
 @local @cloud
@@ -480,6 +480,67 @@ Scenario: [SYNC-1054] A member's computer with an earlier Starkeep version recei
   Given an app's 1,000 entries with texts of 60,000 letters each never reached a member's computer
   When the cloud operator updates the cloud, and nobody updates the computer
   Then the app on the computer shows all 1,000 entries after the next sync
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [SYNC-1060] A member's entries from an import reach the member's other computer, although the entries hold <texts>
+  # Intent: confirmed
+  Given an app on a member's computer imported 1,000 entries with <texts>
+  When both of the member's computers sync
+  Then the app on the other computer shows all 1,000 entries with their whole texts
+  And the member never has to start a sync by hand
+
+  Examples:
+    | texts                          |
+    | texts of 8,000 letters each    |
+    | texts of 60,000 letters each   |
+    | short texts and very long ones |
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1061] A member's imported entries all reach the cloud, although the connection breaks several times on the way
+  # Intent: confirmed
+  Given a member's computer has sent a part of 1,000 imported entries with texts of 8,000 letters each
+  And the connection broke before the cloud's answer arrived
+  When the computer is online again and syncs
+  Then the app on the member's other computer shows all 1,000 entries after its next sync
+  And no entry appears twice
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1062] A member's updated computer sends long entries to a cloud that nobody has updated
+  # Intent: confirmed
+  Given a cloud with an earlier Starkeep version
+  And 1,000 entries of an app with texts of 8,000 letters each never left a member's computer
+  When the local operator updates the computer
+  Then the entries reach the cloud with the next sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1063] A member's photo that the cloud lost comes back, although one change of the computer is too large for the cloud
+  # Intent: confirmed
+  # Note: The cloud's function takes at most 6 MB in one request. A step that sets about 10,000 of the longest labels needs more, and a step never travels in parts.
+  Given the cloud has refused one change of a member's computer for its size at each sync for an hour
+  And the cloud lost a photo that the computer had sent earlier
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then the photo is in the cloud library again after the next sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1064] A member's older entries reach the cloud although one entry is too large, and the newer ones follow once the member shortens it
+  # Intent: unclear
+  # Note: The cloud stores at most 1 MiB in one text and 2 MiB in one entry. A computer stores far more.
+  Given a member's computer is offline
+  And the member adds 20 entries to an app, then one entry with a text of 7 million letters, and then 20 more entries
+  When the computer is online again and syncs
+  Then the app on the member's other computer shows the first 20 entries
+  And the app on the first computer still shows the large entry with its whole text
+  And the other 20 entries reach the other computer after the member shortens or deletes the large entry
 ```
 
 ### Change notices
