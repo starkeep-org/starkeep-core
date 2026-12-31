@@ -84,7 +84,10 @@ vi.mock("pg", () => {
     }
     if (/^select/i.test(normalized)) {
       const answer = state.answers.find((a) => normalized.includes(a.match));
-      if (answer) return { rows: answer.rows, rowCount: answer.rows.length };
+      if (answer) {
+        const { rows } = answer;
+        return { rows, rowCount: rows.length };
+      }
     }
     return { rows: [], rowCount: 0 };
   }
@@ -754,9 +757,22 @@ describe("uninstall DDL", () => {
     // A public link reads through the creating app's role, so with the app
     // gone nothing could serve it, and a reinstall must not revive it. An
     // outside client's access ends with the app for the same reason.
+    const links = Array.from({ length: 23 }, (_, i) => ({ id: `link-${i}` }));
+    state.answers = [
+      {
+        match: 'from "public_sharing"."public_shares" where "app_id" =',
+        get rows() {
+          return links.splice(0, 10);
+        },
+      },
+    ];
     await uninstallPhotos();
+    // At most ten links in one transaction, because each takes its picture along.
+    const batches = state.queries.filter((q) =>
+      q.text.startsWith('delete from "public_sharing"."public_shares" where "id" in'),
+    );
+    expect(batches.map((q) => q.params.length)).toEqual([10, 10, 3]);
     for (const table of [
-      '"public_sharing"."public_shares"',
       '"public_sharing"."app_capabilities"',
       '"delegation"."grants"',
       '"delegation"."refresh_tokens"',

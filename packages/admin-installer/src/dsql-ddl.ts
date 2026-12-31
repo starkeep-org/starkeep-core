@@ -934,8 +934,9 @@ export async function runAppUninstallDdl(
       // reads through the creating app's role and grants, so with the app gone
       // nothing could serve the link, and a reinstall must not bring back a
       // link the person may have forgotten.
-      await db.deleteFrom("public_sharing.public_shares").where("app_id", "=", appId).execute();
+      // The capability goes first, so no new link arrives between the batches.
       await db.deleteFrom("public_sharing.app_capabilities").where("app_id", "=", appId).execute();
+      await deletePublicShares(db, appId);
       // An app's delegations end with it, as its public shares do. A
       // reinstall must not bring back an outside client's access. The rows'
       // stored Cognito refresh tokens stay valid at Cognito until they expire,
@@ -962,6 +963,33 @@ export async function runAppUninstallDdl(
       await db.destroy().catch(() => {});
     }
   });
+}
+
+/**
+ * How many links one transaction deletes. Each takes its preview picture of up
+ * to 600 KB along, and Aurora DSQL changes 10 MiB at most in one transaction.
+ */
+const SHARES_PER_DELETE = 10;
+
+/** Delete every public link of an app, with the pictures that hang on them. */
+async function deletePublicShares(db: Kysely<DdlDb>, appId: string): Promise<void> {
+  for (;;) {
+    const batch = await db
+      .selectFrom("public_sharing.public_shares")
+      .select("id")
+      .where("app_id", "=", appId)
+      .limit(SHARES_PER_DELETE)
+      .execute();
+    if (batch.length === 0) return;
+    await db
+      .deleteFrom("public_sharing.public_shares")
+      .where(
+        "id",
+        "in",
+        batch.map((share) => share.id),
+      )
+      .execute();
+  }
 }
 
 /**
