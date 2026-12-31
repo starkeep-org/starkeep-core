@@ -3474,6 +3474,7 @@ Scenario: [CLOUD-SETUP-850] A cloud operator who changes to a second domain find
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the sign-in page from the first name over the AWS address to the second (CLOUD-SETUP-850)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > kept sign-ins open during the first setup, the change and the removal (CLOUD-SETUP-850)"
   # Note: AWS allows one own sign-in address per cloud, so the first address goes before the second one exists. The AWS address serves sign-ins in between.
+  # Note: Known gap (STA-640): for about two minutes after a setup or a change, a sign-in from a consent page can end on an AWS error page. The original link works again afterwards. The live suite met the gap in one of eight setups and changes.
   Given the sign-in page answers on "auth.photos.example.com"
   When the cloud operator sets up "pics.example.com" and the update runs
   Then members can sign in at every moment of the change
@@ -3651,6 +3652,7 @@ Scenario: [CLOUD-SETUP-869] A cloud operator who changes to a second domain find
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > reads a changed parameter within the margin of the installer's wait (CLOUD-SETUP-869)"
   # Note: The installer's unit test follows a link after each step, for each earlier state that a copy of the cloud data server may still hold. The live suite opens the page throughout a real setup, change and removal.
   # Note: The gateway's own address serves the pages between the two domains.
+  # Note: Known gap (STA-640): for about two minutes after a setup or a change, a sign-in from a consent page can end on an AWS error page. The original link works again afterwards. The live suite met the gap in one of eight setups and changes.
   Given the consent pages answer on "connect.photos.example.com" through the account's Route53 zone
   When the cloud operator changes the domain to "pics.example.com" and the update finishes
   Then links to the consent and connections pages open them on "connect.pics.example.com"
