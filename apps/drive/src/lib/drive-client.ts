@@ -10,7 +10,11 @@
  * per-app access path as any installed app.
  */
 
-import { LOCAL_TABLES } from "@starkeep/protocol-primitives";
+import {
+  FILES_STAY_HERE_MESSAGE,
+  LOCAL_TABLES,
+  type LibrarySync,
+} from "@starkeep/protocol-primitives";
 import { DatabaseSync } from "node:sqlite";
 import { dataDbPath, signRequest } from "@starkeep/app-client";
 import {
@@ -486,6 +490,24 @@ export class CloudUnavailableError extends Error {
   }
 }
 
+/** The account has no common data, so its files stay on this computer. */
+export class FilesStayHereError extends Error {
+  constructor() {
+    super(FILES_STAY_HERE_MESSAGE);
+    this.name = "FilesStayHereError";
+  }
+}
+
+/** Whether the account that the computer syncs as has no library in the cloud. */
+async function filesStayHere(): Promise<boolean> {
+  try {
+    const { library } = await ldsGet<{ library?: LibrarySync }>("/sync/status");
+    return library?.syncs === false;
+  } catch {
+    return false;
+  }
+}
+
 async function ldsGetCloud<T>(path: string): Promise<T> {
   const secret = readDriveSecret();
   if (!secret) throw new DriveNotInstalledError();
@@ -502,6 +524,7 @@ async function ldsGetCloud<T>(path: string): Promise<T> {
     } catch {
       /* non-JSON body */
     }
+    if (await filesStayHere()) throw new FilesStayHereError();
     // 5xx here means "cloud not configured / not signed in / unreachable" —
     // surface it softly so the caller can still render the local view.
     if (res.status >= 500) throw new CloudUnavailableError(message);

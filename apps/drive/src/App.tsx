@@ -211,11 +211,16 @@ export function App() {
         lets you put one back. Links lists the files you have shared with a public link.
       </p>
 
-      {cloud && !cloud.available && (
-        <div className="notice warn">
-          Showing local data only — cloud view unavailable
-          {cloud.error ? `: ${cloud.error}` : "."}
-        </div>
+      {cloud?.filesStayHere ? (
+        <div className="notice">{cloud.error}</div>
+      ) : (
+        cloud &&
+        !cloud.available && (
+          <div className="notice warn">
+            Showing local data only — cloud view unavailable
+            {cloud.error ? `: ${cloud.error}` : "."}
+          </div>
+        )
       )}
 
       <div className="toolbar">

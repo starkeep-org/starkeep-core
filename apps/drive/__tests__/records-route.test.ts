@@ -197,6 +197,7 @@ describe("GET /api/records, the cloud half is best-effort", () => {
     expect(statusOf(body)).toEqual({ a: "unknown" });
     expect(body.cloud).toEqual({
       configured: true,
+      filesStayHere: false,
       available: false,
       error: "cloud request failed: fetch failed",
     });

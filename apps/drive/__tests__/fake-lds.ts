@@ -21,6 +21,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { rmSync, writeFileSync } from "node:fs";
 import { configPath, dataDbPath } from "@starkeep/app-client";
+import { NO_COMMON_DATA, NO_COMMON_DATA_MESSAGE } from "@starkeep/protocol-primitives";
 import {
   DummyDriver,
   Kysely,
@@ -94,9 +95,10 @@ export interface FakeShare {
 
 /**
  * How the cloud looks from this computer: no cloud configured, a cloud that
- * cannot be reached, or a cloud the computer is signed in to.
+ * cannot be reached, a cloud the computer is signed in to, or the same with an
+ * account that has no common data.
  */
-export type CloudState = "none" | "unreachable" | "signed-in";
+export type CloudState = "none" | "unreachable" | "signed-in" | "no-common-data";
 
 export class FakeLds {
   /** False: the data server is stopped, so every request is refused. */
@@ -135,6 +137,18 @@ export class FakeLds {
         ),
         url,
         (r) => ({ state: this.bytesHere.has(r.id) ? "instant" : "absent" }),
+      );
+    }
+    if (path === "/sync/status" && method === "GET") {
+      return Response.json(
+        this.cloud === "none"
+          ? {}
+          : {
+              library:
+                this.cloud === "no-common-data"
+                  ? { syncs: false, reason: "no-common-data" }
+                  : { syncs: true },
+            },
       );
     }
     if (path === "/data/trash" && method === "GET") {
@@ -221,6 +235,12 @@ export class FakeLds {
       );
     }
     this.cloudRequests.push(url);
+    if (this.cloud === "no-common-data") {
+      return Response.json(
+        { error: NO_COMMON_DATA_MESSAGE, code: NO_COMMON_DATA },
+        { status: 403, statusText: "Forbidden" },
+      );
+    }
     return this.cloudAnswer(cloudPath, method, url, init);
   }
 

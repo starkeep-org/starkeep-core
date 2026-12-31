@@ -7,6 +7,7 @@ import { cloudBaseUrl } from "./cloud-address";
 import {
   cloudRecordsByIds,
   DriveNotInstalledError,
+  FilesStayHereError,
   ID_BATCH,
   localRecordsByIds,
   type CloudAvailabilityState,
@@ -39,16 +40,23 @@ export interface CloudInfo {
   /** False on a computer without a cloud, whose files have no cloud state to wait for. */
   configured: boolean;
   available: boolean;
+  /** True when the account has no common data, so no file has a cloud state either. */
+  filesStayHere: boolean;
   error: string | null;
 }
 
-export function cloudInfo(error: string | null): CloudInfo {
+/** What `failure`, or null for an answer, says about the cloud. */
+export function cloudInfo(failure: Error | null): CloudInfo {
   return {
-    configured: error === null || cloudBaseUrl() !== null,
-    available: error === null,
-    error,
+    configured: failure === null || cloudBaseUrl() !== null,
+    available: failure === null,
+    filesStayHere: failure instanceof FilesStayHereError,
+    error: failure?.message ?? null,
   };
 }
+
+export const asError = (err: unknown): Error =>
+  err instanceof Error ? err : new Error(String(err));
 
 /**
  * Build the rows of the given records, in the order given.
@@ -66,7 +74,7 @@ export async function rowsFor(
   listed: ReadonlyMap<string, CloudRecord> = new Map(),
 ): Promise<{ rows: LibraryRow[]; cloud: CloudInfo }> {
   const rows: LibraryRow[] = [];
-  let error: string | null = null;
+  let error: Error | null = null;
   for (let start = 0; start < ids.length; start += ID_BATCH) {
     const batch = ids.slice(start, start + ID_BATCH);
     const [local, cloud] = await Promise.all([
@@ -76,16 +84,15 @@ export async function rowsFor(
       error === null
         ? cloudRecordsByIds(batch).catch((err: unknown) => {
             if (err instanceof DriveNotInstalledError) throw err;
-            error = err instanceof Error ? err.message : String(err);
+            error = asError(err);
             return null;
           })
         : null,
     ]);
     const localById = new Map(local.map((r) => [r.id, r]));
     const cloudById = new Map((cloud ?? []).map((r) => [r.id, r]));
-    const silent: CloudAnswer = {
-      kind: cloudInfo(error).configured ? "no-answer" : "no-cloud",
-    };
+    const { configured, filesStayHere } = cloudInfo(error);
+    const silent: CloudAnswer = { kind: configured && !filesStayHere ? "no-answer" : "no-cloud" };
     for (const id of batch) {
       const here = localById.get(id) ?? null;
       const there = cloudById.get(id) ?? null;

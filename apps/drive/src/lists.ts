@@ -18,6 +18,7 @@ export interface DriveRecord extends ShareableRecord {
 export interface CloudInfo {
   configured: boolean;
   available: boolean;
+  filesStayHere?: boolean;
   error?: string | null;
 }
 

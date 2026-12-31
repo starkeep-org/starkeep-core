@@ -818,6 +818,29 @@ describe("against Drive's own routes and a fake data server", () => {
     expect(pageText()).toMatch(/Showing local data only — cloud view unavailable: \S/);
   });
 
+  it("says that files stay here for an account without common data, and lists them until the cloud takes them (DRIVE-1145)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      writeCloudConfig();
+      lds.cloud = "no-common-data";
+      fileOnBothSides("report.pdf");
+      render(<DrivePage />);
+
+      expect(await syncColumn("report.pdf")).toBe("Local only");
+      expect(pageText()).toContain(
+        "This account has no common data. Files on this computer stay here.",
+      );
+      expect(pageText()).not.toContain("cloud view unavailable");
+
+      lds.cloud = "signed-in";
+      await vi.advanceTimersByTimeAsync(30_000);
+      await waitFor(async () => expect(await syncColumn("report.pdf")).toBe("Synced"));
+      expect(pageText()).not.toContain("no common data");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never says Synced on a file whose upload has not finished, and says it once the upload has (DRIVE-077)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

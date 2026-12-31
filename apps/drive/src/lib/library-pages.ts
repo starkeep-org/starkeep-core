@@ -29,7 +29,7 @@ import {
   type CloudRecord,
   type DriveRecord,
 } from "./drive-client";
-import { cloudInfo, rowsFor, type CloudInfo, type LibraryRow } from "./library-rows";
+import { asError, cloudInfo, rowsFor, type CloudInfo, type LibraryRow } from "./library-rows";
 
 /** How many files a page shows, so that one request asks the cloud about all of them. */
 export const PAGE_SIZE = ID_BATCH;
@@ -75,7 +75,7 @@ const START: Reached = { token: null, at: null, done: false };
 
 export async function readPage(type?: string, from?: Position): Promise<LibraryPage> {
   let { local, cloud, held } = from ?? { local: START, cloud: START, held: [] };
-  let cloudError: string | null = null;
+  let cloudError: Error | null = null;
 
   const readLocal = async () => {
     const page = await listRecords(PAGE_SIZE, local.token, type);
@@ -87,7 +87,7 @@ export async function readPage(type?: string, from?: Position): Promise<LibraryP
   };
   const readCloud = async () => {
     const page = await listCloudRecords(cloud.token, type).catch((err: unknown) => {
-      cloudError = err instanceof Error ? err.message : String(err);
+      cloudError = asError(err);
       return null;
     });
     if (!page) return;
@@ -219,9 +219,9 @@ export async function refreshPages({
     token = page.nextCursor;
   } while (token !== null && delivered(local.at(-1)!));
 
-  let cloudError: string | null = null;
+  let cloudError: Error | null = null;
   const listed = await listCloudRecords(null, type).catch((err: unknown) => {
-    cloudError = err instanceof Error ? err.message : String(err);
+    cloudError = asError(err);
     return null;
   });
   const cloudOnly = await unknownHere(listed?.records ?? []);

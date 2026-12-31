@@ -17,7 +17,7 @@ export type CloudAnswer =
   | { kind: "answered"; record: CloudRecord | null }
   /** A cloud is set up and gave no answer: offline, signed out, or failing. */
   | { kind: "no-answer" }
-  /** This computer has no cloud. */
+  /** This computer has no cloud, or its account has no common data there. */
   | { kind: "no-cloud" };
 
 export function syncStatus(local: DriveRecord | null, cloud: CloudAnswer): SyncStatus {
