@@ -32,6 +32,7 @@ export async function createCloudSchema(pg: PGlite): Promise<void> {
     ALTER TABLE common_data.app_label_keys SET SCHEMA platform;
     ALTER TABLE common_data.app_mobile_identities SET SCHEMA platform;
     ALTER TABLE common_data.app_registry SET SCHEMA platform;
+    ALTER TABLE platform.app_registry ADD COLUMN public_link_page text;
     ALTER TABLE common_data.app_syncable_namespaces SET SCHEMA platform;
     ALTER TABLE platform.app_syncable_namespaces ADD COLUMN shared_tables_json text;
     ALTER TABLE platform.app_syncable_namespaces ADD COLUMN shared_files_enabled boolean;

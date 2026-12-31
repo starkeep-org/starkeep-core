@@ -49,6 +49,7 @@ import {
 } from "./app-creds";
 import { tableChangeProblems } from "@starkeep/admin-manifest/table-changes";
 import { appTablesRefusal, tablesOfApp } from "./cloud-app-tables";
+import { PUBLIC_LINK_PAGE_MIGRATION_ID } from "./dsql-migrations/catalog";
 import {
   ensureAppSignIn,
   runAppInstallDdl,
@@ -70,6 +71,7 @@ import {
   type ComputeContext,
   type InstallReceipt,
 } from "./compute-stack";
+import { readPublicLinkPage } from "./public-link-page";
 import { createDsqlRegistry, type AppSurface, type Registry } from "./registry";
 import type { AddressChoice } from "./own-address-sync";
 import {
@@ -363,6 +365,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // Read before any step, so a bundle the installer would refuse changes
   // nothing: a missing bundleAssetsDir, or a file too large for the Lambda to serve.
   const staticAssets = web && zipBuffer ? collectStaticAssets(manifest, zipBuffer) : [];
+  const linkPage = web && zipBuffer ? readPublicLinkPage(manifest, zipBuffer) : undefined;
   // Which side of the app assets bucket this install is on. An install whose
   // manifest does not use the bucket deletes whatever the bucket still holds
   // for the app, because those files are public paths no manifest names. The
@@ -373,6 +376,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   const usesAssetsBucket = web && manifestUsesAppAssetsBucket(manifest);
   // Before the first change: an install that the cloud's database cannot hold
   // would stop halfway through its tables.
+  const database = await registry.cloudTables();
   const refusal = appTablesRefusal(
     {
       appId,
@@ -380,7 +384,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
       personal: tablesOfApp(ir.appSpecificSyncable, ir.appSharedData?.files === "everyone"),
       shared: (ir.appSharedData?.tables ?? []).map((table) => table.name),
     },
-    await registry.cloudTables(),
+    database,
   );
   if (refusal) throw new Error(refusal);
   const problems = tableChangeProblems(
@@ -819,15 +823,22 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     );
   }
 
+  const storedLinkPage =
+    linkPage !== undefined && database.upgrades.includes(PUBLIC_LINK_PAGE_MIGRATION_ID)
+      ? [linkPage]
+      : [];
   // alwaysRun: the row records which surfaces are installed, and an install
-  // that adds a surface to an installed app must record it.
+  // that adds a surface to an installed app must record it. The page of the
+  // public links goes with the manifest that declares it, after the upload of
+  // the script files that it names. A cloud database without the upgrade keeps
+  // none, and the app's own page then opens each link.
   await runStep(
     registry,
     appId,
     "install",
     "register_app",
     done,
-    () => registry.registerApp(manifest, appId, surfaces, webSourceHash, source),
+    () => registry.registerApp(manifest, appId, surfaces, webSourceHash, source, ...storedLinkPage),
     { alwaysRun: true },
   );
 

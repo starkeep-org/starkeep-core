@@ -206,6 +206,24 @@ describe("the registry's surfaces", () => {
     expect((await registry.listInstalledApps()).map((a) => a.appId)).toEqual(["photos"]);
   });
 
+  it("stores the page of an app's public links with an install, and keeps it when an install brings none", async () => {
+    const page = async () =>
+      (
+        await state.pg.query<{ public_link_page: string | null }>(
+          "SELECT public_link_page FROM platform.app_registry WHERE app_id = 'photos'",
+        )
+      ).rows[0]!.public_link_page;
+    const install = (...html: string[]) =>
+      registry.registerApp(photos, "photos", ["web"], null, null, ...html);
+    await install();
+    expect(await page()).toBeNull();
+    await install("<title>1</title>");
+    await install("<title>2</title>");
+    expect(await page()).toBe("<title>2</title>");
+    await registry.registerApp(photos, "photos", ["mobile"]);
+    expect(await page()).toBe("<title>2</title>");
+  });
+
   // Admin compares the commit with the app folder's to tell whether the cloud
   // web app runs the folder's code. Only a web install deploys that code.
   it("records the web install's source commit, and keeps it through a mobile registration", async () => {

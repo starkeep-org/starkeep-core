@@ -11,6 +11,7 @@
  * tests in this file — every case uses a distinct appId except the two cache
  * tests, which rely on reuse deliberately.
  */
+import { CLOUD_MIGRATION_CATALOG } from "../../../src/dsql-migrations/catalog.js";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand, ParameterNotFound } from "@aws-sdk/client-ssm";
@@ -122,7 +123,7 @@ describe("unauthenticated routes", () => {
       status: "ok",
       protocolVersion: PROTOCOL_VERSION,
       syncProtocolVersion: 2,
-      databaseUpgrade: "0011_public_share_previews",
+      databaseUpgrade: CLOUD_MIGRATION_CATALOG.at(-1)!.id,
     });
   });
 
