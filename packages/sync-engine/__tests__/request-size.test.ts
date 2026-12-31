@@ -81,7 +81,8 @@ async function laptopAndCloud() {
 describe("a device's request", () => {
   it("holds photos with long metadata and their labels within the limit", async () => {
     const { laptop, cloud, clock, engine, sizes, addPhoto, label } = await laptopAndCloud();
-    const text = "x".repeat(200_000);
+    // 50 photos fill two requests and a half.
+    const text = "x".repeat(MAX_REQUEST_BYTES / 20);
     const ids: StarkeepId[] = [];
     for (let i = 0; i < 50; i += 1) {
       const id = await addPhoto(`${i}${text}`);
@@ -106,7 +107,8 @@ describe("a device's request", () => {
     const ids: StarkeepId[] = [];
     for (let i = 0; i < 5; i += 1) ids.push(await addPhoto());
     const at = clock.now();
-    await laptop.upsertLabels(ids.map((id) => label(id, "x".repeat(1_000_000), at)));
+    const text = "x".repeat(MAX_REQUEST_BYTES / 4);
+    await laptop.upsertLabels(ids.map((id) => label(id, text, at)));
     const newer = await addPhoto();
 
     expect(await engine.sync()).toMatchObject({ complete: true });
