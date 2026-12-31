@@ -38,7 +38,8 @@ import {
 import { SITE_HEADERS_FUNCTION_CODE } from "../src/builtin-programs/site-headers-function";
 import { COMMON_DATA_HEADERS_FUNCTION_CODE } from "../src/builtin-programs/common-data-headers-function";
 import { SITE_PATHS_FUNCTION_CODE } from "../src/builtin-programs/site-paths-function";
-import { awaitsInArguments } from "./helpers/cf-function";
+import { awaitsInArguments, cfRequest, loadFunction, outcome } from "./helpers/cf-function";
+import { STEP_UPS } from "./helpers/step-up-addresses";
 
 interface CreatedResource {
   type: string;
@@ -422,6 +423,46 @@ describe("the address map and the host rules (STA-95, STA-409)", () => {
     expect(assets.inputs.code).toBe(appAssetHostFunctionCode(map, opts));
     expect(router.inputs.name).toBe("starkeep-signed-out-redirect");
     expect(assets.inputs.name).toBe("starkeep-app-asset-host");
+  });
+});
+
+describe("every way from the edge to the gateway", () => {
+  interface Way extends CacheBehavior {
+    functionAssociations?: { eventType: string; functionArn: string }[];
+  }
+
+  /** Each behavior whose origin, or an origin of its group, is not a bucket. */
+  function waysToGateway(): Way[] {
+    const { origins, originGroups = [] } = distribution.inputs as {
+      origins: { originId: string; originAccessControlId?: string }[];
+      originGroups?: { originId: string; members: { originId: string }[] }[];
+    };
+    const leads = (id: string): boolean => {
+      const group = originGroups.find((g) => g.originId === id);
+      if (group) return group.members.some((m) => leads(m.originId));
+      return origins.find((o) => o.originId === id)!.originAccessControlId === undefined;
+    };
+    return [defaultBehavior, ...orderedBehaviors].filter((b) => leads(b.targetOriginId));
+  }
+
+  it("answers 404 to an address that holds a step up (ACCESS-1170)", async () => {
+    const ways = waysToGateway();
+    expect(ways).toContain(defaultBehavior);
+    expect(ways).toContain(behaviorFor("/public-shares/*"));
+    for (const way of ways) {
+      const pattern = way.pathPattern ?? "/*";
+      const viewer = way.functionAssociations?.find((f) => f.eventType === "viewer-request");
+      const fn = created.find((r) => viewer?.functionArn === `arn:fake:${r.name}`);
+      expect(fn, `${pattern} runs a function on each request`).toBeDefined();
+      const handler = loadFunction(fn!.inputs.code as string);
+      for (const segment of STEP_UPS) {
+        for (const inside of [`x/${segment}/x`, `x/file/${segment}`]) {
+          const uri = pattern.replaceAll("?", "A").replace("*", () => inside);
+          const request = cfRequest(uri, { host: "d111.cloudfront.net" });
+          expect(outcome(await handler({ request })), uri).toBe(404);
+        }
+      }
+    }
   });
 });
 
