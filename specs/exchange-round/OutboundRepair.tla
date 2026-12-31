@@ -40,8 +40,8 @@
 (* large row, the minute between two tries, a device that restarts before  *)
 (* every sync and so forgets its tries, a large row that gets shorter      *)
 (* (ExchangeRound.tla), a file lost alone (no check sees it), files kept   *)
-(* out of the cloud, discovery in pages, and two immediate sendings at     *)
-(* once.                                                                   *)
+(* out of the cloud, discovery in pages, and two files on their way at     *)
+(* once. An arrival only adds a file under the key of its content.         *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
@@ -433,9 +433,9 @@ RestStillGoes ==
     /\ t \in crow \/ t > Max(crow)
     /\ t \in crow \cap Files => t \in cfile \/ t \in queue \/ t > ReadFrom \/ t > cbytes
 
-\* A file that the cloud held is still there, unless the cloud lost it. An older
-\* version that arrives late therefore replaces no newer one.
-NoFileReplaced == had \subseteq cfile \cup gone
+\* The file of a row's present version stays in the cloud once it is there, unless
+\* the cloud lost it. An older version that arrives late replaces no newer one.
+NoFileReplaced == had \cap Rows \subseteq cfile \cup gone
 
 \* Every repair ends, whatever the uploads do.
 RepairEnds == []<>(floor = None)
