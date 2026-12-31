@@ -10,6 +10,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const rows = new Set<string>();
 const statements: Array<{ sql: string; params: unknown[] }> = [];
+/** What the database answers to the next statement instead of running it. */
+let refusal: Error | null = null;
 
 vi.mock("../src/lib/installer-dsql", async () => {
   const { Kysely, PostgresAdapter, DummyDriver, PostgresIntrospector, PostgresQueryCompiler } =
@@ -29,6 +31,11 @@ vi.mock("../src/lib/installer-dsql", async () => {
       pool: {
         async query(sql: string, params: unknown[]) {
           statements.push({ sql, params });
+          if (refusal) {
+            const err = refusal;
+            refusal = null;
+            throw err;
+          }
           if (sql.startsWith("insert")) rows.add(params[0] as string);
           if (sql.startsWith("delete")) rows.delete(params[0] as string);
           return { rows: sql.startsWith("select") ? [...rows].map((app_id) => ({ app_id })) : [] };
@@ -39,7 +46,7 @@ vi.mock("../src/lib/installer-dsql", async () => {
   };
 });
 
-const { driveCapability } = await import("../src/routes/public-shares");
+const { driveCapability, revoke } = await import("../src/routes/public-shares");
 
 function post(body: Record<string, unknown>) {
   return driveCapability(
@@ -53,6 +60,32 @@ function post(body: Record<string, unknown>) {
 beforeEach(() => {
   rows.clear();
   statements.length = 0;
+});
+
+describe("the operator's end of a public link", () => {
+  const end = () =>
+    revoke(
+      new Request("http://localhost/api/public-shares/revoke", {
+        method: "POST",
+        body: JSON.stringify({ id: "s1" }),
+      }),
+    );
+
+  it("tries again when a picture for the link arrives in the same moment", async () => {
+    refusal = Object.assign(new Error("change conflicts with another transaction (OC000)"), {
+      code: "40001",
+    });
+    const res = await end();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ revoked: "s1" });
+    expect(statements.map((s) => s.params)).toEqual([["s1"], ["s1"]]);
+  });
+
+  it("says at once that the database refused for another reason", async () => {
+    refusal = new Error("permission denied");
+    expect((await end()).status).toBe(502);
+    expect(statements).toHaveLength(1);
+  });
 });
 
 describe("the Drive public-link switch", () => {
