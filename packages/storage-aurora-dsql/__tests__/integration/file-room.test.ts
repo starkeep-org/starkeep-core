@@ -100,6 +100,8 @@ it("counts and finds the same files as a plain list of rules, over random files 
     const room = new DsqlFileRoom(client(), "league");
     const sum = all.reduce((n, f) => (f.removed === null ? n + f.bytes : n), 0);
     expect(await room.totalBytes(), `round ${round}`).toBe(sum);
+    const taking = new Set(all.filter((f) => f.removed === null).map((f) => f.ownerId));
+    expect((await room.owners()).sort(), `round ${round}`).toEqual([...taking].sort());
     const old = all.filter(isLeftover);
     met.leftovers += old.length;
     expect(names(await room.leftovers(100)), `round ${round}`).toEqual(names(old));
@@ -137,10 +139,29 @@ it("reads sizes, owners and IDs alone", async () => {
   const room = new DsqlFileRoom(client(), "league");
   await room.totalBytes();
   await room.leftovers(20);
-  expect(statements).toHaveLength(2);
+  await room.owners();
+  expect(statements).toHaveLength(3);
   for (const sql of statements) {
     expect(sql).not.toMatch(/mime_type|content_hash|created_by/);
   }
+});
+
+it("removes all files of one group in batches, and none of another", async () => {
+  const [trip, garden] = [`set-${randomUUID()}`, `set-${randomUUID()}`];
+  const ids = Array.from({ length: 5 }, () => randomUUID());
+  for (const [i, id] of ids.entries()) {
+    const file = { id, bytes: 5, started: 9, kept: i % 2 ? 3 : null, removed: null };
+    for (const ownerId of [trip, garden]) await store("league", { ...file, ownerId });
+  }
+  const inTrip = new DsqlSharedFiles(client(), "league", trip);
+  const removed = [await inTrip.removeAll(3), await inTrip.removeAll(3), await inTrip.removeAll(3)];
+  expect(removed.map((batch) => batch.length)).toEqual([3, 2, 0]);
+  expect(removed.flat().sort()).toEqual([...ids].sort());
+  const room = new DsqlFileRoom(client(), "league");
+  expect(await room.owners()).toEqual([garden]);
+  expect(await room.totalBytes()).toBe(25);
+  expect((await inTrip.keptTypes(ids)).size).toBe(0);
+  expect((await new DsqlSharedFiles(client(), "league", garden).keptTypes(ids)).size).toBe(2);
 });
 
 it("reaches one group through its own class", async () => {

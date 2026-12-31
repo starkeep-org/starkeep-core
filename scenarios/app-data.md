@@ -1815,6 +1815,7 @@ Scenario: [APP-DATA-1186] A member who deletes a project closes its files for ev
 @cloud
 Scenario: [APP-DATA-1187] A member attaches files again after the deletion of a project whose files had filled the app
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "the files of a deleted group > leave the room of the app for the files of other groups (APP-DATA-1187)"
   # Note: The storage of a real deployment keeps the deleted files as earlier versions, as for a file that somebody removes alone.
   Given the files of the member's project "Trip" take almost all the room that the app has for files
   And another member cannot attach a picture to a task of the project "Garden", because the room is full

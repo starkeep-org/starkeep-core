@@ -53,7 +53,7 @@ import {
   type SetRequestInput,
   type SharedTables,
 } from "./app-shared-data.js";
-import { fileRequestOf } from "./app-shared-files.js";
+import { fileRequestOf, removeFilesWithGroup } from "./app-shared-files.js";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
 import type { GroupScope, GroupsScope, SetScope } from "./request-scope.js";
 
@@ -159,6 +159,9 @@ async function answerGroup(
   if (person === undefined) {
     return overTheLists(async () => {
       await deleteGroup(await connections.openPlatform(), group);
+      const { openFiles, openLeftovers, openPlatform } = connections;
+      const { client } = tables;
+      await removeFilesWithGroup(scope, { client, openFiles, openLeftovers, openPlatform });
       return ok({});
     });
   }
