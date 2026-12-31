@@ -66,7 +66,7 @@ import {
   type StarkeepId,
   type VariantCandidate,
 } from "@starkeep/protocol-primitives";
-import { postgresCompiler, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
+import { postgresCompiler, withOccRetry, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import {
   LABEL_QUERY_TARGET,
   labelPageFrom,
@@ -422,20 +422,22 @@ export async function updateOwnedShare(
   );
 }
 
+/**
+ * End the owner's link. A picture that arrives in the same moment makes the
+ * database refuse one of the two, so the deletion runs again.
+ */
 export async function deleteOwnedShare(
   client: DatabaseClient,
   owner: { appId: string; userId: string },
   id: string,
 ): Promise<void> {
-  await run(
-    client,
-    compiler
-      .deleteFrom(SHARES_TABLE)
-      .where("id", "=", id)
-      .where("owner_user_id", "=", owner.userId)
-      .where("app_id", "=", owner.appId)
-      .compile(),
-  );
+  const query = compiler
+    .deleteFrom(SHARES_TABLE)
+    .where("id", "=", id)
+    .where("owner_user_id", "=", owner.userId)
+    .where("app_id", "=", owner.appId)
+    .compile();
+  await withOccRetry("public-shares", () => run(client, query));
 }
 
 /** A fresh share, ready to insert. */

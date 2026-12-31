@@ -20,6 +20,7 @@
  * DELETE on the table. The switch starts off.
  */
 
+import { retryOnDsqlConflict } from "@starkeep/admin-installer/retry-on-access-denied";
 import { DRIVE_APP_ID } from "../lib/app-types";
 import { compiler, openInstallerPool } from "../lib/installer-dsql";
 
@@ -96,7 +97,8 @@ export async function revoke(req: Request) {
       return Response.json({ error: "id is required" }, { status: 400 });
     }
     const q = compiler.deleteFrom("public_sharing.public_shares").where("id", "=", id).compile();
-    await pool.query(q.sql, [...q.parameters]);
+    // A picture that arrives in the same moment makes the database refuse one of the two.
+    await retryOnDsqlConflict("end a public link", () => pool.query(q.sql, [...q.parameters]));
     return Response.json({ revoked: id });
   } catch (err) {
     return Response.json(

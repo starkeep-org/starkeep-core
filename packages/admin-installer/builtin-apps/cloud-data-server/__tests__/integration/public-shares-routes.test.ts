@@ -1412,6 +1412,42 @@ describe("the picture that a chat shows for a link", () => {
     expect(await picture(link.linkToken)).toEqual(nothing);
   });
 
+  /** The database refuses the next statement that starts so, once, because another device came first. */
+  function conflictAt(statement: string) {
+    beforeStatement = (text) => {
+      if (!text.startsWith(statement)) return;
+      beforeStatement = null;
+      throw Object.assign(new Error("change conflicts with another transaction (OC000)"), {
+        code: "40001",
+      });
+    };
+  }
+
+  it("cannot keep the owner from the link when it arrives in the same moment", async () => {
+    const { original, link } = await albumWithPicture();
+    const { version } = link.preview!;
+
+    // An extended lifetime, a new address and a new picture end at the commit.
+    for (const body of [
+      { lifetime: "1d" },
+      { rotateLink: true },
+      { preview: pictureOf(original, png()), seenPreviewVersion: version },
+    ]) {
+      conflictAt("COMMIT");
+      expect((await change(link.id, body)).status, JSON.stringify(body)).toBe(200);
+      expect(beforeStatement).toBeNull();
+    }
+    conflictAt("COMMIT");
+    const second = await share(A, { preview: pictureOf(original) });
+
+    conflictAt('delete from "public_sharing"."public_shares"');
+    expect((await call(A, "DELETE", `/data/public-shares/${link.id}`)).status).toBe(200);
+    expect(beforeStatement).toBeNull();
+    const left = (await call(A, "GET", "/data/public-shares")).body["publicShares"] as Link[];
+    expect(left.map(({ id }) => id)).toEqual([second.id]);
+    expect(await stored()).toEqual({ pictures: 1, files: 1 });
+  });
+
   it("is refused when it arrives while the link stops", async () => {
     const { original } = await albumWithOnePhoto();
     const link = await share();
