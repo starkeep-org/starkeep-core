@@ -103,4 +103,17 @@ describe("deletionSummary", () => {
     expect(alone).toContain("Deleting it removes 3 rows and the files from the cloud");
     expect(deletionSummary(COUNTS)).not.toContain("all users keep together");
   });
+
+  it("counts the files in groups apart from both (APP-LIFE-1192)", async () => {
+    const groupFiles = { count: 1200, totalBytes: 9000 };
+    const counts = { ...COUNTS, sharedFiles: { count: 7, totalBytes: 1500 }, groupFiles };
+    const lines = deletionSummary(counts).split("\n");
+    expect(lines).toContain("  files: 2 (10 bytes)");
+    expect(lines).toContain("  files that all users keep together: 7 (1,500 bytes)");
+    expect(lines).toContain("  files in groups of the app's users: 1,200 (9,000 bytes)");
+    const alone = deletionSummary({ ...counts, files: null, sharedFiles: null });
+    expect(alone).toContain("Deleting it removes 3 rows and the files from the cloud");
+    expect(alone).not.toContain("all users keep together");
+    expect(deletionSummary(COUNTS)).not.toContain("groups");
+  });
 });

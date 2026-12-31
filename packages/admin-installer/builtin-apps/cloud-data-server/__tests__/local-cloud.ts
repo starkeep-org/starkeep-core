@@ -19,7 +19,7 @@ import { vi } from "vitest";
 import { signedFetch, type SharedDataCaller } from "@starkeep/app-client";
 import type { AppSharedTable, SyncableTable } from "@starkeep/admin-manifest";
 import { dropAllUserSchemas } from "../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
-import { runAppInstallDdl } from "../../../src/dsql-ddl.js";
+import { runAppInstallDdl, runAppUninstallDdl } from "../../../src/dsql-ddl.js";
 import { initializeCloudSchema } from "../../../src/dsql-schema-init.js";
 import { __resetAccountAppsForTests } from "../src/account-apps.js";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
@@ -205,6 +205,8 @@ export async function openLocalCloud<P extends string>(
     files,
     s3,
     install,
+    /** An uninstall that keeps the app's data. */
+    uninstall: (appId: string) => runAppUninstallDdl(CLUSTER, appId, appId, [], false),
     allow,
 
     /** An empty cloud with the apps and the accounts. */
