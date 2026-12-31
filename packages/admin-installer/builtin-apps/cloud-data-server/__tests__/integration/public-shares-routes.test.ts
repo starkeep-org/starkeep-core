@@ -1159,13 +1159,6 @@ describe("a record share", () => {
   });
 });
 
-/**
- * An app's database role holds rights to the metadata tables of its own
- * categories alone (`runAppInstallDdl` in `admin-installer/src/dsql-ddl.ts`).
- * PGlite's own user passes every rights check, so these tests answer each
- * request as a role that holds the same rights to those tables as an install
- * gives.
- */
 describe("the picture that a chat shows for a link", () => {
   interface State {
     recordId: string;
@@ -1475,6 +1468,13 @@ describe("the picture that a chat shows for a link", () => {
   });
 });
 
+/**
+ * An app's database role holds rights to the metadata tables of its own
+ * categories alone (`runAppInstallDdl` in `admin-installer/src/dsql-ddl.ts`).
+ * PGlite's own user passes every rights check, so these tests answer each
+ * request as a role that holds the same rights to those tables as an install
+ * gives.
+ */
 describe("an app that may read some media types only (STA-477)", () => {
   const ROLE = "sktest_app_photos";
   const SCHEMAS = "common_data, platform, public_sharing, app_data";
