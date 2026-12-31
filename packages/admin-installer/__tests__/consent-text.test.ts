@@ -357,7 +357,12 @@ describe("consentDiffers on views of a library", () => {
 });
 
 describe("the consent to app shared data", () => {
-  type Table = { name: string; changeBy: "author" | "everyone"; offline?: boolean };
+  type Table = {
+    name: string;
+    changeBy: "author" | "everyone";
+    offline?: boolean;
+    in?: "groups";
+  };
   const RESULTS: Table = { name: "results", changeBy: "author" };
   const TODOS: Table = { name: "todos", changeBy: "everyone" };
   const league = (...tables: Table[]): ConsentManifest => ({
@@ -381,6 +386,36 @@ describe("the consent to app shared data", () => {
       "  - todos: every user can change and delete every entry.",
       '  - Accounts with "All apps" are users of League too.',
     ]);
+  });
+
+  it("tells the tables with groups from those of all users (APP-LIFE-962)", () => {
+    const LABELS = { name: "labels", changeBy: "everyone" } as const;
+    const TASKS = { name: "tasks", changeBy: "everyone", in: "groups" } as const;
+    const COMMENTS = { name: "comments", changeBy: "author", in: "groups" } as const;
+    const inGroups = [
+      "",
+      "Shared in groups:",
+      "  - Groups keep the entries of: tasks, comments. Any user of League can create a group, and this person chooses who reads and who changes its entries.",
+      "  - tasks: everyone who can write in a group can change and delete its entries.",
+      "  - comments: only the person who added an entry can change it. The owner of the group can delete it.",
+    ];
+    const users = '  - Accounts with "All apps" are users of League too.';
+    const linesOf = (...tables: Table[]) =>
+      consentLines(league(...tables), skip, { target: "cloud" }).slice(1);
+    expect(linesOf(LABELS, TASKS, COMMENTS)).toEqual([
+      "",
+      "Shared by all users:",
+      "  - All users of League read together: labels.",
+      "  - labels: every user can change and delete every entry.",
+      users,
+      ...inGroups,
+    ]);
+    expect(linesOf(TASKS, COMMENTS)).toEqual([...inGroups, users]);
+    // An update that opens a table to other people asks again.
+    const { in: _groups, ...ofAll } = TASKS;
+    expect(consentDiffers(league(LABELS), league(LABELS, TASKS))).toBe(true);
+    expect(consentDiffers(league(TASKS), league(ofAll))).toBe(true);
+    expect(consentDiffers(league(TASKS), league(TASKS))).toBe(false);
   });
 
   it("names the files that all users keep together, and who decides about them (APP-LIFE-780)", () => {

@@ -28,11 +28,12 @@ export interface ConsentManifest {
   };
 }
 
-/** A table that all users of the app keep together, with its rule. */
+/** A table that all users of the app, or of a group, keep together, with its rule. */
 export interface ConsentSharedTable {
   name: string;
   changeBy: "author" | "everyone";
   offline?: boolean;
+  in?: "groups";
 }
 
 /** What a member may show another member in the app, as the manifest lists it. */
@@ -278,28 +279,53 @@ export function libraryViewsConsent(
  * who counts as a user. Empty for an app without such tables.
  */
 export function sharedDataConsent(manifest: ConsentManifest): string[] {
-  const tables = manifest.infraRequirements?.appSharedData?.tables ?? [];
-  if (tables.length === 0) return [];
-  const app = manifest.name ?? manifest.id ?? "this app";
-  const copied = tables.filter((t) => t.offline === true).map((t) => t.name);
-  return [
-    `All users of ${app} read together: ${tables.map((t) => t.name).join(", ")}.`,
+  const shared = manifest.infraRequirements?.appSharedData;
+  const tables = (shared?.tables ?? []).filter((t) => t.in !== "groups");
+  const app = nameOf(manifest);
+  const copied = tables.filter((t) => t.offline === true);
+  const lines = [
+    ...(tables.length > 0 ? [`All users of ${app} read together: ${namesOf(tables)}.`] : []),
     ...tables.map(({ name, changeBy }) =>
       changeBy === "author"
         ? `${name}: only the person who added an entry can change it. An admin can delete it.`
         : `${name}: every user can change and delete every entry.`,
     ),
     ...(copied.length > 0
-      ? [`The computers of all users of ${app} keep a copy of: ${copied.join(", ")}.`]
+      ? [`The computers of all users of ${app} keep a copy of: ${namesOf(copied)}.`]
       : []),
-    ...(manifest.infraRequirements?.appSharedData?.files === "everyone"
+    ...(shared?.files === "everyone"
       ? [
           `All users of ${app} keep files together. ${app} decides who can open, add and remove a file.`,
         ]
       : []),
-    `Accounts with "All apps" are users of ${app} too.`,
+  ];
+  return lines.length > 0 ? [...lines, whoCountsAsUser(app)] : [];
+}
+
+/**
+ * What the cloud install's consent says about the tables whose entries belong to
+ * groups (APP-LIFE-962). Empty for an app without such tables.
+ */
+export function groupsConsent(manifest: ConsentManifest): string[] {
+  const tables = (manifest.infraRequirements?.appSharedData?.tables ?? []).filter(
+    (t) => t.in === "groups",
+  );
+  if (tables.length === 0) return [];
+  const app = nameOf(manifest);
+  return [
+    `Groups keep the entries of: ${namesOf(tables)}. Any user of ${app} can create a group, and this person chooses who reads and who changes its entries.`,
+    ...tables.map(({ name, changeBy }) =>
+      changeBy === "author"
+        ? `${name}: only the person who added an entry can change it. The owner of the group can delete it.`
+        : `${name}: everyone who can write in a group can change and delete its entries.`,
+    ),
+    ...(sharedDataConsent(manifest).length === 0 ? [whoCountsAsUser(app)] : []),
   ];
 }
+
+const nameOf = (manifest: ConsentManifest) => manifest.name ?? manifest.id ?? "this app";
+const namesOf = (tables: readonly ConsentSharedTable[]) => tables.map((t) => t.name).join(", ");
+const whoCountsAsUser = (app: string) => `Accounts with "All apps" are users of ${app} too.`;
 
 /** Whether a view that exists already opens anything under `next` that it does not open now. */
 function existingViewsOpenMore(
@@ -437,7 +463,12 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
     offlineCopy: m.infraRequirements?.offline?.replica === true,
     libraryViews: comparableViews(m.infraRequirements?.libraryViews),
     sharedTables: (m.infraRequirements?.appSharedData?.tables ?? [])
-      .map((t) => `${t.name} by ${t.changeBy}${t.offline === true ? " on computers" : ""}`)
+      .map(
+        (t) =>
+          `${t.name} by ${t.changeBy}${t.offline === true ? " on computers" : ""}${
+            t.in === "groups" ? " in groups" : ""
+          }`,
+      )
       .sort(),
     sharedFiles: m.infraRequirements?.appSharedData?.files === "everyone",
     fileAccess: (m.infraRequirements?.fileAccess ?? [])
@@ -486,6 +517,8 @@ export function consentLines(
     if (together.length > 0) {
       lines.push("", "Shared by all users:", ...together.map((l) => `  - ${l}`));
     }
+    const groups = groupsConsent(manifest);
+    if (groups.length > 0) lines.push("", "Shared in groups:", ...groups.map((l) => `  - ${l}`));
   }
   const dependencies = dependencyConsent(install);
   if (dependencies) lines.push("", dependencies);

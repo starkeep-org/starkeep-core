@@ -31,6 +31,7 @@ import {
   offlineConsent,
   publicSharingConsent,
   publicSiteConsent,
+  groupsConsent,
   sharedDataConsent,
   type AppSurface,
   type ConsentAddress,
@@ -108,6 +109,7 @@ export function ConsentDialog({
 
   const views = cloudLines ? libraryViewsConsent(entry.manifest, deployed) : [];
   const together = cloudLines ? sharedDataConsent(entry.manifest) : [];
+  const groups = cloudLines ? groupsConsent(entry.manifest) : [];
 
   const approve = async () => {
     if (quality && !draftsEqual(quality.draft, draftOf(quality.state.current))) {
@@ -233,6 +235,17 @@ export function ConsentDialog({
           <div className="border rounded-md p-3 text-sm flex flex-col gap-1">
             <span className="font-medium">Shared by all users</span>
             {together.map((line) => (
+              <span key={line} className="text-muted-foreground">
+                {line}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {showAccess && groups.length > 0 && (
+          <div className="border rounded-md p-3 text-sm flex flex-col gap-1">
+            <span className="font-medium">Shared in groups</span>
+            {groups.map((line) => (
               <span key={line} className="text-muted-foreground">
                 {line}
               </span>
