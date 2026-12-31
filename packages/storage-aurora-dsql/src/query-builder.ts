@@ -13,7 +13,7 @@ import {
   PostgresIntrospector,
   PostgresQueryCompiler,
 } from "kysely";
-import { OwnerScopePlugin } from "./owner-scope.js";
+import { OwnerScopePlugin, OwnersReadPlugin } from "./owner-scope.js";
 import { RecordTypeScopePlugin } from "./type-scope.js";
 
 // Compile-only Kysely instance (DummyDriver never executes). The dialect's
@@ -56,6 +56,14 @@ export type PostgresCompiler = Kysely<DB>;
  */
 export function ownerScopedCompiler(userId: string): PostgresCompiler {
   return compiler.withPlugin(new OwnerScopePlugin(userId));
+}
+
+/**
+ * The compiler for a read of one table over the rows of several owners. It
+ * writes nothing and joins nothing. See {@link OwnersReadPlugin}.
+ */
+export function ownersReadCompiler(ownerIds: readonly string[]): PostgresCompiler {
+  return compiler.withPlugin(new OwnersReadPlugin(ownerIds));
 }
 
 /**

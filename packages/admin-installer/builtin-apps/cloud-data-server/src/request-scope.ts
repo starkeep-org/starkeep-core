@@ -11,17 +11,21 @@
  * 5. Which library does the request reach? It is the person's own, or the one
  *    of a view that another person gave (STA-461). A view opens only while its
  *    owner may use the app, too. A request can also reach the set of all users
- *    of the app (STA-463), which holds the app's shared entries and no library.
+ *    of the app (STA-463), which holds the app's shared entries and no library,
+ *    or one group of them (STA-625), whose list of people Starkeep reads for
+ *    each request.
  *
  * The answer is a {@link RequestScope}. Every function that opens rows, files,
  * secrets, jobs or notices, or signs an access token, takes a scope or its
  * library, and only this file makes one. Code that skips the decision
- * therefore does not compile. Neither does code that hands the scope of a view
- * or of a set to a function for the own library, which takes an {@link OwnScope}.
+ * therefore does not compile. Neither does code that hands the scope of a view,
+ * of a set or of a group to a function for the own library, which takes an
+ * {@link OwnScope}.
  */
 import {
   ACCOUNT_APPS_UNAVAILABLE,
   ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
+  ALL_GROUPS_ID,
   APP_ACCESS_ROUTE,
   APP_NOT_ALLOWED,
   appNotAllowedMessage,
@@ -34,6 +38,7 @@ import {
   PUSH_TICKET_ROUTE,
   USER_SEGMENT_PATTERN,
   userIdFromObjectKey,
+  type AppGroup,
 } from "@starkeep/protocol-primitives";
 import {
   AccountAppsUnavailable,
@@ -43,6 +48,7 @@ import {
   type OpenPlatformClient,
 } from "./account-apps.js";
 import { USER_DATA_OWNER_APP_ID } from "./access-enforcer.js";
+import { findPlace, GROUPS_UNAVAILABLE_MESSAGE, GroupsUnavailable } from "./app-groups.js";
 import {
   findLibraryView,
   LIBRARY_VIEWS_UNAVAILABLE_MESSAGE,
@@ -77,7 +83,7 @@ declare class DecidedScope {
    * none, and for a door that leaves the question unasked and asks for the app.
    */
   readonly commonData: boolean;
-  /** Whether {@link libraryId} is the person's own library, the one of a view, or a set. */
+  /** What {@link libraryId} is: the person's own library, the one of a view, a set or a group. */
   readonly reaches: Reaches["kind"];
 }
 
@@ -94,11 +100,42 @@ export type ViewScope = DecidedScope & {
 /** The person reads and changes the entries that all users of the app keep together. */
 export type SetScope = DecidedScope & {
   readonly reaches: "set";
+  readonly mayWrite: true;
   /** An admin may delete an entry of another person, and may change none. */
   readonly mayDeleteAny: boolean;
 };
 
-export type RequestScope = OwnScope | ViewScope | SetScope;
+/**
+ * The person reads the entries of one group, and changes them with the right to
+ * write. The type differs from {@link SetScope}, so code for the files and the
+ * names of all users refuses a group.
+ */
+export type GroupScope = DecidedScope & {
+  readonly reaches: "group";
+  /** What the group's list says about the person. */
+  readonly can: AppGroup["can"];
+  readonly mayWrite: boolean;
+  /** The owner of the group may delete an entry of another person. An admin may not. */
+  readonly mayDeleteAny: boolean;
+};
+
+/**
+ * The person asks for the own groups, or creates one. `libraryId` names nothing,
+ * so an entry comes only from the groups that the lists then name.
+ */
+export type GroupsScope = DecidedScope & { readonly reaches: "groups" };
+
+export type RequestScope = OwnScope | ViewScope | SetScope | GroupScope | GroupsScope;
+
+/**
+ * What a session for the rows of shared data reaches. A group uses the session
+ * of all users, which opens the database alone. The database does not see whose
+ * session it is, so the owner filter keeps groups apart.
+ */
+export const SHARED_ROWS = {
+  libraryId: EVERYONE_SET_ID as string as LibraryId,
+  reaches: "set",
+} as const;
 
 /** Which library a request asks for. */
 export type Reaches =
@@ -106,7 +143,11 @@ export type Reaches =
   /** The library behind a view, by the ID of its row. */
   | { readonly kind: "view"; readonly id: string }
   /** The people who share the app's entries, by the ID of their set. */
-  | { readonly kind: "set"; readonly id: string };
+  | { readonly kind: "set"; readonly id: string }
+  /** One group in the app's shared data, by its ID. */
+  | { readonly kind: "group"; readonly id: string }
+  /** The list of the person's groups, a new group, or a read over all of them. */
+  | { readonly kind: "groups" };
 
 /** Why a door refuses its caller, as the answer of the request. */
 export interface CallerRefusal {
@@ -166,7 +207,8 @@ export type Decision<S extends RequestScope = RequestScope> =
         | "unavailable"
         | "no-view"
         | "views-unavailable"
-        | "no-set";
+        | "no-set"
+        | "groups-unavailable";
     }
   | { readonly ok: false; readonly reason: "app-not-allowed"; readonly appId: string }
   | { readonly ok: false; readonly reason: "caller"; readonly refusal: CallerRefusal };
@@ -282,6 +324,8 @@ export async function decide(
   }
   const reaches = caller.reaches?.kind ?? "own";
   if (reaches === "set") return decideSet(caller, app);
+  if (reaches === "group") return decideGroup(caller, app, openClient, options);
+  if (reaches === "groups") return decideGroups(caller, app);
   if (reaches !== "own") return decideView(caller, app, openClient, options);
   return {
     ok: true,
@@ -311,11 +355,63 @@ function decideSet({ reaches, personId, asks, admin }: Caller, appId: string): D
     scope: {
       appId,
       personId,
-      libraryId: EVERYONE_SET_ID as string as LibraryId,
+      ...SHARED_ROWS,
       commonData: false,
-      reaches: "set",
+      mayWrite: true,
       mayDeleteAny: admin === true,
     } as SetScope,
+  };
+}
+
+/**
+ * Step 5 for a caller that asks for one group, after steps 1 to 4 for the
+ * caller. Every "no" gives the answer of a group that does not exist. The group's
+ * list alone counts, so an admin gets no further right.
+ */
+async function decideGroup(
+  { reaches, personId, asks }: Caller,
+  appId: string,
+  openClient: OpenPlatformClient,
+  options: AccountAppCheckOptions,
+): Promise<Decision> {
+  const noGroup = { ok: false, reason: "no-set" } as const;
+  if (reaches?.kind !== "group" || asks !== "app") return noGroup;
+  const { id } = reaches;
+  let can: AppGroup["can"] | null;
+  try {
+    can = await findPlace({ appId, groupId: id, personId }, openClient, options);
+  } catch (err) {
+    if (err instanceof GroupsUnavailable) return { ok: false, reason: "groups-unavailable" };
+    throw err;
+  }
+  if (can === null) return noGroup;
+  return {
+    ok: true,
+    scope: {
+      appId,
+      personId,
+      libraryId: id as LibraryId,
+      commonData: false,
+      reaches: "group",
+      can,
+      mayWrite: can === "owner" || can === "write",
+      mayDeleteAny: can === "owner",
+    } as GroupScope,
+  };
+}
+
+/** Step 5 for a caller that asks for the own groups, after steps 1 to 4 for the caller. */
+function decideGroups({ personId, asks }: Caller, appId: string): Decision {
+  if (asks !== "app") return { ok: false, reason: "no-set" };
+  return {
+    ok: true,
+    scope: {
+      appId,
+      personId,
+      libraryId: ALL_GROUPS_ID as string as LibraryId,
+      commonData: false,
+      reaches: "groups",
+    } as GroupsScope,
   };
 }
 
@@ -413,6 +509,8 @@ export async function admit(
       };
     case "no-set":
       return { ok: false, reason, status: 404, message: "Not found" };
+    case "groups-unavailable":
+      return { ok: false, reason, status: 503, message: GROUPS_UNAVAILABLE_MESSAGE };
     case "views-unavailable":
       return {
         ok: false,

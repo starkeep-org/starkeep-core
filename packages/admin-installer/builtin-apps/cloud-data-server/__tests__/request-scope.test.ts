@@ -517,6 +517,112 @@ describe("a request through a view of another person's library", () => {
   });
 });
 
+describe("a request for a group of an app (STA-625)", () => {
+  const GROUP = "set-00000000-0000-4000-8000-000000000001";
+  const LISTS = /"platform"\."app_groups"/;
+  const NO_SET = { ok: false, reason: "no-set", status: 404, message: "Not found" };
+  const groupCaller = (over: Partial<Caller> = {}) =>
+    caller({ asks: "app", reaches: { kind: "group", id: GROUP }, ...over });
+  /** The answer of the lists: the owner, and the asking person's right. */
+  const listed = (owner: string, can: unknown) => db.on(LISTS, [{ owner_user_id: owner, can }]);
+
+  it.each([
+    ["the owner", "u1", null, { can: "owner", mayWrite: true, mayDeleteAny: true }],
+    ["the owner, whatever a row says", "u1", "read", { can: "owner", mayDeleteAny: true }],
+    ["a writer", "u2", "write", { can: "write", mayWrite: true, mayDeleteAny: false }],
+    ["a reader", "u2", "read", { can: "read", mayWrite: false, mayDeleteAny: false }],
+  ])("gives %s the rights of the list and no common data", async (_name, owner, can, rights) => {
+    listed(owner, can);
+    for (const over of [{}, { commonData: false }, { admin: true }]) {
+      expect(await admit(groupCaller(over), open)).toMatchObject({
+        ok: true,
+        scope: {
+          appId: "planner",
+          personId: "u1",
+          libraryId: GROUP,
+          commonData: false,
+          reaches: "group",
+          ...rights,
+        },
+      });
+    }
+    // One statement about the caller, the app and the group of the request.
+    expect(db.calls(LISTS)[0]!.values).toEqual(["u1", "planner", GROUP]);
+  });
+
+  it.each([null, undefined, "", "owner", "READ", "write ", "admin", true, 1])(
+    "reads no access in the right %j",
+    async (can) => {
+      listed("u2", can);
+      for (const admin of [true, false]) {
+        expect(await admit(groupCaller({ admin }), open)).toEqual(NO_SET);
+      }
+    },
+  );
+
+  it("answers a group that does not exist alike", async () => {
+    db.on(LISTS, []);
+    expect(await admit(groupCaller({ admin: true }), open)).toEqual(NO_SET);
+  });
+
+  it("takes no answer of the database for a yes when it fails, and remembers none", async () => {
+    let answers = 0;
+    db.on(LISTS, () => {
+      answers += 1;
+      if (answers === 2) throw new Error("connection lost");
+      return [{ owner_user_id: "u2", can: answers === 1 ? "write" : null }];
+    });
+    expect(await admit(groupCaller(), open)).toMatchObject({ ok: true });
+    expect(await admit(groupCaller(), open)).toEqual({
+      ok: false,
+      reason: "groups-unavailable",
+      status: 503,
+      message: "The cloud could not check the group. Try again.",
+    });
+    expect(await admit(groupCaller(), open)).toEqual(NO_SET);
+  });
+
+  it("answers 503 when the lists take too long", async () => {
+    let opened = 0;
+    const slow = () => (opened++ === 0 ? open() : never());
+    expect(await admit(groupCaller(), slow, { waitMs: 20 })).toMatchObject({ status: 503 });
+  });
+
+  it("asks about the account's apps first, and reads no list for a wrong ID or for common data", async () => {
+    unreadable();
+    expect(await admit(groupCaller(), open)).toMatchObject(UNAVAILABLE);
+    limited();
+    expect(await admit(groupCaller(), open)).toMatchObject(NOT_ALLOWED);
+    expect(db.calls(LISTS)).toEqual([]);
+    const other = { personId: "u2" };
+    db = new FakeDsql().on(ACCOUNT_APPS, onlyApps("planner"));
+    for (const id of ["", "u1", "set-everyone", "groups", GROUP.toUpperCase(), `${GROUP} `]) {
+      const reaches = { kind: "group", id } as const;
+      expect(await admit(groupCaller({ ...other, reaches }), open)).toEqual(NO_SET);
+    }
+    expect(await admit(groupCaller({ ...other, asks: "common-data" }), open)).toEqual(NO_SET);
+    expect(db.calls(LISTS)).toEqual([]);
+  });
+
+  it("opens the own groups with no right to an entry", async () => {
+    const reaches = { kind: "groups" } as const;
+    expect(await admit(groupCaller({ reaches, admin: true }), open)).toEqual({
+      ok: true,
+      scope: {
+        appId: "planner",
+        personId: "u1",
+        libraryId: "groups",
+        commonData: false,
+        reaches: "groups",
+      },
+    });
+    expect(await admit(groupCaller({ reaches, asks: "common-data" }), open)).toEqual(NO_SET);
+    limited();
+    const without = groupCaller({ reaches, personId: "u2" });
+    expect(await admit(without, open)).toMatchObject(NOT_ALLOWED);
+  });
+});
+
 describe("a request for the entries that all users of an app keep together (STA-463)", () => {
   const setCaller = (over: Partial<Caller> = {}) =>
     caller({ asks: "app", reaches: { kind: "set", id: "set-everyone" }, ...over });
@@ -532,6 +638,7 @@ describe("a request for the entries that all users of an app keep together (STA-
           libraryId: "set-everyone",
           commonData: false,
           reaches: "set",
+          mayWrite: true,
           mayDeleteAny: false,
         },
       });

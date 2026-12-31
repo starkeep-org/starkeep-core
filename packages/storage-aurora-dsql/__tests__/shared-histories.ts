@@ -266,7 +266,7 @@ export class World {
   }
 
   private writer(who: Person) {
-    return { personId: PEOPLE[who], mayDeleteAny: who === C };
+    return { personId: PEOPLE[who], mayWrite: true, mayDeleteAny: who === C };
   }
 
   /** A change in the browser, which the cloud judges at once. */

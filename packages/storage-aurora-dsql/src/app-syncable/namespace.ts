@@ -67,20 +67,28 @@ export class DsqlAppSyncableNamespaceStore implements AppSyncableNamespaceStore 
  * removes the entry before the app's credential, and a reinstall writes the
  * credential first, so such an app can still get requests.
  */
-export async function loadSharedTables(
+export function loadSharedTables(
   client: DatabaseClient,
   appId: string,
 ): Promise<AppSyncableTableInfo[] | null> {
+  return registeredTables(client, appId, "shared_tables_json");
+}
+
+async function registeredTables(
+  client: DatabaseClient,
+  appId: string,
+  column: "shared_tables_json" | "group_tables_json",
+): Promise<AppSyncableTableInfo[] | null> {
   const query = qb
     .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
-    .select("shared_tables_json")
+    .select(column)
     .where("app_id", "=", appId)
     .compile();
   const { rows } = await withOccRetry("namespaces.shared", () =>
     client.query(query.sql, [...query.parameters]),
   );
   if (rows.length === 0) return null;
-  const json = rows[0]!["shared_tables_json"];
+  const json = rows[0]![column];
   return typeof json === "string" ? parseAppSyncableTables(appId, json) : [];
 }
 
@@ -89,7 +97,24 @@ export async function loadSharedNamespace(
   client: DatabaseClient,
   appId: string,
 ): Promise<AppSyncableNamespace | null> {
-  const tables = await loadSharedTables(client, appId);
+  return namespaceOf(appId, await loadSharedTables(client, appId));
+}
+
+/**
+ * The tables whose entries belong to groups, or null for an app that declares
+ * none. No table stands both here and in {@link loadSharedNamespace}.
+ */
+export async function loadGroupNamespace(
+  client: DatabaseClient,
+  appId: string,
+): Promise<AppSyncableNamespace | null> {
+  return namespaceOf(appId, await registeredTables(client, appId, "group_tables_json"));
+}
+
+function namespaceOf(
+  appId: string,
+  tables: AppSyncableTableInfo[] | null,
+): AppSyncableNamespace | null {
   if (tables === null || tables.length === 0) return null;
   return { appId, tables, filesEnabled: false, tableNames: tables.map((t) => t.name) };
 }

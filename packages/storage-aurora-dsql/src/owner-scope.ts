@@ -387,6 +387,58 @@ export class OwnerScopePlugin implements KyselyPlugin {
   }
 }
 
+class OwnersReadTransformer extends OperationNodeTransformer {
+  constructor(private readonly ownerIds: readonly string[]) {
+    super();
+  }
+
+  protected override transformSelectQuery(
+    node: SelectQueryNode,
+    queryId?: QueryId,
+  ): SelectQueryNode {
+    const inner = super.transformSelectQuery(node, queryId);
+    const [table, ...others] = inner.from?.froms ?? [];
+    const source = table && ownedSource(table);
+    if (!source || others.length > 0 || (inner.joins?.length ?? 0) > 0) {
+      throw new Error("owner scope: a read over several owners names one owned table");
+    }
+    const predicate = BinaryOperationNode.create(
+      ReferenceNode.create(ColumnNode.create(OWNER_COLUMN), source.qualifier),
+      OperatorNode.create("in"),
+      PrimitiveValueListNode.create(this.ownerIds),
+    );
+    return { ...inner, where: andWhere(inner.where, predicate) };
+  }
+}
+
+/**
+ * The plugin for a read over the rows of several owners, such as all groups of
+ * one person. It compiles a read of one owned table and refuses every other
+ * statement, because a write and a join each concern the rows of one owner. See
+ * {@link ownersReadCompiler}.
+ */
+export class OwnersReadPlugin implements KyselyPlugin {
+  private readonly transformer: OwnersReadTransformer;
+
+  constructor(ownerIds: readonly string[]) {
+    if (ownerIds.length === 0 || !ownerIds.every((id) => USER_SEGMENT_PATTERN.test(id))) {
+      throw new Error(`owner scope: invalid owners ${JSON.stringify(ownerIds)}`);
+    }
+    this.transformer = new OwnersReadTransformer(ownerIds);
+  }
+
+  transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
+    if (!SelectQueryNode.is(args.node)) {
+      throw new Error("owner scope: a compiler for several owners only reads");
+    }
+    return this.transformer.transformNode(args.node, args.queryId);
+  }
+
+  async transformResult(args: PluginTransformResultArgs): Promise<QueryResult<UnknownRow>> {
+    return args.result;
+  }
+}
+
 /** Matches an owned table as compiled SQL names it, quoted. */
 const OWNED_TABLE_SQL = new RegExp(
   `"${COMMON_DATA_SCHEMA}"\\."(${[...OWNED_COMMON_DATA_TABLES].join("|")}|record_[a-z0-9_]+_metadata)"|"${APP_DATA_SCHEMA}"\\."[^"]+"`,

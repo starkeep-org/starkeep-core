@@ -39,9 +39,9 @@ afterEach(releaseAll);
 afterAll(closeAll);
 
 const SET = "set-everyone";
-const ANNA: SharedEntryWriter = { personId: "anna", mayDeleteAny: false };
-const BEN: SharedEntryWriter = { personId: "ben", mayDeleteAny: false };
-const ADMIN: SharedEntryWriter = { personId: "carla", mayDeleteAny: true };
+const ANNA: SharedEntryWriter = { personId: "anna", mayWrite: true, mayDeleteAny: false };
+const BEN: SharedEntryWriter = { personId: "ben", mayWrite: true, mayDeleteAny: false };
+const ADMIN: SharedEntryWriter = { personId: "carla", mayWrite: true, mayDeleteAny: true };
 
 const text = (name: string, primaryKey = false) =>
   ({ name, type: "text", notNull: primaryKey, primaryKey }) as const;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sql } from "kysely";
-import { compiler } from "../src/query-builder.js";
+import { compiler, ownersReadCompiler } from "../src/query-builder.js";
 import {
   assertOwnerScoped,
   isOwnedTable,
@@ -156,6 +156,52 @@ describe("writes", () => {
       'on conflict ("user_id", "id") do update set "title" = "excluded"."title"',
     );
     expect(q.sql).not.toContain('"user_id" = "excluded"."user_id"');
+  });
+});
+
+describe("a read over several owners", () => {
+  const several = ownersReadCompiler(["set-a", "set-b"]);
+  const TASKS = "app_data.notes__tasks" as const;
+
+  it("reads the rows of these owners alone", () => {
+    const q = several.selectFrom(TASKS).selectAll().where("id", "=", "t1").compile();
+    expect(q.sql).toBe(
+      'select * from "app_data"."notes__tasks" where "id" = $1 and "app_data"."notes__tasks"."user_id" in ($2, $3)',
+    );
+    expect(q.parameters).toEqual(["t1", "set-a", "set-b"]);
+  });
+
+  it("keeps the owners around a filter with or", () => {
+    const q = several
+      .selectFrom(TASKS)
+      .selectAll()
+      .where((eb) => eb.or([eb("id", "=", "t1"), eb("user_id" as never, "=", "set-c")]))
+      .compile();
+    expect(q.sql).toMatch(/ where \(.* or .*\) and "app_data"."notes__tasks"."user_id" in \(/);
+  });
+
+  it("writes nothing and reads no second table", () => {
+    for (const statement of [
+      () => several.insertInto(TASKS).values({ id: "t1" }).compile(),
+      () => several.updateTable(TASKS).set({ title: "x" }).compile(),
+      () => several.deleteFrom(TASKS).compile(),
+      () => several.selectFrom([TASKS, "app_data.notes__other"]).selectAll().compile(),
+      () => several.selectFrom("platform.app_groups").selectAll().compile(),
+      () =>
+        several
+          .selectFrom(`${TASKS} as a`)
+          .innerJoin(`${TASKS} as b`, "a.id", "b.id")
+          .select("a.id")
+          .compile(),
+    ]) {
+      expect(statement).toThrow(/^owner scope: /);
+    }
+  });
+
+  it("needs owners", () => {
+    for (const wrong of [[], [""], ["set-a", "a/b"]]) {
+      expect(() => ownersReadCompiler(wrong)).toThrow(/invalid owners/);
+    }
   });
 });
 

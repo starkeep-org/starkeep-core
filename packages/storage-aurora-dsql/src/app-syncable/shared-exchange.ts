@@ -263,11 +263,7 @@ async function readEntry(
   { table, key }: NamedEntry,
   { client, appId, setId }: SharedExchangeInput,
 ): Promise<SharedEntry | null> {
-  const query = buildStoredRowRead(
-    ownerScopedCompiler(setId),
-    sharedTableName(appId, table.name),
-    key,
-  );
+  const query = buildStoredRowRead(ownerScopedCompiler(setId), sharedTableName(appId, table), key);
   const { row } = storedRowOf((await runWith(client)(query)).rows[0]);
   return row === undefined ? null : entryOf(appId, table, row);
 }
@@ -306,7 +302,7 @@ async function judgeStored(
   readonly wrote: boolean;
 }> {
   const run = runWith(client);
-  const name = sharedTableName(appId, table.name);
+  const name = sharedTableName(appId, table);
   const stored = storedRowOf((await run(buildStoredRowRead(qb, name, key))).rows[0]);
   const held = stored.row;
   const all = [...values.keys()];
@@ -445,7 +441,7 @@ async function readNews(
         let cut = false;
         for (let ended = false; !ended && !cut; ) {
           let query = qb
-            .selectFrom(sharedTableName(appId, table.name))
+            .selectFrom(sharedTableName(appId, table))
             .selectAll()
             .where("updated_at", ">", sent.at(-1) ?? seen.f);
           for (const time of seen.n) {

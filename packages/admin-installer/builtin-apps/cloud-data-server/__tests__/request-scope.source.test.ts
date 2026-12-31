@@ -37,7 +37,7 @@ function matchesIn(
 /** A cast, or a type guard, to a type that only the decision makes or that fits in its place. */
 const isCast = (node: ts.Node, source: ts.SourceFile): boolean =>
   (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) || ts.isTypePredicateNode(node)) &&
-  /\b(?:LibraryId|RequestScope|OwnScope|ViewScope|SetScope|BrokerSubject|Admission|Decision|any|never)\b/.test(
+  /\b(?:LibraryId|RequestScope|OwnScope|ViewScope|SetScope|GroupScope|GroupsScope|BrokerSubject|Admission|Decision|any|never)\b/.test(
     node.type?.getText(source) ?? "",
   );
 
@@ -99,6 +99,20 @@ describe("the source around the admission", () => {
       'a({ commonData: true }); b({ "commonData": skip }); c({ commonData });' +
       "d({ commonData: holdsCommonData(claims.groups) || admin });";
     expect(matchesIn("made.ts", made, isUnasked)).toHaveLength(4);
+  });
+
+  it("reads what a person may do in a group in the decision only", () => {
+    const finds = filesWith(
+      (node, source) =>
+        ts.isCallExpression(node) && node.expression.getText(source) === "findPlace",
+    );
+    expect(finds).toEqual(["request-scope.ts"]);
+    // The lists themselves stand in one file, so no other statement decides.
+    const names = filesWith(
+      (node, source) =>
+        ts.isPropertyAccessExpression(node) && /^CLOUD_TABLES\.appGroup/.test(node.getText(source)),
+    );
+    expect([...new Set(names)]).toEqual(["app-groups.ts"]);
   });
 
   it("asks for an account's apps and for a view in the decision only", () => {
