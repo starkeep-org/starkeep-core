@@ -241,6 +241,56 @@ describe("id-bound privilege flags", () => {
     expect((result.manifest as AppManifest).infraRequirements.publicSharing).toBe(true);
   });
 
+  describe("publicLinkPage", () => {
+    const withPage = (infra: Record<string, unknown> = {}, over: Record<string, unknown> = {}) =>
+      validateManifest(
+        minimal({
+          targets: ["cloud"],
+          protocolMinVersion: "1.7.0",
+          infraRequirements: {
+            publicSharing: true,
+            publicLinkPage: "assets/index.html",
+            compute: {
+              enabled: true,
+              handlers: [
+                {
+                  name: "static",
+                  handler: "index.handler",
+                  routes: ["ANY /{proxy+}"],
+                  auth: "session",
+                  publicPaths: ["/sign-in", "/p/*"],
+                  staticAssetPaths: ["/p/*"],
+                  bundleAssetsDir: "assets",
+                },
+              ],
+            },
+            ...infra,
+          },
+          ...over,
+        }),
+      );
+
+    it("is accepted beside public sharing and the app's own page", () => {
+      const result = withPage();
+      expect(result.errors).toEqual([]);
+      expect(result.manifest!.infraRequirements.publicLinkPage).toBe("assets/index.html");
+    });
+
+    it.each([
+      ["without public sharing", { publicSharing: false }, {}, "needs publicSharing"],
+      ["without an answer of the app", { compute: { enabled: false } }, {}, '"/p/*"'],
+      [
+        "for an older platform",
+        {},
+        { protocolMinVersion: "1.6.0" },
+        'needs protocolMinVersion "1.7.0" or later (got "1.6.0")',
+      ],
+      ["outside the bundle", { publicLinkPage: "../index.html" }, {}, "must be a relative file"],
+    ])("is refused %s", (_case, infra, over, reason) => {
+      expect(withPage(infra, over).errors.join("\n")).toContain(reason);
+    });
+  });
+
   it("accepts brokerPower for cloud-data-server", () => {
     const result = validateManifest(
       minimal({

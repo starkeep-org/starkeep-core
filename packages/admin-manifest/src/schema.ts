@@ -122,8 +122,8 @@ export function publicPathCovers(entry: string, path: string): boolean {
   return path === entry;
 }
 
-/** A relative directory inside `dist.zip`, named in errors as `field`. */
-function bundleDirSchema(field: string) {
+/** A relative path inside `dist.zip`, named in errors as `field`. */
+function bundleDirSchema(field: string, what: "directory" | "file" = "directory") {
   return z
     .string()
     .min(1)
@@ -134,7 +134,7 @@ function bundleDirSchema(field: string) {
         dir.split("/").every((segment) => segment !== ".." && segment !== ""),
       {
         message:
-          `${field} must be a relative directory inside dist.zip, with / separators, ` +
+          `${field} must be a relative ${what} inside dist.zip, with / separators, ` +
           'no empty segment and no ".." segment',
       },
     );
@@ -717,6 +717,15 @@ export const infraRequirementsSchema = z.strictObject({
    * cloud's.
    */
   publicSharing: z.boolean().default(false),
+  /**
+   * The HTML file inside `dist.zip` that a public link opens, such as
+   * `assets/index.html`. The platform answers `/apps/<appId>/p/<linkToken>`
+   * with it, and writes the link's title and picture into its head for chat
+   * apps. The page runs script files of the cloud's own address alone, so an
+   * inline script refuses the install. Without the field, the app answers the
+   * path itself.
+   */
+  publicLinkPage: bundleDirSchema("publicLinkPage", "file").optional(),
   /**
    * Scheduled jobs, run in the cloud once per enrolled user. See
    * {@link appJobSchema}. Cloud only, and each job names a compute handler.
