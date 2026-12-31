@@ -592,6 +592,7 @@ project, add `"in": "groups"` to a table of `appSharedData`:
 "infraRequirements": {
   "appSharedData": {
     "tables": [
+      { "name": "projects", "in": "groups", "changeBy": "author", "columns": [ … ] },
       { "name": "tasks", "in": "groups", "changeBy": "everyone", "columns": [ … ] },
       { "name": "labels", "changeBy": "everyone", "columns": [ … ] }
     ]
@@ -602,12 +603,14 @@ project, add `"in": "groups"` to a table of `appSharedData`:
 Any user of your app creates a group and is its one owner. The owner lets other
 users of the app read, or read and write, and takes a right back. **Starkeep
 keeps the list of people and checks it at every request,** so the checks of your
-app only shape the page. A right ends with the next request.
+app only shape the page. A right ends with the next request. A person whom the
+owner adds reads the older entries too.
 
 `changeBy` counts inside the group. With `"everyone"`, everybody who may write in
 the group changes and deletes each entry. With `"author"`, only the person who
-added an entry changes it, and the owner of the group may delete it. An admin has
-no more rights in a group than its list gives.
+added an entry changes it, and the owner of the group may delete it. A person who
+can only read changes nothing, also no entry that the person added earlier. An
+admin has no more rights in a group than its list gives.
 
 | Function                 | What it does                                                                             |
 | ------------------------ | ---------------------------------------------------------------------------------------- |
@@ -623,16 +626,19 @@ The functions for shared entries work in a group when the caller names it:
 ```ts
 const caller = { userToken };
 const project = newGroupId();
-await createGroup("my-app", project, caller);
-await setGroupMember("my-app", project, personId, "write", caller);
-
 const inProject = { ...caller, group: project };
-await addSharedEntry("my-app", "tasks", { id: crypto.randomUUID(), title }, inProject);
+const created = await createGroup("my-app", project, caller);
+const named = await addSharedEntry("my-app", "projects", { id: "about", name }, inProject);
+const added = await setGroupMember("my-app", project, personId, "write", caller);
+
 const page = await listSharedEntries("my-app", "tasks", inProject);
-const names = await listPeople("my-app", inProject, {
-  ids: page.value.entries.map((e) => e.created_by),
-});
+if (page.ok) {
+  const ids = page.value.entries.map((entry) => entry.created_by);
+  const names = await listPeople("my-app", inProject, { ids });
+}
 ```
+
+A refused call throws nothing, so look at `ok` in the answer of every call.
 
 Four more values of `reason` exist: `read-only`, `not-owner`, `no-group` for a
 group that is not there for the person, and `group-exists`.
@@ -640,17 +646,28 @@ group that is not there for the person, and `group-exists`.
 Follow these rules:
 
 - Store the name of a group and everything else about it as an entry of the group,
-  in a table with the rule `"author"`. Take the entry that the group's owner added,
-  because every writer can add another one.
+  in a table with `"in": "groups"` and the rule `"author"`. Add the entry before you
+  give anybody a right. Take the entry that the group's owner added, because every
+  writer can add another one. Show a placeholder for a group without a name, because
+  your app can stop between the two calls.
+- Name the group in every call for its entries. Without it, the call asks for the
+  entries of all users, and the answer is a 400 that says that the app did not
+  declare the table.
+- Keep the text of a group's entries out of every other shared table and out of
+  every cache that serves several people. All users of the app read a table
+  without `"in": "groups"`.
 - Let the owner pick people from `listPeople` without `ids`. It lists the users of
-  the app who have a name, and a right for anybody else gets a refusal.
+  the app who have a name, and a right for anybody else gets a 400.
 - After a lost answer, call `createGroup` again with the same ID. You get the same
   group.
 - Expect `no-group` at any time, because the owner can take a right away while the
   page is open. Show the list of groups again.
 - Tell entries of `listEntriesOfAllGroups` apart by `group_id` and the key. Two
   groups can each hold an entry with one key. The function takes no joins and no
-  aggregates.
+  aggregates. Follow `pageToken` until it is `null`, or some groups miss their
+  entries.
+- To move an entry into another group, add it there and delete the old one. The
+  person who moves the entry becomes its author.
 - Keep files out of groups. A shared file belongs to all users of the app, and
   Starkeep does not know to which group it belongs. If an entry of a group names a
   file, your app has to check the person's place in the group before each call.
