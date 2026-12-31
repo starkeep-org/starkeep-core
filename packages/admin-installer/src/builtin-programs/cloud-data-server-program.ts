@@ -109,6 +109,12 @@ const OAUTH_THROTTLED_ROUTE_KEYS = [
   `POST ${CONNECT_TOKEN_ROUTE}`,
   `POST ${CONNECT_JOB_APPROVE_ROUTE}`,
 ];
+// What a public link opens gets a limit of its own too. The gateway counts each
+// route alone, so one route takes every address of a link. The edge answers
+// repeated visits to a link, and only the first one a minute counts here.
+const PUBLIC_SHARE_THROTTLE_RATE_LIMIT = 5;
+const PUBLIC_SHARE_THROTTLE_BURST_LIMIT = 10;
+const PUBLIC_SHARE_ROUTE_KEY = "GET /public-shares/{path+}";
 
 /**
  * How long a landed object's S3 event may wait in Lambda's async queue before
@@ -1367,6 +1373,19 @@ export function buildCloudDataServerProgram(
         }),
     );
 
+    // What a public link opens, for anyone holding the link: its items page,
+    // the redirect to its file, and the picture that a chat shows. No
+    // authorizer: the link token is the credential, and the handler checks it
+    // before it assumes any role. Outside /apps/*, so the post-install probe of
+    // an app's data mount (which fails an install when anything there answers
+    // anonymously) never sees it, and no app route can shadow it. The handler
+    // knows the addresses, and answers any other path 404 without a lookup.
+    const publicShareRoute = new aws.apigatewayv2.Route("route-public-share", {
+      apiId: api.id,
+      routeKey: PUBLIC_SHARE_ROUTE_KEY,
+      target: pulumi.interpolate`integrations/${integration.id}`,
+    });
+
     const stage = new aws.apigatewayv2.Stage(
       `${ctx.stackPrefix}-gateway-stage`,
       {
@@ -1384,19 +1403,27 @@ export function buildCloudDataServerProgram(
         // The OAuth endpoints answer anonymous callers, and each call can
         // reach DSQL, Cognito or a client's metadata URL. A tighter limit
         // keeps a flood there from taking the account's few concurrent
-        // Lambda slots from every app.
-        routeSettings: OAUTH_THROTTLED_ROUTE_KEYS.map((routeKey) => ({
-          routeKey,
-          throttlingRateLimit: OAUTH_THROTTLE_RATE_LIMIT,
-          throttlingBurstLimit: OAUTH_THROTTLE_BURST_LIMIT,
-        })),
+        // Lambda slots from every app. Public links answer anonymous callers
+        // too, and get the same.
+        routeSettings: [
+          ...OAUTH_THROTTLED_ROUTE_KEYS.map((routeKey) => ({
+            routeKey,
+            throttlingRateLimit: OAUTH_THROTTLE_RATE_LIMIT,
+            throttlingBurstLimit: OAUTH_THROTTLE_BURST_LIMIT,
+          })),
+          {
+            routeKey: PUBLIC_SHARE_ROUTE_KEY,
+            throttlingRateLimit: PUBLIC_SHARE_THROTTLE_RATE_LIMIT,
+            throttlingBurstLimit: PUBLIC_SHARE_THROTTLE_BURST_LIMIT,
+          },
+        ],
         tags: {
           "starkeep:managed": "true",
           "starkeep:appId": "cloud-data-server",
         },
       },
       // A route setting names a route that must already exist.
-      { dependsOn: [...oauthRoutes, ...consentRoutes] },
+      { dependsOn: [...oauthRoutes, ...consentRoutes, publicShareRoute] },
     );
 
     // A mobile app registers its attested key here. Drive's path, because the
@@ -1414,35 +1441,6 @@ export function buildCloudDataServerProgram(
     new aws.apigatewayv2.Route("route-browser-keys", {
       apiId: api.id,
       routeKey: `POST /apps/{appId}${BROWSER_KEYS_ROUTE}`,
-      target: pulumi.interpolate`integrations/${integration.id}`,
-    });
-
-    // A public share's items page, for anyone holding the link. No authorizer:
-    // the link token is the credential, and the handler checks it before it
-    // assumes any role. Outside /apps/*, so the post-install probe of an
-    // app's data mount (which fails an install when anything there answers
-    // anonymously) never sees it, and no app route can shadow it.
-    new aws.apigatewayv2.Route("route-public-share-items", {
-      apiId: api.id,
-      routeKey: "GET /public-shares/{linkToken}/items",
-      target: pulumi.interpolate`integrations/${integration.id}`,
-    });
-
-    // A record share's direct link: a redirect to one signed file. Anonymous
-    // for the same reason as the items page, and outside /apps/* likewise.
-    // The last segment names the file for a recipient; the handler ignores it.
-    new aws.apigatewayv2.Route("route-public-share-file", {
-      apiId: api.id,
-      routeKey: "GET /public-shares/{linkToken}/file/{fileName}",
-      target: pulumi.interpolate`integrations/${integration.id}`,
-    });
-
-    // The picture that a chat shows for a link. Anonymous likewise, and the
-    // handler answers it through CloudFront only, whose function drops the
-    // version that a page puts behind this path.
-    new aws.apigatewayv2.Route("route-public-share-preview", {
-      apiId: api.id,
-      routeKey: "GET /public-shares/{linkToken}/preview",
       target: pulumi.interpolate`integrations/${integration.id}`,
     });
 
