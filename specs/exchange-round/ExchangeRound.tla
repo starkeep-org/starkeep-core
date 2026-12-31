@@ -33,8 +33,11 @@
 (*     between these reads, and the app table can fail in both.            *)
 (*   - An answer above ReplyMax is lost, and lost again in the next round. *)
 (*                                                                         *)
-(* What is not modelled: a limit in bytes for what a device sends,         *)
-(* repair floors, digests, the uploader and bytes watermark,              *)
+(*   - A request has a limit in bytes too (SendRoom). The cloud refuses a  *)
+(*     request above SendMax whole, and the next round only pulls. A row   *)
+(*     can be too large for every request (HugeTimes).                     *)
+(*                                                                         *)
+(* What is not modelled: repair floors, digests, the uploader and bytes watermark,              *)
 (* coverageComplete = FALSE, rows that wait (RepeatedRows.tla),            *)
 (* keepLiveOnTombstone and stand-in re-authoring on the cloud, deletion    *)
 (* (a tombstone is just another LWW version here).                         *)
@@ -103,6 +106,18 @@ CONSTANTS
   FirstMeasured, \* FIRST_MEASURED_ROWS
   MaxTableFails, \* failed reads of the app table
   TableDown,     \* TRUE: every read of the app table fails
+  SendRoom,      \* MAX_REQUEST_BYTES
+  SendMax,       \* the most bytes that the cloud's function takes
+  HugeTimes,     \* rows written at these times are too large for every request
+  DeleteTimes,   \* the times of HugeTimes that delete such a row. The deletion
+                 \* keeps the texts of the row, and so its size (today)
+  MutRequest,    \* one rule of the request's limit taken out, or "none":
+                 \* "nofirst": a first time above the limit does not go
+                 \* "metadata": the cut counts a record without its metadata
+                 \* "skip": the cut leaves out a row that is too large, and
+                 \*         takes the rows behind it
+                 \* "sent": the rows of a refused request count as sent
+                 \* "split": the cut takes a part of a time
   \* Mutants. Each one breaks a single rule; TLC must catch every one.
   MutPerStreamCeiling, \* ceiling per stream instead of the minimum
   MutSplitTimestamps,  \* cutRound takes items, not whole timestamps
@@ -119,10 +134,14 @@ CONSTANTS
                        \* "nomore": the second cut does not report what waits
                        \* "holdall": a table that fails holds back every writer
 
+NoLimit == 99 \* above the bytes of all rows of a model
 ASSUME ApplyUnit \in {"statement", "timestamp", "deferred"}
 ASSUME DeviceApply \in {"atomic", "rows"}
 ASSUME CloudScan \in {"atomic", "tables", "bounded", "measured"}
-ASSUME CloudScan = "atomic" => BigTimes = {}
+ASSUME CloudScan = "atomic" => ReplyMax = NoLimit
+ASSUME DeviceScan # "atomic" => SendMax = NoLimit
+ASSUME DeleteTimes \subseteq HugeTimes
+ASSUME MutRequest \in {"none", "nofirst", "metadata", "skip", "sent", "split"}
 ASSUME CloudScan = "measured" => ApplyUnit # "deferred"
 ASSUME MutAnswer \in {"none", "nofirst", "nosecond", "noceiling", "measurefail",
                      "loadfail", "keys", "loadall", "nomore", "holdall"}
@@ -166,9 +185,10 @@ VARIABLES
   big,      \* the times whose rows are large
   thru,     \* thru[n][a]: the last time of author a's app rows that the first
             \* cut of n's round chose (0: none)
-  tfails    \* failed reads of the app table so far
+  tfails,   \* failed reads of the app table so far
+  refused   \* refused[n]: the cloud refused n's last request for its size
 
-sizing == <<big, thru, tfails>>
+sizing == <<big, thru, tfails, refused>>
 
 vars == <<author, nwrites, written, db, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes,
           inbox, adv, brk, halts, dfails, st, upto, sizing>>
@@ -241,7 +261,9 @@ Cut(T, E) ==
        IN  {k \in E : T[k] <= cutoff}
 
 \* The bytes of a row version in the answer, and as the database measures it.
-Size(t) == IF t \in big THEN BigSize ELSE 1
+\* A record counts with its metadata.
+HugeSize == SendMax + 1
+Size(t) == IF t \in HugeTimes THEN HugeSize ELSE IF t \in big THEN BigSize ELSE 1
 Measured(t) == IF t \in big THEN BigMeasured ELSE 1
 RECURSIVE Sum(_, _)
 Sum(f, S) == IF S = {} THEN 0 ELSE LET x == CHOOSE y \in S : TRUE IN f[x] + Sum(f, S \ {x})
@@ -249,12 +271,12 @@ AnswerBytes(items) == Sum([it \in items |-> Size(it[2])], items)
 
 \* The same cut under both budgets, where row k costs cost[k] bytes. Its first
 \* time goes whatever it costs.
-CutBytes(T, E, cost) ==
+CutBytes(T, E, cost, room, first) ==
   LET H       == {T[k] : k \in E}
       Upto(h) == {k \in E : T[k] <= h}
-      ok      == {h \in H : Cardinality(Upto(h)) <= Limit /\ Sum(cost, Upto(h)) <= Room}
+      ok      == {h \in H : Cardinality(Upto(h)) <= Limit /\ Sum(cost, Upto(h)) <= room}
   IN  IF ok # {} THEN Upto(Max(ok))
-      ELSE IF E = {} \/ MutAnswer = "nofirst" THEN {}
+      ELSE IF E = {} \/ ~first THEN {}
       ELSE Upto(Min(H))
 
 NoCap == [a \in Nodes |-> Inf]
@@ -323,6 +345,7 @@ Init ==
   /\ big     \in SUBSET BigTimes
   /\ thru    = [n \in Nodes |-> [a \in Nodes |-> 0]]
   /\ tfails  = 0
+  /\ refused = [n \in Nodes |-> FALSE]
 
 \* An app on device n writes the rows S under one HLC t. clock.now() is above
 \* everything the device holds, because every applied row went through
@@ -333,6 +356,7 @@ Write(n, S, t) ==
   /\ author[t] = 0
   /\ \A k \in Keys : t > db[n][k]
   /\ RealTimeHLC => \A u \in Used : t > u
+  /\ t \in DeleteTimes => \E k \in Keys : S = {k} /\ db[n][k] \in HugeTimes \ DeleteTimes
   /\ author'  = [author EXCEPT ![t] = n]
   /\ nwrites' = nwrites + 1
   /\ written' = written \cup {<<k, t>> : k \in S}
@@ -340,14 +364,31 @@ Write(n, S, t) ==
   /\ UNCHANGED <<sizing, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* sync-engine.ts exchange(): scan, cut, send. A pull-only round
-\* (push = FALSE) ships nothing.
+\* (push = FALSE) ships nothing. The cut counts the bytes of each row in the
+\* request, and a request that is still too large never reaches the cloud's code
+\* (413): the device keeps its positions, and the next sync first pulls.
+Request(n) ==
+  LET T    == db[n]
+      all  == Eligible(T, peer[n], NoCap)
+      elig == IF MutRequest = "skip" THEN {k \in all : Size(T[k]) <= SendMax} ELSE all
+      cost == [k \in elig |-> IF MutRequest = "metadata" /\ Stream(k) = "rec" THEN 1 ELSE Size(T[k])]
+      cut  == CutBytes(T, elig, cost, SendRoom, MutRequest # "nofirst")
+      ks   == IF SendMax = NoLimit THEN Cut(T, all)
+              ELSE IF MutRequest = "split" /\ Sum(cost, cut) > SendRoom THEN FirstN(T, cut, 1)
+              ELSE cut
+  IN  {<<k, T[k]>> : k \in ks}
 Start(n, push) ==
   /\ pc[n] = "idle"
   /\ push => DeviceScan = "atomic"
-  /\ pc'    = [pc EXCEPT ![n] = "applying"]
-  /\ queue' = [queue EXCEPT ![n] =
-                 IF push THEN SortItems(Shipment(db[n], peer[n])) ELSE << >>]
-  /\ UNCHANGED <<sizing, author, nwrites, written, db, own, peer, cdb, cwm, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+  /\ LET sent  == IF push THEN Request(n) ELSE {}
+         lands == SendMax = NoLimit \/ AnswerBytes(sent) <= SendMax
+     IN  /\ pc'      = IF lands THEN [pc EXCEPT ![n] = "applying"] ELSE pc
+         /\ queue'   = IF lands THEN [queue EXCEPT ![n] = SortItems(sent)] ELSE queue
+         /\ refused' = [refused EXCEPT ![n] = ~lands]
+         /\ peer'    = IF lands \/ MutRequest # "sent" THEN peer
+                       ELSE [peer EXCEPT ![n] = [a \in Nodes |->
+                               Max({@[a]} \cup {it[2] : it \in {i \in sent : Author(i[2]) = a}})]]
+  /\ UNCHANGED <<big, thru, tfails, author, nwrites, written, db, own, cdb, cwm, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* The same round with the device's tables read one after the other: the marks
 \* (used only by "bounded"), the records, then the labels, the cut and the send.
@@ -573,7 +614,7 @@ CloudMeasure(n, fails) ==
                       T[k] <= upto[n][Author(T[k])]}
          elig   == {k \in cand : T[k] <= Ceiling(scans, Author(T[k]))}
          cost   == [k \in elig |-> IF Stream(k) = "app" THEN Measured(T[k]) ELSE 0]
-         chosen == CutBytes(T, elig, cost)
+         chosen == CutBytes(T, elig, cost, Room, MutAnswer # "nofirst")
          apps(a) == {T[k] : k \in {j \in chosen : Stream(j) = "app" /\ Author(T[j]) = a}}
      IN  /\ st'   = [st EXCEPT ![n] = [k \in Keys |->
                        IF k \in chosen /\ (Stream(k) # "app" \/ MutAnswer = "keys") THEN T[k] ELSE 0]]
@@ -583,7 +624,7 @@ CloudMeasure(n, fails) ==
   /\ tfails' = Failed(fails)
   /\ upto'   = [upto EXCEPT ![n] = [a \in Nodes |-> 0]]
   /\ pc'     = [pc EXCEPT ![n] = "loading"]
-  /\ UNCHANGED <<big, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails>>
+  /\ UNCHANGED <<big, refused, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails>>
 
 \* readThrough for each author that the first cut chose in the app table, the
 \* second cut over the bytes in the answer, and the answer. A row that changed
@@ -602,13 +643,13 @@ CloudLoad(n, fails) ==
          loaded == {k \in Keys : T[k] > 0}
          free   == {k \in loaded : ~fails \/ MutAnswer = "loadfail" \/ thru[n][Author(T[k])] = 0}
          cost   == [k \in free |-> Size(T[k])]
-         taken  == IF MutAnswer = "nosecond" THEN free ELSE CutBytes(T, free, cost)
+         taken  == IF MutAnswer = "nosecond" THEN free ELSE CutBytes(T, free, cost, Room, MutAnswer # "nofirst")
      IN  Answer(n, {<<k, T[k]>> : k \in taken},
                 resp[n].more \/ (MutAnswer # "nomore" /\ (fails \/ taken # loaded)))
   /\ tfails' = Failed(fails)
   /\ st'     = [st EXCEPT ![n] = [k \in Keys |-> 0]]
   /\ thru'   = [thru EXCEPT ![n] = [a \in Nodes |-> 0]]
-  /\ UNCHANGED <<big, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, upto>>
+  /\ UNCHANGED <<big, refused, author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, upto>>
 
 \* An answer that nobody reads any more. Only the models of the limit in bytes
 \* forget it, which saves states.
@@ -718,20 +759,21 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* For progress: each device goes on with rounds that push, and crashes are the
+\* For progress: each device goes on with rounds that push, or that pull after a
+\* refused request, as the first round of a sync does. Crashes are the
 \* only steps that end one early. A device always has a next step, so fairness
 \* says that its round changes again and again. Stated this way, TLC does not
 \* evaluate the steps a second time.
 FairNext ==
   \/ \E n \in Nodes, t \in 1..MaxTime, S \in SUBSET Keys :
         S # {} /\ Cardinality(S) <= BatchMax /\ Write(n, S, t)
-  \/ \E n \in Nodes : \/ Start(n, TRUE) \/ CloudApply(n) \/ CloudRaise(n) \/ CloudRespond(n)
+  \/ \E n \in Nodes : \/ Start(n, ~refused[n]) \/ CloudApply(n) \/ CloudRaise(n) \/ CloudRespond(n)
                      \/ Crash(n) \/ Receive(n)
                      \/ DeviceMarks(n) \/ DeviceScanRec(n) \/ DeviceScanLab(n)
                      \/ CloudMarks(n) \/ CloudScanRec(n) \/ CloudScanLab(n) \/ CloudScanLabels(n)
                      \/ \E fails \in BOOLEAN : CloudMeasure(n, fails) \/ CloudLoad(n, fails)
                      \/ ReceiveStart(n) \/ ReceiveRow(n) \/ ReceiveEnd(n)
-RoundOf(n) == <<pc[n], queue[n], pr[n], inbox[n]>>
+RoundOf(n) == <<pc[n], queue[n], pr[n], inbox[n], refused[n]>>
 FairSpec == Init /\ [][FairNext]_vars /\ \A n \in Nodes : []<><<RoundOf(n)' # RoundOf(n)>>_vars
 
 (***************************************************************************)
@@ -809,6 +851,16 @@ CloudCoverageHonestAtRest ==
 \* of the row does.
 Arrived(w) == cdb[w[1]] >= w[2] /\ \A n \in Nodes : db[n][w[1]] >= w[2]
 EveryRowArrives == <>[](\A w \in written : Arrived(w))
+\* The same beside a row that is too large for every request. The rows that its
+\* device stored before it leave. The rows that this device stored later wait,
+\* and so do the rows of the same time. A shorter version of the large row ends
+\* the wait, and so must its deletion. The device goes on to receive rows. An
+\* older version that the large one replaced before it left is gone.
+Behind(n, t) == \E k \in Keys : db[n][k] \in HugeTimes \ DeleteTimes /\ db[n][k] <= t
+AllButBehindArrive ==
+  <>[](/\ \A n \in Nodes, k \in Keys : db[n][k] >= cdb[k]
+       /\ \A n \in Nodes, k \in Keys :
+            db[n][k] > 0 => cdb[k] >= db[n][k] \/ Behind(n, db[n][k]))
 \* The same for the rows of each author without a row in the app table.
 OtherWritersArrive ==
   <>[](\A w \in written :
@@ -830,6 +882,17 @@ WitnessBatchDelivered ==
 WitnessCrash == crashes = 0
 WitnessHalt == halts = 0
 WitnessDeviceFail == dfails = 0
+\* The rows before a large one are in the cloud, and rows behind it wait.
+WitnessOlderLeft ==
+  ~ \E n \in Nodes, i, j \in Keys :
+      /\ refused[n] /\ db[n][i] \in HugeTimes /\ db[n][j] > db[n][i]
+      /\ \E k \in Keys : cdb[k] > 0 /\ cdb[k] < db[n][i] /\ Author(cdb[k]) = n
+\* A shorter version of a large row ended the wait of a later row.
+WitnessShortened ==
+  ~ \E w \in written : /\ w[2] \in HugeTimes /\ cdb[w[1]] > w[2]
+                       /\ \E k \in Keys : k # w[1] /\ cdb[k] > w[2]
+                       /\ nwrites = MaxWrites /\ \A n \in Nodes : db[n] = cdb
+WitnessRefused == \A n \in Nodes : ~refused[n]
 \* A chosen app row changes between the measuring and the load.
 WitnessChangedBetween ==
   ~ \E n \in Nodes : /\ pc[n] = "loading"
