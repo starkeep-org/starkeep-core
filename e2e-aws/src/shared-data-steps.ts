@@ -99,10 +99,10 @@ const LARGE_READS = 15;
 /** The function has 256 MB, and its memory still grows over the first reads. */
 const MOST_MEMORY_MB = 230;
 
-type Member = Account & { readonly sub: string };
-type Members = Record<"sam" | "kim", Member>;
+export type Member = Account & { readonly sub: string };
+export type Members = Record<"sam" | "kim", Member>;
 
-async function membersOf(paths: RunPaths, config: TestStackConfig): Promise<Members> {
+export async function membersOf(paths: RunPaths, config: TestStackConfig): Promise<Members> {
   const path = join(paths.dataDir, "shared-data-accounts.json");
   if (existsSync(path)) return JSON.parse(readFileSync(path, "utf-8")) as Members;
   const run = randomBytes(2).toString("hex");
@@ -115,7 +115,7 @@ async function membersOf(paths: RunPaths, config: TestStackConfig): Promise<Memb
 }
 
 /** Save the name of an account, as an operator does in the terminal. */
-const nameAccount = (paths: RunPaths, email: string, name: string) =>
+export const nameAccount = (paths: RunPaths, email: string, name: string) =>
   runCliProcess("pnpm", ["tsx", "../packages/cli/src/bin.ts", "user", "name", email, name], {
     label: "starkeep user name",
     timeoutMs: 180_000,
@@ -129,16 +129,19 @@ const nameAccount = (paths: RunPaths, email: string, name: string) =>
     },
   });
 
-/** The credentials that League's own functions sign with. */
-async function leagueCreds(config: TestStackConfig): Promise<AppCredentials> {
+/** The credentials that the app's own functions sign with. */
+export async function appCreds(
+  config: TestStackConfig,
+  appId: string = APP,
+): Promise<AppCredentials> {
   const { Parameter } = await new SSMClient({ region: REGION }).send(
     new GetParameterCommand({
-      Name: `/${config.stackPrefix}/app-creds/${APP}`,
+      Name: `/${config.stackPrefix}/app-creds/${appId}`,
       WithDecryption: true,
     }),
   );
   const { hmacSecret } = JSON.parse(Parameter!.Value!) as { hmacSecret: string };
-  return { appId: APP, hmacSecret, dataServerUrl: `${config.apiGatewayUrl}/apps/${APP}` };
+  return { appId, hmacSecret, dataServerUrl: `${config.apiGatewayUrl}/apps/${appId}` };
 }
 
 /** The memory of the data server's requests since `fromMs`, once the log holds `count` of them. */
@@ -266,7 +269,7 @@ async function leagueFor(config: TestStackConfig, members: Members) {
 }
 type Doors = Awaited<ReturnType<typeof leagueFor>>;
 
-async function step(name: string, work: () => Promise<string | void>): Promise<void> {
+export async function step(name: string, work: () => Promise<string | void>): Promise<void> {
   const started = Date.now();
   const said = await work();
   console.log(`ok   ${name} (${Date.now() - started} ms)${said ? `: ${said}` : ""}`);
@@ -386,7 +389,7 @@ async function steps(
   });
 
   await step(`a list of ${LARGEST_PAGE} entries at the size limit loads`, async () => {
-    const creds = await leagueCreds(config);
+    const creds = await appCreds(config);
     const { idToken } = await cloudAppTokens(config, members.kim.email, members.kim.password);
     const id = randomUUID();
     const tooLarge = { id, title: "x".repeat(SHARED_ENTRY_MAX_BYTES), done: false };
@@ -493,7 +496,7 @@ async function fileSteps(
   session: AdminSession,
   { sam, kim, send, lists }: Doors,
 ): Promise<void> {
-  const creds = await leagueCreds(config);
+  const creds = await appCreds(config);
   const callerOf = async ({ email, password }: Member) => ({
     creds,
     userToken: (await cloudAppTokens(config, email, password)).idToken,
