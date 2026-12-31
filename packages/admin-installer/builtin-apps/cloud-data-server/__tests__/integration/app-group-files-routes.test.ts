@@ -528,6 +528,95 @@ describe("a request about files that nothing fits", () => {
   );
 });
 
+describe("the files of a deleted group", () => {
+  const FULL = SHARED_FILES_MAX_BYTES - 5;
+  const removedRows = async (group: string) =>
+    (
+      await cloud.database.query(
+        `SELECT 1 FROM ${FILES} WHERE user_id = $1 AND removed_at IS NOT NULL AND kept_at IS NULL`,
+        [group],
+      )
+    ).rows.length;
+
+  it("leave the room of the app for the files of other groups (APP-DATA-1187)", async () => {
+    await right(GARDEN, "will", "write");
+    const inGarden = await attach("olga", GARDEN);
+    const everyones = await attach("olga", EVERYONE_SET_ID);
+    await fill(TRIP, FULL - 2 * bytesOf(SKETCH).length);
+    const refused = await ask("will", "POST", `/${GARDEN}/files`, announce());
+    expect(refused).toMatchObject({ status: 409, body: { code: "files-full" } });
+    await deleteGroup(TRIP);
+    const added = await attach("will", GARDEN, "a new picture");
+    expect(await open("olga", GARDEN, added)).toBe("a new picture");
+    expect(await open("will", GARDEN, inGarden)).toBe(SKETCH);
+    expect(await open("nora", EVERYONE_SET_ID, everyones)).toBe(SKETCH);
+  });
+
+  it("lose their bytes with the group, up to 200, and the others with the next cleanups", async () => {
+    const mine = await attach("olga", GARDEN);
+    await cloud.database.query(
+      `INSERT INTO ${FILES} (user_id, id, mime_type, size_bytes, content_hash, created_by, created_at, kept_at)
+       SELECT $1, gen_random_uuid()::text, 'image/png', 7, 'h', 'olga', now(), now() FROM generate_series(1, 230)`,
+      [TRIP],
+    );
+    const { rows } = await cloud.database.query<{ id: string }>(
+      `SELECT id FROM ${FILES} WHERE user_id = $1`,
+      [TRIP],
+    );
+    for (const { id } of rows) {
+      cloud.s3.bucket.set(`apps/league/${TRIP}/syncable/${id}`, bytesOf(SKETCH));
+    }
+    await deleteGroup(TRIP);
+    expect(await removedRows(TRIP)).toBe(230);
+    expect(cloud.s3.bucket.size).toBe(31);
+    await wait(121);
+    for (let i = 0; i < 12; i++) await start("olga", GARDEN);
+    expect(await removedRows(TRIP)).toBe(0);
+    expect([...cloud.s3.bucket.keys()]).toEqual([`apps/league/${GARDEN}/syncable/${mine}`]);
+  });
+
+  it.each([
+    ["reading the lists again", /^select "app_id", "id", "deleted_at_ms"/],
+    ["marking the files", /^update "app_data"/],
+    ["reading the version of the app", /^select "group_files_enabled"/],
+  ])("go later when %s fails, and the group is gone all the same", async (_what, statement) => {
+    const file = await fill(TRIP, FULL);
+    await cloud.without(statement, () => deleteGroup(TRIP));
+    expect(await open("olga", TRIP, file)).toBeNull();
+    expect(await removedRows(TRIP)).toBe(0);
+    // While the lists stay unreadable, no file goes and the app stays full.
+    await cloud.without(/^select "app_id", "id", "deleted_at_ms"/, async () => {
+      expect((await ask("olga", "POST", `/${GARDEN}/files`, announce())).status).toBe(409);
+    });
+    expect(await removedRows(TRIP)).toBe(0);
+    await attach("olga", GARDEN);
+    expect(await removedRows(TRIP)).toBe(1);
+  });
+
+  it("go later when the storage deletes nothing, and the group is gone all the same", async () => {
+    await attach("olga", TRIP);
+    cloud.files.on(DeleteObjectCommand).rejects(new Error("SlowDown"));
+    await deleteGroup(TRIP);
+    expect(cloud.s3.bucket.size).toBe(1);
+    cloud.s3.answer(cloud.files);
+    await wait(121);
+    await start("olga", GARDEN);
+    expect(cloud.s3.bucket.size).toBe(0);
+  });
+
+  it("stay when somebody else than the owner asks for the deletion", async () => {
+    const file = await attach("will", TRIP);
+    for (const who of ["will", "rita", "nora", "ada"] as const) {
+      expect([403, 404]).toContain((await ask(who, "DELETE", `/${TRIP}`)).status);
+    }
+    expect(await open("rita", TRIP, file)).toBe(SKETCH);
+  });
+
+  it("cost an upload with enough room no read of the lists beyond the decision", async () => {
+    await cloud.without(/^select "app_id", "id", "deleted_at_ms"/, () => attach("olga", GARDEN));
+  });
+});
+
 describe("the room of an app's files", () => {
   it("counts the files of every group and of all users together (APP-DATA-1188)", async () => {
     const room = SHARED_FILES_MAX_BYTES - bytesOf(SKETCH).length;

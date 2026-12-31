@@ -43,15 +43,19 @@ import {
   DsqlFileRoom,
   DsqlSharedFiles,
   ReadOnly,
+  keepsGroupFiles,
   type AnnouncedSharedFile,
   type DatabaseClient,
   type StoredFile,
 } from "@starkeep/storage-aurora-dsql";
+import { removeFilesOfDeletedGroups, type TwoRoles } from "./deleted-group-files.js";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
 import type { GroupScope, SetScope } from "./request-scope.js";
 
 /** The most files that one request asks links for. */
 const MAX_LINKS = 100;
+/** The most files whose bytes go together with their group. The cleanup takes the others. */
+const MAX_DELETED_WITH_GROUP = 200;
 /** The most leftovers that one request deletes. */
 const MAX_LEFTOVERS = 20;
 
@@ -129,7 +133,7 @@ export interface FileConnections {
   /** The leftovers of the whole app, through a session that only deletes. */
   openLeftovers(): Promise<LeftoverBytes>;
 }
-type Connections = FileConnections & { readonly client: DatabaseClient };
+type Connections = FileConnections & TwoRoles;
 
 const rowsOf = ({ appId, libraryId }: FileScope, client: DatabaseClient) =>
   new DsqlSharedFiles(client, appId, libraryId);
@@ -222,8 +226,14 @@ async function startFile(
   await deleteLeftovers(scope, connections);
   // One limit counts over all files of the app, in whichever set or group they
   // are. Two uploads that start together may pass it by their own size.
-  const taken = await new DsqlFileRoom(client, scope.appId).totalBytes();
-  if (taken + file.sizeBytes > SHARED_FILES_MAX_BYTES) {
+  const { appId } = scope;
+  const room = new DsqlFileRoom(client, appId);
+  const isFull = async () => (await room.totalBytes()) + file.sizeBytes > SHARED_FILES_MAX_BYTES;
+  if (
+    (await isFull()) &&
+    // Files of a deleted group take no room.
+    ((await removeFilesOfDeletedGroups({ appId }, connections)).length === 0 || (await isFull()))
+  ) {
     const limit = SHARED_FILES_MAX_BYTES / 1024 ** 3;
     return clientErr(
       `The shared files of an app may hold at most ${limit} GB together. Remove some of them first.`,
@@ -315,6 +325,33 @@ async function removeFile(
   await bytes.delete(sharedFileKey(scope, id)!);
   await deleteLeftovers(scope, connections);
   return ok({ id });
+}
+
+/**
+ * Remove the files of the scope's group after its deletion. A failure leaves files
+ * for a later request and never fails this one, because the group is gone already.
+ */
+export async function removeFilesWithGroup(
+  scope: GroupScope,
+  connections: Connections,
+): Promise<void> {
+  const { appId, libraryId: candidate } = scope;
+  try {
+    if (!(await keepsGroupFiles(connections.client, appId))) return;
+    const files = await removeFilesOfDeletedGroups({ appId, candidate }, connections);
+    if (files.length === 0) return;
+    const bytes = await connections.openFiles(scope);
+    const deleted = await Promise.allSettled(
+      files
+        .slice(0, MAX_DELETED_WITH_GROUP)
+        .flatMap(({ id }) => sharedFileKey(scope, id) ?? [])
+        .map((key) => bytes.delete(key)),
+    );
+    const failed = deleted.filter(({ status }) => status === "rejected").length;
+    if (failed > 0) console.warn(`[shared-files] ${failed} files of a group stay for the cleanup`);
+  } catch (err) {
+    console.warn("[shared-files] deleting the files of a group failed:", err);
+  }
 }
 
 /**

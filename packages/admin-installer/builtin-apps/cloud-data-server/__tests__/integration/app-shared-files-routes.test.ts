@@ -914,7 +914,8 @@ describe("the cleanup of leftovers", () => {
         end: async () => {},
       };
       const openLeftovers = async () => ({ delete: (key: string) => bytes.delete(key as never) });
-      const connections = { client, openFiles: async () => bytes, openLeftovers };
+      const openPlatform = async () => client;
+      const connections = { client, openFiles: async () => bytes, openLeftovers, openPlatform };
       const rows = new DsqlSharedFiles(client, APP, EVERYONE_SET_ID);
       /** One request. True for a success, false for a refusal, null for a stop halfway. */
       const request = async (method: string, path: string, body = "", stops = Infinity) => {

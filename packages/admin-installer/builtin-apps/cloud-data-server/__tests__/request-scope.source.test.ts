@@ -112,7 +112,8 @@ describe("the source around the admission", () => {
       (node, source) =>
         ts.isPropertyAccessExpression(node) && /^CLOUD_TABLES\.appGroup/.test(node.getText(source)),
     );
-    expect([...new Set(names)]).toEqual(["app-groups.ts"]);
+    // The removal of a deleted group's files reads which groups are deleted.
+    expect([...new Set(names)]).toEqual(["app-groups.ts", "deleted-group-files.ts"]);
   });
 
   it("reaches the files of every group of an app in one file, and for its room only", () => {
@@ -120,8 +121,9 @@ describe("the source around the admission", () => {
       (node, source) =>
         ts.isNewExpression(node) && node.expression.getText(source) === "DsqlFileRoom",
     );
-    // The limit over the app's files, and the cleanup of the leftovers.
-    expect(opens).toEqual(["app-shared-files.ts", "app-shared-files.ts"]);
+    // The limit over the app's files, the cleanup of the leftovers, and the search
+    // for files of deleted groups.
+    expect(opens).toEqual(["app-shared-files.ts", "app-shared-files.ts", "deleted-group-files.ts"]);
     // The session for leftovers opens for one caller.
     const text = readFileSync(new URL("api-handler.ts", SRC), "utf8");
     const uses = matchesIn(

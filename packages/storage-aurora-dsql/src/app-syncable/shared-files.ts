@@ -157,6 +157,36 @@ export class DsqlSharedFiles {
     return rows.length > 0;
   }
 
+  /**
+   * Mark up to `limit` files as removed, confirmed ones too, and answer their IDs.
+   * Only for a group that is deleted for good.
+   */
+  async removeAll(limit: number): Promise<string[]> {
+    const found = await this.run(
+      "all",
+      this.qb
+        .selectFrom(this.table)
+        .select("id")
+        .where("removed_at", "is", null)
+        .orderBy("id")
+        .limit(limit),
+    );
+    if (found.length === 0) return [];
+    const rows = await this.run(
+      "removeAll",
+      this.qb
+        .updateTable(this.table)
+        .set({ kept_at: null, removed_at: sql`coalesce(removed_at, now())` })
+        .where(
+          "id",
+          "in",
+          found.map((row) => String(row["id"])),
+        )
+        .returning("id"),
+    );
+    return rows.map((row) => String(row["id"]));
+  }
+
   /** Delete the rows of leftovers whose bytes are gone. */
   async forget(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) return;

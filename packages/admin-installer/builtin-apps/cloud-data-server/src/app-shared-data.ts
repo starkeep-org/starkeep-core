@@ -147,14 +147,19 @@ export async function answerFiles(
   scope: FileScope,
   request: FileRequest,
   { appServer, body }: SetRequestInput,
-  { openFiles, openLeftovers }: FileConnections,
+  { openFiles, openLeftovers, openPlatform }: SetConnections,
   client: DatabaseClient,
 ): Promise<APIGatewayResponse> {
   if (!appServer) {
     return clientErr("Only the app's own server reaches shared files", 403, APP_SERVER_ONLY);
   }
   try {
-    return await answerFileRequest(scope, request, body, { client, openFiles, openLeftovers });
+    return await answerFileRequest(scope, request, body, {
+      client,
+      openFiles,
+      openLeftovers,
+      openPlatform,
+    });
   } catch (err) {
     if (!isRetryableDsqlConflict(err)) throw err;
     return clientErr(CONFLICT_MESSAGE, 503);

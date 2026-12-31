@@ -43,6 +43,20 @@ export class DsqlFileRoom {
     return rows.reduce((sum, row) => sum + Number(row["bytes"]), 0);
   }
 
+  /** The sets and groups with files that take room. */
+  async owners(): Promise<string[]> {
+    const rows = await runFileQuery(
+      this.client,
+      "owners",
+      compiler
+        .selectFrom(sharedFilesTable(this.appId))
+        .select(OWNER_COLUMN)
+        .distinct()
+        .where("removed_at", "is", null),
+    );
+    return rows.map((row) => String(row[OWNER_COLUMN]));
+  }
+
   /** Up to `limit` leftovers. */
   async leftovers(limit: number): Promise<StoredFile[]> {
     const rows = await runFileQuery(
