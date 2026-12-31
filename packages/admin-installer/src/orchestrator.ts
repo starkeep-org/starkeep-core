@@ -20,7 +20,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { handlerUsesAppAssetsBucket, type AppManifest } from "@starkeep/admin-manifest";
+import {
+  handlerUsesAppAssetsBucket,
+  type AppManifest,
+  type AppSharedTable,
+} from "@starkeep/admin-manifest";
 import { roleChain, type AwsCredentials } from "./session";
 import { sourceFingerprint } from "./app-discovery";
 import { sourceCommitOf } from "./deployed-source";
@@ -377,12 +381,15 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // Before the first change: an install that the cloud's database cannot hold
   // would stop halfway through its tables.
   const database = await registry.cloudTables();
+  const sharedNames = (keep: (table: AppSharedTable) => boolean) =>
+    (ir.appSharedData?.tables ?? []).filter(keep).map((table) => table.name);
   const refusal = appTablesRefusal(
     {
       appId,
       stackPrefix: config.stackPrefix,
       personal: tablesOfApp(ir.appSpecificSyncable, ir.appSharedData?.files === "everyone"),
-      shared: (ir.appSharedData?.tables ?? []).map((table) => table.name),
+      shared: sharedNames((table) => table.in !== "groups"),
+      groups: sharedNames((table) => table.in === "groups"),
     },
     database,
   );

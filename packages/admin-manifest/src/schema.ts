@@ -537,6 +537,19 @@ export const appSharedTableSchema = withTableRules(
      * some of them from some of its users.
      */
     offline: z.boolean().optional(),
+    /**
+     * Whether the entries belong to groups of users. Without the field, they
+     * belong to all users of the app. In a group, its owner and the people with
+     * the right to write take the place of "every user" in `changeBy`.
+     */
+    in: z
+      .literal("groups", {
+        errorMap: () => ({
+          message:
+            'Set "in" to "groups" for entries that belong to groups, or leave it out for entries of all users.',
+        }),
+      })
+      .optional(),
   }),
 );
 

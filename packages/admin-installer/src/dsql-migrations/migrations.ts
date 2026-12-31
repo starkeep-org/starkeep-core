@@ -16,6 +16,7 @@ import accountNames from "./0009_account_names";
 import appSharedData from "./0010_app_shared_data";
 import publicSharePreviews from "./0011_public_share_previews";
 import publicLinkPage from "./0012_public_link_page";
+import appGroups from "./0013_app_groups";
 
 export const CLOUD_MIGRATIONS: readonly Migration[] = [
   baseline,
@@ -30,4 +31,5 @@ export const CLOUD_MIGRATIONS: readonly Migration[] = [
   appSharedData,
   publicSharePreviews,
   publicLinkPage,
+  appGroups,
 ];

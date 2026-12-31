@@ -13,7 +13,7 @@ const state = (over: Partial<CloudTableState> = {}): CloudTableState => ({
   tableCount: 40,
   appTables: [],
   appIds: [],
-  upgrades: ["0006_field_hlcs", "0009_account_names", "0010_app_shared_data"],
+  upgrades: ["0006_field_hlcs", "0009_account_names", "0010_app_shared_data", "0013_app_groups"],
   ...over,
 });
 const refusal = (personal: string[], over?: Partial<CloudTableState>, appId = "planner") =>
@@ -82,11 +82,12 @@ describe("an install that the cloud database cannot hold (R54)", () => {
 });
 
 describe("an install with tables that all users of the app keep together (STA-463)", () => {
-  const app = (personal: string[], shared: string[]) => ({
+  const app = (personal: string[], shared: string[], groups: string[] = []) => ({
     appId: "planner",
     stackPrefix: "sktest",
     personal,
     shared,
+    groups,
   });
   const own = (name: string, writers = ["sktest_app_planner"]) => ({ name, writers });
 
@@ -103,6 +104,27 @@ describe("an install with tables that all users of the app keep together (STA-46
       "The cloud already holds planner's table notes, where all users of the app keep its rows " +
         "together, so it cannot become a personal table. Give the new table another name.",
     );
+  });
+
+  it.each([
+    ["a personal table", "planner__notes", app(["notes"], [])],
+    ["a shared table of all users", "planner___starkeep_set_notes", app([], ["notes"])],
+    ["a shared table with groups", "planner___starkeep_group_notes", app([], [], ["notes"])],
+  ])("refuses to turn %s into any other kind (APP-LIFE-640)", (_kind, name, same) => {
+    const held = state({ appTables: [own(name)] });
+    for (const next of [app(["notes"], []), app([], ["notes"]), app([], [], ["notes"])]) {
+      const refusal = appTablesRefusal(next, held);
+      if (JSON.stringify(next) === JSON.stringify(same)) expect(refusal).toBeNull();
+      else expect(refusal).toMatch(/^The cloud already holds planner's table notes, where /);
+    }
+  });
+
+  it("names the upgrade that groups wait for, and lets an app without groups in", () => {
+    const behind = state({
+      upgrades: ["0006_field_hlcs", "0009_account_names", "0010_app_shared_data"],
+    });
+    expect(appTablesRefusal(app([], [], ["tasks"]), behind)).toContain("(0013_app_groups)");
+    expect(appTablesRefusal(app([], ["labels"]), behind)).toBeNull();
   });
 
   it("counts a table that an install left without its rights, and no table of another app", () => {
@@ -128,6 +150,8 @@ describe("an install with tables that all users of the app keep together (STA-46
     );
     expect(appTablesRefusal(app([], ["n".repeat(40)]), state())).toBeNull();
     expect(appTablesRefusal(app([], ["n".repeat(41)]), state())).toContain("a name too long");
+    expect(appTablesRefusal(app([], [], ["n".repeat(38)]), state())).toBeNull();
+    expect(appTablesRefusal(app([], [], ["n".repeat(39)]), state())).toContain("a name too long");
   });
 });
 
@@ -141,7 +165,7 @@ describe("the names of any two apps' tables", () => {
   };
   /** Pieces that bring the names of two tables as close together as they can come. */
   const IDS = ["a", "b", "starkeep-set", "-", "--"];
-  const NAMES = ["a", "b", "b___starkeep_set_", "_starkeep_set_", "_", "__"];
+  const NAMES = ["a", "b", "b___starkeep_set_", "_starkeep_set_", "_starkeep_group_", "_", "__"];
 
   it("never meet inside one app, and never pass the install when two apps share one (STA-463)", () => {
     const next = numbers(463);
@@ -155,25 +179,31 @@ describe("the names of any two apps' tables", () => {
       columns: [{ name: "id", type: "text", primaryKey: true, notNull: true }],
     });
     const randomApp = () => {
-      const [id, personal, shared] = [word(IDS), word(NAMES), word(NAMES)];
+      const [id, personal, shared, grouped] = [word(IDS), word(NAMES), word(NAMES), word(NAMES)];
       const { valid } = validateManifest({
         id,
         name: id,
         version: "1.0.0",
         tier: "official",
-        protocolMinVersion: "1.4.0",
+        protocolMinVersion: "1.9.0",
         targets: ["cloud"],
         infraRequirements: {
           appSpecificSyncable: { tables: [table(personal)] },
-          appSharedData: { tables: [{ ...table(shared), changeBy: "author" }] },
+          appSharedData: {
+            tables: [
+              { ...table(shared), changeBy: "author" },
+              { ...table(grouped), changeBy: "author", in: "groups" },
+            ],
+          },
         },
       });
       const tables = tablesOfApp({ tables: [{ name: personal }], files: true });
-      return valid ? { appId: id, personal: tables, shared: [shared] } : null;
+      return valid ? { appId: id, personal: tables, shared: [shared], groups: [grouped] } : null;
     };
     const stored = (app: NonNullable<ReturnType<typeof randomApp>>) => [
       ...app.personal,
-      ...app.shared.map(sharedTableStoredAs),
+      ...app.shared.map((name) => sharedTableStoredAs(name)),
+      ...app.groups.map((name) => sharedTableStoredAs(name, "groups")),
     ];
     type App = NonNullable<ReturnType<typeof randomApp>>;
     const holders = new Map<string, App>();

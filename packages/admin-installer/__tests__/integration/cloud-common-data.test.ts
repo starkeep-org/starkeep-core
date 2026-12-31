@@ -127,8 +127,17 @@ describe("the cloud's move to the common data layout", () => {
     const metadata = CATEGORIES.filter((c) => hasMetadataTable(c.id)).map((c) =>
       pgMetadataTableName(c.id),
     );
-    // `0005_account_apps`, `0007_library_views` and `0012_public_link_page` make these.
-    const { accounts, appEntitlements, libraryViews, publicLinkPages, ...moved } = CLOUD_TABLES;
+    // `0005_account_apps`, `0007_library_views`, `0012_public_link_page` and
+    // `0013_app_groups` make these.
+    const {
+      accounts,
+      appEntitlements,
+      libraryViews,
+      publicLinkPages,
+      appGroups,
+      appGroupMembers,
+      ...moved
+    } = CLOUD_TABLES;
     for (const table of [...Object.values(moved), ...metadata]) {
       const { rows } = await pg.query(`SELECT to_regclass($1) IS NOT NULL AS found`, [table]);
       expect({ table, ...(rows[0] as object) }).toEqual({ table, found: true });

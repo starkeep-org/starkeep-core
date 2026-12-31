@@ -20,6 +20,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import {
   ACCOUNT_NAMES_MIGRATION_ID,
+  APP_GROUPS_MIGRATION_ID,
   APP_SHARED_DATA_MIGRATION_ID,
   FIELD_HLCS_MIGRATION_ID,
 } from "./dsql-migrations/catalog";
@@ -162,6 +163,9 @@ const UPGRADES_FOR_SHARED_TABLES = [
   APP_SHARED_DATA_MIGRATION_ID,
 ];
 
+/** What tables with groups need beside {@link UPGRADES_FOR_SHARED_TABLES}. */
+const UPGRADES_FOR_GROUPS = [APP_GROUPS_MIGRATION_ID];
+
 /**
  * Every table that the install creates for an app with these personal tables,
  * beside the shared tables that the app declares. `sharedFiles` says whether all
@@ -186,8 +190,8 @@ export function tablesOfApp(
  * long, or the database has too little room. An app with shared tables also
  * waits for the upgrades that they need.
  *
- * A table never turns from personal to shared or back, because its rows would
- * have the wrong owner. The stored tables decide, not the last manifest, so a
+ * A table never changes whether its entries belong to one person, to all users or
+ * to groups, because its rows would have the wrong owner. The stored tables decide, not the last manifest, so a
  * table that a version in between no longer declared counts too.
  */
 export function appTablesRefusal(
@@ -198,12 +202,17 @@ export function appTablesRefusal(
     personal: readonly string[];
     /** The names of the tables that all users of the app keep together. */
     shared: readonly string[];
+    /** The names of the shared tables whose entries belong to groups. */
+    groups?: readonly string[];
   },
   state: CloudTableState,
 ): string | null {
-  const { appId } = app;
-  const missing = UPGRADES_FOR_SHARED_TABLES.filter((id) => !state.upgrades.includes(id));
-  if (app.shared.length > 0 && missing.length > 0)
+  const { appId, groups = [] } = app;
+  const missing = [
+    ...(app.shared.length + groups.length > 0 ? UPGRADES_FOR_SHARED_TABLES : []),
+    ...(groups.length > 0 ? UPGRADES_FOR_GROUPS : []),
+  ].filter((id) => !state.upgrades.includes(id));
+  if (missing.length > 0)
     return (
       `${appId} has data that all its users keep together, and the cloud database needs an upgrade for it ` +
       `(${missing.join(", ")}). Run \`starkeep update --platform\`, then install ${appId} again.`
@@ -220,28 +229,39 @@ export function appTablesRefusal(
     return `The app ID ${appId} is too long for the cloud, which allows ${longestId} characters.`;
   const role = appPgRole(app.stackPrefix, appId);
   const existing = new Map(state.appTables.map((t) => [t.name, t.writers]));
-  const tables = [
-    ...app.personal.map((table) => ({
-      table,
-      stored: table,
-      moved: sharedTableStoredAs(table),
-      why: "all users of the app keep its rows together, so it cannot become a personal table",
-    })),
-    ...app.shared.map((table) => ({
-      table,
-      stored: sharedTableStoredAs(table),
-      moved: table,
-      why: "each row belongs to one person, so it cannot become a shared table",
-    })),
+  const kinds = [
+    {
+      names: app.personal,
+      storedAs: (t: string) => t,
+      rows: "each row belongs to one person",
+      becomes: "a personal table",
+    },
+    {
+      names: app.shared,
+      storedAs: (t: string) => sharedTableStoredAs(t),
+      rows: "all users of the app keep its rows together",
+      becomes: "a shared table",
+    },
+    {
+      names: groups,
+      storedAs: (t: string) => sharedTableStoredAs(t, "groups"),
+      rows: "each row belongs to a group",
+      becomes: "a table with groups",
+    },
   ];
+  const tables = kinds.flatMap((kind) =>
+    kind.names.map((table) => ({ table, kind, stored: kind.storedAs(table) })),
+  );
   let needed = 0;
-  for (const { table, stored, moved, why } of tables) {
+  for (const { table, kind, stored } of tables) {
     const name = cloudAppTableName(appId, stored);
     if (name.length > MAX_NAME_LENGTH)
       return `${appId}'s table ${table} has a name too long for the cloud database.`;
-    const before = existing.get(cloudAppTableName(appId, moved));
-    if (before && (before.length === 0 || before.includes(role)))
-      return `The cloud already holds ${appId}'s table ${table}, where ${why}. Give the new table another name.`;
+    for (const other of kinds.filter((k) => k !== kind)) {
+      const before = existing.get(cloudAppTableName(appId, other.storedAs(table)));
+      if (before && (before.length === 0 || before.includes(role)))
+        return `The cloud already holds ${appId}'s table ${table}, where ${other.rows}, so it cannot become ${kind.becomes}. Give the new table another name.`;
+    }
     const writers = existing.get(name);
     if (writers === undefined) needed += 1;
     else if (writers.length > 0 && !writers.includes(role))

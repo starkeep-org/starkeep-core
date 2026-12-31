@@ -12,9 +12,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { PGlite } from "@electric-sql/pglite";
 import type { AppSharedTable, SyncableTable } from "@starkeep/admin-manifest";
 import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglite-reset";
+import { deletionSummary } from "../../src/operations/delete-app-data";
 
 const state = vi.hoisted(() => ({
   pg: null as unknown as import("@electric-sql/pglite").PGlite,
+  /** The most rows that one statement changed. */
+  mostChanged: 0,
 }));
 
 vi.mock("@aws-sdk/dsql-signer", () => ({
@@ -35,6 +38,7 @@ vi.mock("pg", () => {
       return { rows: [], rowCount: 0, command: "SELECT" };
     }
     const result = await state.pg.query(text.replace(/\bINDEX ASYNC\b/g, "INDEX"), values);
+    state.mostChanged = Math.max(state.mostChanged, result.affectedRows ?? 0);
     return {
       rows: result.rows,
       rowCount: result.affectedRows ?? result.rows.length,
@@ -332,9 +336,14 @@ describe("an app's data after its uninstall", () => {
 });
 
 describe("the tables that all users of an app keep together (STA-463)", () => {
-  const shared = (name: string, changeBy: AppSharedTable["changeBy"]): AppSharedTable => ({
+  const shared = (
+    name: string,
+    changeBy: AppSharedTable["changeBy"],
+    belongsTo?: "groups",
+  ): AppSharedTable => ({
     ...table(name, ["body"]),
     changeBy,
+    ...(belongsTo ? { in: belongsTo } : {}),
   });
   const TODOS = `app_data.league___starkeep_set_todos`;
   const add = (id: string, author: string) =>
@@ -454,6 +463,133 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
     await install("planner", [], false);
     await uninstall("planner");
     expect(await countRetainedAppDataDsql(opts, "planner")).toMatchObject({ files: null });
+  });
+
+  describe("with groups (STA-625)", () => {
+    const TASKS = `app_data.league___starkeep_group_tasks`;
+    const GROUP = "set-6b0a3c52-7d0e-4a55-9a46-0c1f0f6f7a11";
+    const withGroups = () =>
+      install("league", [table("drafts")], false, [
+        shared("todos", "everyone"),
+        shared("tasks", "everyone", "groups"),
+      ]);
+    const addTask = (id: string) =>
+      as("league", () =>
+        state.pg.query(
+          `INSERT INTO ${TASKS} (user_id, id, updated_at, node_id, created_by)
+           VALUES ($1, $2, 't', 'n', 'anna')`,
+          [GROUP, id],
+        ),
+      );
+    const addGroup = async () => {
+      await state.pg.query(
+        `INSERT INTO platform.app_groups (app_id, id, owner_user_id) VALUES ('league', $1, 'anna')`,
+        [GROUP],
+      );
+      await state.pg.query(
+        `INSERT INTO platform.app_group_members VALUES ('league', $1, 'ben', 'write')`,
+        [GROUP],
+      );
+    };
+    const lists = async () => [
+      ...(await state.pg.query(`SELECT * FROM platform.app_groups`)).rows,
+      ...(await state.pg.query(`SELECT * FROM platform.app_group_members`)).rows,
+    ];
+    const row = async (from: string) =>
+      (
+        await state.pg.query<Record<string, string | null>>(
+          `SELECT * FROM platform.${from} WHERE app_id = 'league'`,
+        )
+      ).rows[0]!;
+
+    it("stand under a name and in a registry column that no request for all users' entries reads", async () => {
+      await withGroups();
+      expect(await tables()).toContain("league___starkeep_group_tasks");
+      const entry = await row("app_syncable_namespaces");
+      expect(entry["shared_tables_json"]).toContain('"todos"');
+      expect(entry["shared_tables_json"]).not.toContain('"tasks"');
+      expect(JSON.parse(entry["group_tables_json"]!)).toMatchObject([
+        { name: "tasks", changeBy: "everyone", in: "groups" },
+      ]);
+      await install("league", [table("drafts")], false, [shared("todos", "everyone")]);
+      expect((await row("app_syncable_namespaces"))["group_tables_json"]).toBeNull();
+    });
+
+    it("keep the lists of people out of reach of every app's role", async () => {
+      await withGroups();
+      await addGroup();
+      for (const name of ["app_groups", "app_group_members"]) {
+        const read = () => state.pg.query(`SELECT * FROM platform.${name}`);
+        await expect(as("league", read)).rejects.toThrow("permission denied");
+      }
+    });
+
+    it("come back with their people after an uninstall, and go after a count of their entries (APP-LIFE-963)", async () => {
+      await withGroups();
+      await addGroup();
+      await addTask("1");
+      await addTask("2");
+      const before = await lists();
+      await uninstall("league");
+      expect((await row("retained_app_data"))["group_tables_json"]).toContain('"tasks"');
+      expect(await lists()).toEqual(before);
+      await withGroups();
+      expect(await lists()).toEqual(before);
+      expect((await state.pg.query(`SELECT id FROM ${TASKS} ORDER BY 1`)).rows).toHaveLength(2);
+      await uninstall("league");
+      const counts = await countRetainedAppDataDsql(opts, "league");
+      expect(counts?.tables).toContainEqual({ name: "tasks", rowCount: 2, groups: true });
+      expect(counts?.totalRows).toBe(2);
+      expect(deletionSummary(counts!)).toContain("tasks (in groups of the app's users): 2 rows");
+      await runAppDataDeleteDdl(opts, "league");
+      expect(await lists()).toEqual([]);
+      expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
+    });
+
+    it("end with the app's data also when the lists hold more rows than one transaction may change", async () => {
+      await withGroups();
+      await state.pg.query(
+        `INSERT INTO platform.app_groups SELECT 'league', 'g' || n, 'anna' FROM generate_series(1, 3200) n`,
+      );
+      await state.pg.query(`INSERT INTO platform.app_group_members
+        SELECT 'league', 'g' || n % 2, 'p' || n, 'read' FROM generate_series(1, 3200) n`);
+      await state.pg.query(`INSERT INTO platform.app_groups VALUES ('planner', 'g1', 'ben')`);
+      await uninstall("league");
+      state.mostChanged = 0;
+      await runAppDataDeleteDdl(opts, "league");
+      expect(await lists()).toMatchObject([{ app_id: "planner", id: "g1" }]);
+      expect(state.mostChanged).toBeLessThanOrEqual(3000);
+    });
+
+    it("never become a table of all users, whatever the versions in between declared (APP-LIFE-640)", async () => {
+      await withGroups();
+      await addTask("1");
+      await install("league", [table("drafts")], false, []);
+      const refusal = async (names: { shared?: string[]; groups?: string[] }) =>
+        appTablesRefusal(
+          {
+            appId: "league",
+            stackPrefix: opts.stackPrefix,
+            personal: [],
+            shared: names.shared ?? [],
+            groups: names.groups ?? [],
+          },
+          await createDsqlRegistry(opts).cloudTables(),
+        );
+      expect(await refusal({ shared: ["tasks"] })).toContain("where each row belongs to a group");
+      expect(await refusal({ groups: ["tasks"] })).toBeNull();
+      expect(await refusal({ groups: ["todos"] })).toContain("where all users of the app");
+    });
+
+    it("are described to an update with their kind", async () => {
+      await withGroups();
+      const stored = await createDsqlRegistry(opts).storedTables("league");
+      expect(stored.map(({ name, shared: all, groups }) => [name, all, groups])).toEqual([
+        ["drafts", false, undefined],
+        ["todos", true, undefined],
+        ["tasks", true, true],
+      ]);
+    });
   });
 
   describe("with files", () => {

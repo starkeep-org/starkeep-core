@@ -6,6 +6,7 @@ export {
   cleanupId,
   COMMON_DATA_MIGRATION_ID,
   APP_DATA_MIGRATION_ID,
+  APP_GROUPS_MIGRATION_ID,
   APP_SHARED_DATA_MIGRATION_ID,
   type CloudCatalogEntry,
 } from "./catalog";

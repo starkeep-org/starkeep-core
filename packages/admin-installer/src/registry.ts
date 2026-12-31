@@ -712,7 +712,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
 
     async storedTables(appId) {
       return await withRetry(async (k) => {
-        // Every column, because a cloud before 0010_app_shared_data has none for shared tables.
+        // Every column, because an older cloud lacks those for shared tables.
         const rowOf = (table: string) =>
           k.selectFrom(table).selectAll().where("app_id", "=", appId).executeTakeFirst();
         const row =
@@ -726,9 +726,9 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           .where("table_name", "like", `${cloudAppTableName(appId, "")}%`)
           .execute();
         return storedTables(
-          [row["tables_json"], row["shared_tables_json"]],
-          ({ name, changeBy }) => {
-            const stored = changeBy === undefined ? name : sharedTableStoredAs(name);
+          [row["tables_json"], row["shared_tables_json"], row["group_tables_json"]],
+          ({ name, changeBy, in: belongsTo }) => {
+            const stored = changeBy === undefined ? name : sharedTableStoredAs(name, belongsTo);
             return new Map(
               columns
                 .filter((c) => c["table_name"] === cloudAppTableName(appId, stored))
