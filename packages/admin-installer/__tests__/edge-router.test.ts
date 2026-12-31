@@ -561,6 +561,18 @@ describe("the page of a public link", () => {
     }
   });
 
+  it("answers GET and HEAD alone, so no other request goes on to the app", async () => {
+    for (const [method, passes] of [
+      ["GET", true],
+      ["HEAD", true],
+      ["OPTIONS", false],
+    ] as const) {
+      const r = cfRequest(LINK, { host: DOMAIN, method });
+      const got = await assets({ request: r });
+      expect(passes ? got === r : outcome(got) === 404, method).toBe(true);
+    }
+  });
+
   it("never names the host, so the cloud data server knows that the edge keeps a copy", async () => {
     const kept = cfRequest(LINK, { host: DOMAIN });
     await assets({ request: kept });

@@ -1953,10 +1953,13 @@ base-uri 'none'` with the page, so an inline script, an `onclick` attribute, an
 - A link that shows nothing opens the same page unchanged, with status 200. The
   page's script learns the reason from the items.
 
-Every address of your app that ends in `/p/` and 22 characters of a link token
-is the page of a link, with or without the field. Such an address answers only
-`GET` and `HEAD`, reads no cookie and drops the query, and a copy stays at the
-edge for up to a minute. Keep other pages and routes away from such addresses.
+The edge takes every address of your app that ends in `/p/` and exactly 22
+characters for the page of a link, with or without the field. Such an address
+answers only `GET` and `HEAD`, reads no cookie and drops the query, and a copy
+stays at the edge for up to a minute. The edge answers 404 when the 22
+characters are no link token, such as `/p/settings/notifications`, or when
+another path stands before `/p/`. Keep other pages and routes away from such
+addresses.
 
 ### 8. Sign-in (cloud target only)
 
