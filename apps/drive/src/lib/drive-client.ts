@@ -352,14 +352,24 @@ export interface PublicShare {
 }
 
 /**
+ * The cloud's main address, which every answer with a public link carries: the
+ * custom domain once the cloud answers there. An older cloud names none.
+ */
+interface NamesMainAddress {
+  mainBaseUrl?: string;
+}
+
+/** One public link, with the cloud's main address. */
+export type PublicShareAnswer = { publicShare: PublicShare } & NamesMainAddress;
+
+/**
  * Drive's public links. They live in the cloud alone; the local data server
  * forwards `/data/public-shares` there with this computer's sign-in.
  * `mayPublish` is the admin-web switch.
  */
-export async function listPublicShares(): Promise<{
-  publicShares: PublicShare[];
-  mayPublish: boolean;
-}> {
+export async function listPublicShares(): Promise<
+  { publicShares: PublicShare[]; mayPublish: boolean } & NamesMainAddress
+> {
   return ldsSend("GET", "/data/public-shares");
 }
 
@@ -368,30 +378,20 @@ export async function createPublicShare(input: {
   serves: "stand-in" | "original";
   title: string;
   lifetime: string;
-}): Promise<PublicShare> {
-  const { publicShare } = await ldsSend<{ publicShare: PublicShare }>(
-    "POST",
-    "/data/public-shares",
-    {
-      source: { kind: "record", recordId: input.recordId },
-      serves: input.serves,
-      title: input.title,
-      lifetime: input.lifetime,
-    },
-  );
-  return publicShare;
+}): Promise<PublicShareAnswer> {
+  return ldsSend("POST", "/data/public-shares", {
+    source: { kind: "record", recordId: input.recordId },
+    serves: input.serves,
+    title: input.title,
+    lifetime: input.lifetime,
+  });
 }
 
 export async function updatePublicShare(
   id: string,
   change: { title?: string; lifetime?: string; rotateLink?: true },
-): Promise<PublicShare> {
-  const { publicShare } = await ldsSend<{ publicShare: PublicShare }>(
-    "PATCH",
-    `/data/public-shares/${encodeURIComponent(id)}`,
-    change,
-  );
-  return publicShare;
+): Promise<PublicShareAnswer> {
+  return ldsSend("PATCH", `/data/public-shares/${encodeURIComponent(id)}`, change);
 }
 
 export async function deletePublicShare(id: string): Promise<void> {

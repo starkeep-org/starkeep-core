@@ -1056,6 +1056,24 @@ describe("against Drive's own routes and a fake data server", () => {
       },
     );
 
+    it("copies a link at the cloud's custom domain on a computer that joined at the cloudfront.net address (DRIVE-1076)", async () => {
+      const copied: string[] = [];
+      vi.stubGlobal("navigator", {
+        ...navigator,
+        clipboard: { writeText: async (text: string) => void copied.push(text) },
+      });
+      signedInWithTwoFiles();
+      lds.mainBaseUrl = "https://files.example.com";
+      render(<DrivePage />);
+      await screen.findByRole("row", { name: /report\.pdf/ });
+      screen.getByRole("button", { name: "Links" }).click();
+      const tr = await screen.findByRole("row", { name: /Link A/ });
+      within(tr).getByRole("button", { name: "Copy link" }).click();
+      expect(copied).toEqual([
+        `https://files.example.com/public-shares/${"T".repeat(22)}/file/Link%20A`,
+      ]);
+    });
+
     it("shows each link's file name after the library was filtered by type (DRIVE-070)", async () => {
       signedInWithTwoFiles();
       render(<DrivePage />);

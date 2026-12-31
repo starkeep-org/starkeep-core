@@ -858,6 +858,18 @@ Scenario: [DRIVE-060] A member receives the new link's address and copies it
 
 ```gherkin
 @local @cloud
+Scenario: [DRIVE-1076] A member on a computer that joined at the cloudfront.net address copies a Drive link at the cloud's custom domain
+  # Intent: confirmed
+  # Test: apps/drive/__tests__/public-links-route.test.ts › "the address of a link > is the main address that the cloud names, on a computer that joined at the cloudfront.net address (DRIVE-1076)"
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > copies a link at the cloud's custom domain on a computer that joined at the cloudfront.net address (DRIVE-1076)"
+  Given the member's computer joined the cloud at its cloudfront.net address
+  And the cloud answers at the custom domain "files.example.com"
+  When the member creates a public link to a file in Drive and copies the link
+  Then the copied address starts with "https://files.example.com/public-shares/"
+```
+
+```gherkin
+@local @cloud
 Scenario: [DRIVE-061] A member whose photo's original was archived after Drive listed it reads why the link was refused
   # Intent: confirmed
   Given the member opened the "Share link" dialog for a photo and chose "Original"

@@ -107,6 +107,8 @@ export class FakeLds {
   shares: FakeShare[] = [];
   /** The admin-web switch, as the cloud reads it. */
   mayPublish = true;
+  /** The main address the cloud names with its links; an older cloud names none. */
+  mainBaseUrl: string | undefined;
   /** Records whose bytes are on this computer; the rest need the cloud. */
   bytesHere = new Set<string>();
   /**
@@ -235,7 +237,11 @@ export class FakeLds {
       });
     }
     if (path === "/data/public-shares" && method === "GET") {
-      return Response.json({ publicShares: this.shares, mayPublish: this.mayPublish });
+      return Response.json({
+        publicShares: this.shares,
+        mayPublish: this.mayPublish,
+        mainBaseUrl: this.mainBaseUrl,
+      });
     }
     const id = decodeURIComponent(path.split("/").pop()!);
     const share = this.shares.find((s) => s.id === id);
@@ -255,7 +261,7 @@ export class FakeLds {
         rotateLink?: boolean;
       };
       if (change.rotateLink) share.linkToken = share.linkToken.split("").reverse().join("");
-      return Response.json({ publicShare: share });
+      return Response.json({ publicShare: share, mainBaseUrl: this.mainBaseUrl });
     }
     return Response.json({ error: "Method not allowed" }, { status: 405 });
   }

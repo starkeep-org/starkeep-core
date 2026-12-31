@@ -1170,7 +1170,7 @@ async function renderShares(): Promise<void> {
     );
     return;
   }
-  const base = isCloud ? location.origin : await api.cloudAddress();
+  const base = result.body.mainBaseUrl ?? (isCloud ? location.origin : await api.cloudAddress());
   const shares = result.body.publicShares ?? [];
   sharesSection.body.replaceChildren(
     renderTable<api.PublicShare>(
