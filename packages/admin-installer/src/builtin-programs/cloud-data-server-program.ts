@@ -1962,12 +1962,13 @@ export function buildCloudDataServerProgram(
         {
           // The cloud data server answers a link's page. An app without a
           // stored page gets 404 there, and CloudFront then asks the app
-          // itself at the same address, as it does when the cloud data server
-          // fails. So an older app keeps its page, and an update of the cloud
-          // has no moment without one. Not after 429: a flood would then reach
-          // the app past the limit.
+          // itself at the same address. So an older app keeps its page, and an
+          // update of the cloud has no moment without one, because a gateway
+          // without the route and an older cloud data server answer 404 too.
+          // Not after 429 or a failure: a busy cloud would then start the app's
+          // function as well, whose page needs the cloud data server anyway.
           originId: linkPageOriginGroupId,
-          failoverCriteria: { statusCodes: [404, 500, 502, 503, 504] },
+          failoverCriteria: { statusCodes: [404] },
           members: [{ originId: linkPagesOriginId }, { originId: gatewayOriginId }],
         },
       ],

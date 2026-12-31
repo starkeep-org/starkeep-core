@@ -338,7 +338,7 @@ describe("/public-shares/* — anonymous public-share items pages", () => {
 });
 
 describe("the page of a public link", () => {
-  it("comes from the cloud data server first, and from the app when that has none or fails", () => {
+  it("comes from the cloud data server first, and from the app when that has none", () => {
     const { originGroups, origins } = distribution.inputs as {
       originGroups: Array<{ originId: string; failoverCriteria: unknown; members: unknown }>;
       origins: Array<{ originId: string; domainName: string; originPath?: string }>;
@@ -346,8 +346,8 @@ describe("the page of a public link", () => {
     expect(originGroups).toEqual([
       {
         originId: behaviorFor(LINK_PAGES)!.targetOriginId,
-        // Never 429, or a flood would go on to the app past the limit.
-        failoverCriteria: { statusCodes: [404, 500, 502, 503, 504] },
+        // Never 429 or a failure, or a flood would go on to the app.
+        failoverCriteria: { statusCodes: [404] },
         members: [{ originId: "public-link-pages" }, { originId: "api-gateway" }],
       },
     ]);
