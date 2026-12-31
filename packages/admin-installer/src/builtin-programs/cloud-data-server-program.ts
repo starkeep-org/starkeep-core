@@ -112,14 +112,15 @@ const OAUTH_THROTTLED_ROUTE_KEYS = [
 // What a public link opens gets a limit of its own too. The gateway counts each
 // route alone, so one route takes every address of a link. The edge answers
 // repeated requests for one address, and only the first one a minute counts
-// here. Each 60 photos of an album have an address of their own.
+// here. Each 60 photos of an album have an address of their own. CloudFront
+// passes HEAD on, which a GET route refuses, and ANY counts both together.
 const PUBLIC_SHARE_THROTTLE_RATE_LIMIT = 5;
 const PUBLIC_SHARE_THROTTLE_BURST_LIMIT = 10;
-const PUBLIC_SHARE_ROUTE_KEY = "GET /public-shares/{path+}";
+const PUBLIC_SHARE_ROUTE_KEY = "ANY /public-shares/{path+}";
 // The pages of the links count apart from what the pages load.
 /** MUST match LINK_PAGES_PREFIX in the cloud-data-server's public-link-page.ts. */
 const LINK_PAGES_PREFIX = "/public-link-pages";
-const LINK_PAGE_ROUTE_KEY = `GET ${LINK_PAGES_PREFIX}/{path+}`;
+const LINK_PAGE_ROUTE_KEY = `ANY ${LINK_PAGES_PREFIX}/{path+}`;
 /**
  * The address of a public link's page: `/apps/<appId>/p/` and the 22 characters
  * of a link token (`LINK_TOKEN_PATTERN` in the cloud-data-server). The exact
