@@ -1518,6 +1518,61 @@ describe("a mobile app through the broker", () => {
       }
     });
 
+    // The same exchanges against two clouds: one holds the file, and one does not.
+    it("answers alike while the older row stays, changes and goes, over several pages (ACCESS-1131)", async () => {
+      await fill();
+      const NO_FILE = Object.assign(new Error("NotFound"), { name: "NotFound" });
+      const at = (n: number) => ({ wallTime: 1_700_000_000_000 + n, counter: 0, nodeId: "desk-a" });
+      /** A row of the app's file list with one time in all its places. */
+      const rowAt = (n: number, name: string, over: Record<string, unknown> = {}) => {
+        const entry = fileRow(A, name, "desk-a");
+        const time = serializeHLC(at(n));
+        const row = { ...entry.row, created_at: time, updated_at: time, ...over };
+        return { ...entry, timestamp: at(n), row };
+      };
+      const cover = rowAt(2, "cover.jpg", { object_storage_key: KEY });
+      const others = Array.from({ length: 6 }, (_, i) => rowAt(3 + i, `other-${i}.jpg`));
+
+      const histories: unknown[][] = [];
+      for (const holds of [true, false]) {
+        regain();
+        for (const table of ["sync_records", "node_watermarks", "byte_coverage"]) {
+          await pg.exec(`DELETE FROM app_data.photos___starkeep_${table}`);
+        }
+        s3Mock.reset();
+        s3Mock.on(HeadObjectCommand).callsFake(async ({ Key }: { Key: string }) => {
+          if (Key === KEY && !holds) throw NO_FILE;
+          return { ContentLength: 3 };
+        });
+        const send = async (over: object) => {
+          const body = { watermarks: {}, ...over };
+          const res = await callAsDevice(A, "POST", "/sync/exchange", body, PHOTOS);
+          expect(res.status, JSON.stringify(res.body)).toBe(200);
+          return res.body;
+        };
+        await send({ appSyncableRows: [rowAt(1, "first.jpg"), cover, ...others] });
+        await lose();
+        s3Mock.resetHistory();
+
+        const gone = { ...cover, op: "delete", timestamp: at(300), where: { id: cover.row.id } };
+        histories.push([
+          await send({}),
+          await send({ limit: 1 }),
+          await send({ limit: 2, watermarks: { "desk-a": at(1) } }),
+          // Another field of the row, and an older version that loses.
+          await send({ appSyncableRows: [rowAt(200, "cover.jpg", { mime_type: "image/png" })] }),
+          await send({ appSyncableRows: [rowAt(1, "cover.jpg")], takesWinningVersions: true }),
+          await send({ appSyncableRows: [{ ...gone, row: undefined }], requestDigest: true }),
+          await send({ limit: 3 }),
+        ]);
+        const asked = s3Mock.commandCalls(HeadObjectCommand).map(({ args }) => args[0].input.Key);
+        expect(asked).not.toContain(KEY);
+      }
+      for (const [step, answer] of histories[0]!.entries()) {
+        expect(answer, `exchange ${step + 1}`).toEqual(histories[1]![step]);
+      }
+    });
+
     it("gives a computer nothing of an app that the list lacks (ACCESS-1138)", async () => {
       await fill();
       await lose();
