@@ -155,6 +155,27 @@ describe("the sync of an app with a copy", () => {
     expect(await errorOf(sam)).toBeNull();
   });
 
+  it("brings shared entries both ways while the cloud refuses a personal row at every try", async () => {
+    sam.cloud.failures.refusedRows.add("refused");
+    await addDraft(sam, "refused");
+    await syncNow(sam);
+    const before = sam.cloud.failures.refusedPushes;
+    expect(before).toBeGreaterThan(0);
+
+    await online("kim").add("todos", { id: "t3", title: "Rice" });
+    await addSharedEntry(APP, "todos", { id: "t4", title: "Eggs" }, callerOf(sam));
+    await syncNow(sam);
+    await syncNow(sam);
+    expect(titles(sam)).toContain("Rice");
+    expect((await online("kim").list("todos")).map((row) => row["title"])).toContain("Eggs");
+    expect(sam.cloud.failures.refusedPushes).toBeGreaterThan(before);
+    expect(await errorOf(sam)).toContain("403");
+
+    sam.cloud.failures.refusedRows.clear();
+    await syncNow(sam);
+    expect(sam.cloud.appRows(APP, "drafts").map((row) => row["id"])).toContain("refused");
+  });
+
   it("brings shared entries both ways beside 1,000 long personal rows on a new computer (SYNC-1016)", async () => {
     // Together the rows take 8 MB, and one answer of the cloud holds 3 MB.
     const cloud = await startFakeCloud({ person: { id: "sam" }, sharedEntries: shared });

@@ -253,6 +253,7 @@ describe("the refusal of the app", () => {
       [403, JSON.stringify({ error: JSON.stringify(refusal) }), 0],
       [403, `<html>"code":"${APP_NOT_ALLOWED}"</html>`, 0],
       [503, JSON.stringify(refusal), 0],
+      [413, '{"message":"Request Entity Too Large"}', 0],
       [401, JSON.stringify({ error: "Unknown app: league" }), 0],
     ] as const) {
       refusals = 0;
