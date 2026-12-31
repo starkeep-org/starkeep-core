@@ -1216,6 +1216,11 @@ const EDGE_STEADY = 10;
       );
       expect((await fetch(tampered)).status).toBe(403);
       expect((await fetch(`https://${FIRST}${signed.pathname}`)).status).toBe(403);
+
+      // The app asks at the gateway's address, and the answer names the domain (SHARED-1075).
+      const links = await cloudProbe.fetch("/data/public-shares");
+      expect(links.status).toBe(200);
+      expect(await links.json()).toMatchObject({ mainBaseUrl: `https://${FIRST}` });
     });
 
     // ---- 6b. An app's own address (STA-95) ---------------------------------

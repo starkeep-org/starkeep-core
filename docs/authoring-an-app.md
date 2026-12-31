@@ -1873,6 +1873,21 @@ Build the page with these rules:
 
 Photos is the worked example.
 
+### 7h. Public links
+
+An app whose manifest declares `infraRequirements.publicSharing` manages a
+member's public links through `/data/public-shares`. The links live in the
+cloud, and the local data server forwards the requests there.
+
+Each answer to a list, a creation or a change carries `mainBaseUrl`, the
+cloud's main address: the custom domain once the cloud answers there, and the
+cloudfront.net address otherwise. Build a link from `mainBaseUrl`, such as
+`<mainBaseUrl>/public-shares/<linkToken>/file/<title>`, and not from the
+address of your page or of the sign-in. Read the field again with each list,
+because the cloud operator can change the domain. An older cloud leaves the
+field out, and so does a cloud that cannot read its address at the moment. Fall
+back to the address your app knows then.
+
 ### 8. Sign-in (cloud target only)
 
 A person signs in to a cloud app on the platform's managed login page, never on
