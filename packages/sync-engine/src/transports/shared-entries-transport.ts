@@ -36,6 +36,12 @@ export interface SharedEntriesTransport extends SyncTransport {
    * tries again.
    */
   sync<T>(personal: () => Promise<T>, signal: { readonly aborted: boolean }): Promise<T>;
+  /**
+   * Whether the last sync without a fault ended with an answer that leaves
+   * nothing. It is false when the cloud puts a change off, and when the sync
+   * stopped before the last entry.
+   */
+  readonly inStep: boolean;
 }
 
 type Outcome = ReturnType<SharedEntriesPart["take"]>;
@@ -51,6 +57,7 @@ export function createSharedEntriesTransport<Sent>(
   /** What the part's last exchange brought, or null when no answer arrived. */
   let outcome: Outcome | null = null;
   let failure: string | null = null;
+  let inStep = false;
 
   /** A fault of the shared part stops no personal row. */
   function guarded<T>(body: () => T): T | null {
@@ -94,6 +101,9 @@ export function createSharedEntriesTransport<Sent>(
 
   return {
     exchange,
+    get inStep() {
+      return inStep;
+    },
     async sync(personal, signal) {
       syncing = true;
       outcome = null;
@@ -111,6 +121,7 @@ export function createSharedEntriesTransport<Sent>(
         }
         if (failure !== null)
           throw new SyncError(`The app's shared entries did not sync: ${failure}`);
+        inStep = last !== null && !last.more;
         return result;
       } finally {
         syncing = false;

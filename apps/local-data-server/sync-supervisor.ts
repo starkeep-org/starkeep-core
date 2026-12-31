@@ -395,7 +395,8 @@ export interface ExchangeAllResult {
   /** Whether every row and file is where it belongs. Absent with `rowsFor`, which does not look at files. */
   complete?: boolean;
   /**
-   * With `rowsFor` alone. `rowsComplete` is false while rows remain, after a
+   * With `rowsFor` alone. The rows of an app include the shared entries that this
+   * computer keeps a copy of. `rowsComplete` is false while rows remain, after a
    * failed exchange, while sync is paused, and while the cloud or this computer
    * waits for an update.
    */
@@ -1255,7 +1256,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
             if (entry.tickTimer) scheduleTick(entry);
           }
           if (rowsOnly) {
-            if (r.complete && !entry.rowsWait) rowsDone.add(entry.appId);
+            const sharedInStep = entry.shared?.inStep ?? true;
+            if (r.complete && !entry.rowsWait && sharedInStep) rowsDone.add(entry.appId);
             // The files of the received rows are still owed.
             if (r.applied > 0) scheduleNudge(entry.appId);
             continue;

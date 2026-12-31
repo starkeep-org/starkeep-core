@@ -124,6 +124,27 @@ describe("a sync", () => {
     };
     expect(await one.sync(stopping, signal)).toBe("stopped");
     expect(exchanges).toHaveLength(1);
+    expect(one.inStep).toBe(false);
+  });
+
+  it("says whether shared entries are left, and an app without a copy has none", async () => {
+    const one = transport();
+    expect(one.inStep).toBe(false);
+    outcomes = [
+      { moved: true, more: true },
+      { moved: true, more: false },
+    ];
+    await one.sync(rounds(one, 1), running);
+    expect(one.inStep).toBe(true);
+    outcomes = [
+      { moved: false, more: true },
+      { moved: false, more: true },
+    ];
+    await one.sync(rounds(one, 1), running);
+    expect(one.inStep).toBe(false);
+    request = () => null;
+    await one.sync(rounds(one, 1), running);
+    expect(one.inStep).toBe(true);
   });
 
   it("sends nothing about shared entries for an app or a person without a copy", async () => {
