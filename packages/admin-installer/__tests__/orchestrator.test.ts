@@ -46,7 +46,7 @@ const fakeRegistry = {
     );
     return new Set([...last].filter(([, status]) => status === "done").map(([step]) => step));
   },
-  registerApp: vi.fn(async () => {}),
+  registerApp: vi.fn(async (..._args: unknown[]) => {}),
   // Like the DSQL registry, deleting the entry forgets the app's steps.
   deleteAppRegistryEntry: vi.fn(async (appId: string) => forgetSteps(appId)),
   removeSurfaces: vi.fn(async () => {}),
@@ -195,7 +195,7 @@ import { setMobileAppCallback } from "../src/app-sign-in-clients";
 import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
 import type { StoredTable } from "@starkeep/admin-manifest/table-changes";
 import { readFileSync as rf } from "node:fs";
-import { zipSync } from "fflate";
+import { strToU8, zipSync } from "fflate";
 import {
   deleteBuildFiles,
   deletePublicSiteFiles,
@@ -479,6 +479,45 @@ describe("install", () => {
     });
     await install();
     expect(vi.mocked(runAppInstallDdl).mock.calls.at(-1)?.slice(-2)).toEqual([[results], true]);
+  });
+
+  it("stores the page of the public links with the manifest, after the page's files are up, once the database has the upgrade", async () => {
+    const manifest: AppManifest = {
+      ...photosManifest,
+      infraRequirements: {
+        ...photosManifest.infraRequirements,
+        publicSharing: true,
+        publicLinkPage: "page.html",
+      },
+    };
+    const page = `<html><head><title>Photos</title><script src="/a.js"></script></head></html>`;
+    const install = (body: string) =>
+      installApp({
+        appId: "photos",
+        manifest,
+        zipBuffer: Buffer.from(zipSync({ "page.html": strToU8(body) })),
+        version: "0.1.0",
+        config,
+        registryCredentials,
+      });
+
+    await expect(install(page.replace(' src="/a.js"', ""))).rejects.toThrow("inline script");
+    expect(history).toEqual([]);
+
+    await install(page);
+    expect(fakeRegistry.registerApp.mock.lastCall).toHaveLength(5);
+
+    const ready = await fakeRegistry.cloudTables();
+    fakeRegistry.cloudTables.mockResolvedValueOnce({
+      ...ready,
+      upgrades: ["0012_public_link_page"],
+    });
+    await install(page);
+    expect(fakeRegistry.registerApp.mock.lastCall?.at(5)).toBe(page);
+    const steps = doneSteps("install");
+    expect(steps.lastIndexOf("register_app")).toBeGreaterThan(
+      steps.lastIndexOf("install_compute_stack"),
+    );
   });
 
   it("drives every step pending→done in order and returns the role + receipt", async () => {

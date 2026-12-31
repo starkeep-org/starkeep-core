@@ -8,6 +8,7 @@
  * request that passes the checks meets the signature check, where SSM holds
  * no secret for the app; the platform's state comes from the test seam.
  */
+import { CLOUD_MIGRATION_CATALOG } from "../../../src/dsql-migrations/catalog.js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { GetParameterCommand, ParameterNotFound, SSMClient } from "@aws-sdk/client-ssm";
@@ -81,7 +82,7 @@ describe("health", () => {
       status: "ok",
       protocolVersion: PROTOCOL_VERSION,
       syncProtocolVersion: 2,
-      databaseUpgrade: "0011_public_share_previews",
+      databaseUpgrade: CLOUD_MIGRATION_CATALOG.at(-1)!.id,
     });
   });
 
