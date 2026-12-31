@@ -6,9 +6,9 @@
  * The device writes rows of random sizes to two tables, and some rows share one
  * time. It writes while the cloud works and between two requests. Requests and
  * answers get lost, the cloud refuses requests and stores only a part of others,
- * syncs stop halfway, and the device restarts. Some rows are too large for every request until a later
- * edit. A second writer stores rows in the cloud, and the cloud loses rows of
- * both, so the device sends rows of the second writer as well.
+ * syncs stop halfway, and the device restarts. Some rows are too large for every
+ * request until a later edit. A second writer stores rows in the cloud, and the
+ * cloud loses rows of both, so the device sends rows of the second writer as well.
  *
  * After each sync the test compares the position that the device noted with the
  * rows of the cloud. A sync that ends leaves the two equal at once. Every third
