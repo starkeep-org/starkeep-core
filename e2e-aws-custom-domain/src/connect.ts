@@ -184,6 +184,11 @@ export const look: Look = async (url) => {
       // One failed lookup of this computer says nothing about a record. A
       // deleted record stays away for longer than the wait.
       if (causeOf(err)?.code !== "ENOTFOUND") throw err;
+      // A passed run still shows how often it happened.
+      const { host } = new URL(url);
+      console.log(
+        `[custom-domain] ${new Date().toISOString()} ${host} was not found; asking again`,
+      );
       await wait(LOOKUP_AGAIN_MS);
       return ask();
     })

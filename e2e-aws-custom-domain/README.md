@@ -190,7 +190,8 @@ Each run picks a random six-character id. The two test names are
 10. **What the switches showed.** During the first attach, the change and the
     removal, and for 90 seconds after each, three loops open the connections page
     from the gateway's link every quarter of a second, and one loop starts a
-    sign-in every five seconds. The run prints each look
+    sign-in every five seconds. When this computer does not find a name, the look
+    asks once more after a second, and the run prints it. The run prints each look
     that found no page, with its time, and fails at the end when there was one, or
     when the last page came from another host than the switch leads to. The run
     also measures how late Parameter Store answers after 50 first writes,

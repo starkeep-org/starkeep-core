@@ -162,7 +162,8 @@ describe("connectionsPageHost", () => {
     );
   });
 
-  it("looks a missing name up once more, and fails when the name stays away", async () => {
+  it("looks a missing name up once more, says so, and fails when the name stays away", async () => {
+    const said = vi.spyOn(console, "log").mockImplementation(() => {});
     const missing = new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } });
     const asked = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(missing);
     asked.mockResolvedValueOnce(new Response(null, { status: 204 }));
@@ -170,11 +171,21 @@ describe("connectionsPageHost", () => {
       status: 204,
       location: null,
     });
+    expect(said.mock.calls).toEqual([
+      [expect.stringMatching(new RegExp(`^\\[custom-domain\\] \\d{4}-.*Z ${HOST} was not found`))],
+    ]);
     asked.mockRejectedValue(missing);
     await expect(look(`https://${HOST}/connections`)).rejects.toThrow(
       `${HOST} did not answer: ENOTFOUND`,
     );
     expect(asked).toHaveBeenCalledTimes(4);
+  });
+
+  it("asks a host that refuses the connection only once", async () => {
+    const refused = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+    const asked = vi.spyOn(globalThis, "fetch").mockRejectedValue(refused);
+    await expect(look(`https://${HOST}/connections`)).rejects.toThrow("ECONNREFUSED");
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 });
 
