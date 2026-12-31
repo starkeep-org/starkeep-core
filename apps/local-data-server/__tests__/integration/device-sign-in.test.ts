@@ -28,6 +28,7 @@ import {
   builtinAppCreds,
   createRecordWithBytes,
   eventually,
+  testAppManifest,
   type InstalledApp,
 } from "../helpers.js";
 
@@ -149,6 +150,27 @@ describe("signing this machine in", () => {
     expect(await status()).toMatchObject({ state: "signed-out", libraryUserId: null });
     expect((await post("/auth/confirm", { userId: "someone-else" })).status).toBe(409);
     expect((await cloud.commonRecords()).map((r) => r.id)).not.toContain(record.id);
+  });
+
+  it("says before the answer that the account has no common data (ACCESS-1143)", async () => {
+    cloud.installApp(testAppManifest());
+    cloud.setAccountApps(["testapp"]);
+    cloud.pool.setCommonData(EMAIL, false);
+    try {
+      expect((await post("/auth/login", pageSignIn(EMAIL))).body).toMatchObject({
+        confirmAccount: true,
+      });
+      expect(await status()).toMatchObject({
+        state: "confirm-account",
+        email: EMAIL,
+        library: { syncs: false, reason: "no-common-data" },
+      });
+      await post("/auth/sign-out", {});
+      expect(await status()).toMatchObject({ state: "signed-out", libraryUserId: null });
+    } finally {
+      cloud.setAccountApps("all");
+      cloud.pool.setCommonData(EMAIL, true);
+    }
   });
 
   it("signs in with a code from the managed login page, once the member agrees", async () => {

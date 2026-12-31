@@ -11,6 +11,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { ACCOUNT_APPS_UNAVAILABLE_MESSAGE } from "@starkeep/protocol-primitives";
 import {
   adminPasswordSignIn,
   FAKE_CLOUD_USER_ID,
@@ -23,6 +24,7 @@ import {
   builtinAppCreds,
   createRecordWithBytes,
   eventually,
+  testAppManifest,
   type InstalledApp,
 } from "../helpers.js";
 
@@ -309,12 +311,14 @@ describe("a machine that joined a different cloud than the one its config names"
   });
 });
 
-describe("an account with no data library", () => {
+describe("an account without common data at the sign-in", () => {
   let cloud: FakeCloud;
   let server: LocalDataServer;
+  const ROUTE = "GET /apps/starkeep-drive/account";
 
   beforeAll(async () => {
     cloud = await startFakeCloud();
+    cloud.installApp(testAppManifest());
     // An admin without data: in `starkeep-admins`, not in `starkeep-users`.
     cloud.pool.addUser(EMAIL, PASSWORD, { sub: FAKE_CLOUD_USER_ID, groups: ["starkeep-admins"] });
     server = await joinedMachine(cloud);
@@ -326,16 +330,97 @@ describe("an account with no data library", () => {
     if (server) await rm(server.starkeepDir, { recursive: true, force: true });
   });
 
-  it("is refused at sign-in, before the library is bound to it", async () => {
-    // The cloud refuses every sync call for an account outside
-    // `starkeep-users`. Bound to such an account, the library could never
-    // sync and would refuse every other account.
-    const res = await login(server, cloud);
-    expect(res.status).toBe(403);
-    expect(String(res.body["error"])).toMatch(/no library to sync/);
+  interface Refusal {
+    readonly when: string;
+    readonly answer: () => void;
+    readonly status: number;
+    readonly text: string;
+  }
+  const NOTHING =
+    "This account has no apps and no library to sync. An admin can add them in admin-web's Users section.";
+  const REFUSALS: Refusal[] = [
+    {
+      when: "an account without a chosen app (ACCESS-006)",
+      answer: () => cloud.setAccountApps([]),
+      status: 403,
+      text: NOTHING,
+    },
+    {
+      when: "an account with all apps, which count for none (ACCESS-006)",
+      answer: () => cloud.setAccountApps("all"),
+      status: 403,
+      text: NOTHING,
+    },
+    {
+      when: "a cloud that cannot read the apps (ACCESS-1136)",
+      answer: () => (cloud.failures.account = 503),
+      status: 503,
+      text: ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
+    },
+    {
+      when: "a cloud that does not accept the token",
+      answer: () => (cloud.failures.account = 401),
+      status: 401,
+      text: "The cloud did not accept this sign-in. Sign in again.",
+    },
+    {
+      when: "a cloud in the middle of its update (ACCESS-1137)",
+      answer: () => (cloud.failures.account = 403),
+      status: 502,
+      text: "The cloud needs an update before this account can use a computer.",
+    },
+    {
+      when: "a cloud from before this feature (ACCESS-1137)",
+      answer: () => (cloud.platform.computersNeedCommonData = true),
+      status: 502,
+      text: "The cloud needs an update before this account can use a computer.",
+    },
+  ];
+
+  it.each(REFUSALS)("refuses $when and binds nothing", async ({ answer, status: code, text }) => {
+    cloud.setAccountApps(["testapp"]);
+    answer();
+    const revoked = cloud.pool.revoked.size;
+    try {
+      expect(await login(server, cloud)).toEqual({ status: code, body: { error: text } });
+    } finally {
+      cloud.failures.account = null;
+      cloud.platform.computersNeedCommonData = false;
+    }
     expect(await status(server)).toMatchObject({ state: "signed-out", libraryUserId: null });
+    expect(await storedRefreshToken(server).catch(() => null)).toBeNull();
     // The sign-in the refusal threw away is ended at the pool too.
-    expect(cloud.pool.revoked.size).toBe(1);
+    expect(cloud.pool.revoked.size).toBe(revoked + 1);
+  });
+
+  it("signs an account with common data in and asks for no apps, although the cloud cannot tell them", async () => {
+    cloud.failures.account = 503;
+    cloud.pool.setCommonData(EMAIL, true);
+    cloud.setAccountApps("all");
+    cloud.appRequestLog.length = 0;
+    try {
+      expect((await login(server, cloud)).status).toBe(200);
+    } finally {
+      cloud.failures.account = null;
+    }
+    expect(await status(server)).toMatchObject({
+      state: "signed-in",
+      libraryUserId: FAKE_CLOUD_USER_ID,
+      library: { syncs: true },
+    });
+    expect(cloud.appRequestLog).not.toContain(ROUTE);
+  });
+
+  it("asks for them once at the sign-in of an account with an app alone (ACCESS-1132)", async () => {
+    cloud.pool.setCommonData(EMAIL, false);
+    cloud.setAccountApps(["testapp"]);
+    cloud.appRequestLog.length = 0;
+    expect((await login(server, cloud)).status).toBe(200);
+    expect(await status(server)).toMatchObject({
+      state: "signed-in",
+      library: { syncs: false, reason: "no-common-data" },
+    });
+    expect(cloud.appRequestLog.filter((one) => one === ROUTE)).toHaveLength(1);
   });
 });
 

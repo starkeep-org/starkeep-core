@@ -24,6 +24,7 @@ import {
   type SharedExchangeRequest,
 } from "@starkeep/protocol-primitives";
 import {
+  FAKE_CLOUD_ACCOUNT,
   startFakeCloud,
   startLocalDataServer,
   type FakeCloud,
@@ -70,6 +71,8 @@ let kim: Computer;
 async function computerOf(personId: string, pullIntervalMs = 600_000): Promise<Computer> {
   const cloud = await startFakeCloud({ person: { id: personId }, sharedEntries: shared });
   cloud.installApp(MANIFEST);
+  // The computer renews such a token at each request, so a lost right counts at once.
+  cloud.pool.idTokenSeconds = 60;
   const server = await startLocalDataServer({
     config: { apiGatewayUrl: cloud.url, pullIntervalMs, pushDebounceMs: 50 },
   });
@@ -359,6 +362,46 @@ async function shows(computer: Computer, table = "todos"): Promise<unknown[]> {
   return page.value.entries.map((entry) => entry["title"]);
 }
 const notAuthor = { ok: false, reason: "not-author", status: 403 };
+
+describe("an app's shared entries on a computer whose account loses common data (STA-634)", () => {
+  const setCommonData = (holds: boolean) =>
+    sam.cloud.pool.setCommonData(FAKE_CLOUD_ACCOUNT.email, holds);
+  const add = (id: string, title: string) =>
+    addSharedEntry(APP, "todos", { id, title }, callerOf(sam));
+  const inCloud = async () => (await online("kim").list("todos")).map((row) => row["title"]);
+
+  afterAll(async () => {
+    setCommonData(true);
+    sam.cloud.setAccountApps("all");
+    await syncNow(sam);
+    await syncNow(sam);
+  });
+
+  it("stay with what waits until an admin chooses the app (ACCESS-1149)", async () => {
+    await online("kim").add("todos", { id: "w1", title: "Wax" });
+    await syncNow(sam);
+    setCommonData(false);
+    await add("w2", "Wicks");
+    await syncNow(sam);
+    expect(await shows(sam)).toEqual(expect.arrayContaining(["Wax", "Wicks"]));
+    expect(await inCloud()).not.toContain("Wicks");
+    expect(await listRefusedChanges(APP, callerOf(sam))).toEqual({ ok: true, value: [] });
+
+    sam.cloud.setAccountApps([APP]);
+    await syncNow(sam);
+    expect(await inCloud()).toContain("Wicks");
+    expect(await errorOf(sam)).toBeNull();
+  });
+
+  it("work without a connection for a chosen app (ACCESS-1140)", async () => {
+    await sam.cloud.setReachable(false);
+    await add("w3", "Wool");
+    expect(await shows(sam)).toEqual(expect.arrayContaining(["Wax", "Wool"]));
+    await sam.cloud.setReachable(true);
+    await syncNow(sam);
+    expect(await inCloud()).toContain("Wool");
+  });
+});
 
 describe("an app on a computer without a connection", () => {
   beforeEach(async () => {
