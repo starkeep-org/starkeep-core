@@ -1200,6 +1200,26 @@ describe("the copy on a signed-in computer", () => {
     expect(await sam.shows("results")).toHaveLength(2500);
   });
 
+  it("ends a sync although the app changes an entry during each request", async () => {
+    await add("ada", "todos", { id: "1", title: "Milk" });
+    const sam = computerOf("sam");
+    await sam.sync();
+    await rename("Bread")(sam);
+    let requests = 0;
+    sam.network.request = async () => {
+      requests += 1;
+      // Without an end of its own, the sync would go on for as long as the app writes.
+      if (requests === 10) sam.signal.aborted = true;
+      await rename(`Bread ${requests}`)(sam);
+      return null;
+    };
+    await sam.sync();
+    expect(requests).toBe(1);
+    expect(sam.waits()).toBe(1);
+    await sam.sync();
+    expect(await seen("ada", "todos")).toEqual(["1 Bread 1 (ada)"]);
+  });
+
   it("counts a change once although the answer got lost (APP-DATA-987)", async () => {
     await add("kim", "todos", { id: "1", title: "Milk", place: null });
     const sam = computerOf("sam");
