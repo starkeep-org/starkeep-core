@@ -2408,6 +2408,22 @@ Scenario: [ACCESS-279] A member who may use only Photos keeps syncing every file
   Then the document reaches the member's other computer
 ```
 
+### A computer of an account without common data
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1130] A member who loses common data finds the chosen app's changes waiting on the computer until common data is back
+  # Intent: confirmed
+  Given a member's account may use Photos and Planner only
+  And the member's computer is signed in and syncs the library and Planner's tasks
+  When a cloud operator clears the member's "Common data" box
+  And the member adds a task in Planner on the computer fifteen minutes later
+  Then Planner on the computer shows the new task
+  And Planner in a browser does not show the new task
+  When the cloud operator ticks the box again
+  Then Planner in a browser shows the new task within fifteen minutes, with no new sign-in on the computer
+```
+
 ## Signing in on a phone
 
 A member signs in to a phone app on the managed login page. After each sign-in the phone registers a hardware key that the platform ties to one app's declared build, and the phone signs every later request with that key. Phone apps sync without their cloud app: an app registered for its mobile surface alone still syncs.
