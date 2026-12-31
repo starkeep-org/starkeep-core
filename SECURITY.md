@@ -227,7 +227,13 @@ The current model assumes one operator who installs apps from trusted sources. T
 - **The app's server signs with a mark.** The data proxy never does, so a page cannot open a file past its own app.
 - **The link fixes what a browser does.** The signature covers the type and the file name, so an HTML or SVG file never opens as a page.
 
-The app decides which of its users opens a file, and Starkeep cannot check that decision.
+The app decides which of its users opens a file of all users, and Starkeep cannot check that decision.
+
+**Stance: files that belong to groups.** For a file of a group, Starkeep decides, and the app cannot widen the decision (STA-625). `docs/data-roles-and-permissions.md`, section "Files that belong to groups", names each rule:
+
+- **The group's list decides at each request**, before anything opens a file. A right that the owner takes away ends with the next request, and a link lives five minutes at most.
+- **The row, the key and the AWS session each name the group**, so each one alone stops a file of another group.
+- **Files go by themselves only with a deleted group.** One method reads for itself which groups are deleted, and a failed or incomplete read removes nothing.
 
 One risk remains on the shared address: another app's script can act as the person who is signed in there (T13). An app with shared tables should have an address of its own.
 

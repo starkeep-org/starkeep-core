@@ -691,9 +691,9 @@ Follow these rules:
   entry stands and who can remove it.
 - To move an entry into another group, add it there and delete the old one. The
   person who moves the entry becomes its author.
-- Keep files out of groups. A shared file belongs to all users of the app, and
-  Starkeep does not know to which group it belongs. If an entry of a group names a
-  file, your app has to check the person's place in the group before each call.
+- Keep the files that entries of a group name in the group, too. The section "Files
+  that belong to groups" says how. A file of all users opens for every user of the
+  app, and Starkeep does not know that an entry of a group names the file.
 
 Groups need the cloud, so on a computer each call for a group answers
 `cloudRequired`. **You cannot try groups on a computer today:** the local data
@@ -705,6 +705,57 @@ with a stand-in of your own.
 An update cannot turn
 a table with groups into a table of all users, or the reverse. When the app goes
 and its data stays, the groups and their people stay, too.
+
+#### Files that belong to groups (cloud target only)
+
+An app whose groups keep files, such as the attachments of a private project, sets
+`"files": "groups"` beside the tables:
+
+```json
+"protocolMinVersion": "1.10.0",
+"infraRequirements": {
+  "appSharedData": {
+    "tables": [ … ],
+    "files": "groups"
+  }
+}
+```
+
+The manifest needs a table with `"in": "groups"`, because an entry of the group holds
+the ID of the file. An app that also keeps files for all users writes
+`"files": ["everyone", "groups"]`. The install dialog names each kind, and an update
+that changes them asks again.
+
+**Starkeep decides who may open, add and remove a file of a group.** Everybody on the
+group's list opens its files, and everybody who can write in the group adds and
+removes them. Use the four functions of the next section and name the group in the
+caller:
+
+```ts
+const caller = { userToken, group: groupId };
+const started = await startSharedFile("my-app", { mimeType, sizeBytes, contentHash }, caller);
+const links = await sharedFileLinks("my-app", [{ id: fileId, name: "plan.md" }], caller);
+```
+
+The rules of the next section about the order of the steps, the removal of files, the
+limits and the display also hold for a group. These rules are different:
+
+- Name the group in every call. Without the group, a call is about the files of all
+  users. In an app with `"files": "groups"`, such a call opens and stores nothing.
+- A file belongs to the group of its upload for good. In another group, a removal
+  answers `missing` and the links leave the file out. To move an entry with a file into another
+  group, let the page upload the file there again.
+- Expect the reasons `read-only`, for a person who can only read the group, and
+  `no-group`, as for entries.
+- Remove no files when your app deletes a group. Starkeep closes them at once, takes
+  them out of the 1 GB of your app and deletes them.
+- Check more in your app only when your app promises more, such as a comment whose
+  file its author alone removes.
+
+An update from `"everyone"` to `"groups"` closes the files of all users and deletes
+none of them, so they still count toward the 1 GB. An app that wants to keep such
+files first ships a version with `["everyone", "groups"]`. In that version, a page
+opens each file, stores it again in its group, and removes the old one.
 
 #### Files that all users of your app keep together (cloud target only)
 
@@ -795,8 +846,8 @@ file that no entry names therefore stays and counts toward the limit of 1 GB:
 
 A refusal carries a `reason`: `too-large` for a file of more than 25 MB, `full`
 when the files of the app would hold more than 1 GB together, `not-arrived`,
-`missing` or `other`. For `other`, `status` says more, as for entries. After a lost
-answer, send the same confirmation or removal again. A removal that answers
+`missing` or `other`. In a group, `read-only` and `no-group` exist, too. For `other`,
+`status` says more, as for entries. After a lost answer, send the same confirmation or removal again. A removal that answers
 `missing` has nothing left to remove. On a computer each call answers
 `cloudRequired`.
 

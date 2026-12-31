@@ -2,12 +2,13 @@
   "id": "huddle",
   "name": "Huddle",
   "version": "0.1.0",
-  "description": "Platform test fixture: tasks that belong to groups.",
+  "description": "Platform test fixture: tasks and files that belong to groups.",
   "tier": "official",
-  "protocolMinVersion": "1.9.0",
+  "protocolMinVersion": "1.10.0",
   "targets": ["cloud"],
   "infraRequirements": {
     "appSharedData": {
+      "files": "groups",
       "tables": [
         {
           "name": "tasks",

@@ -86,7 +86,7 @@ A table whose name contains `___starkeep_group_` holds entries that belong to gr
 
 Never copy a row of `platform.app_groups` or `platform.app_group_members` back. The rows say who reads a group, and the owner may have taken a right away or deleted the group after the backup.
 
-The table `<app>___starkeep_shared_files` lists the files that all users of one app keep together. A backup of the database holds no bytes. A file that a member removed after the backup stands in the restored table, and the files bucket holds its bytes only as an earlier version, under `apps/<app>/set-everyone/syncable/<id>`. Never copy such a row back. To bring the file back, download the earlier version in the S3 console, and attach the file in the app again.
+The table `<app>___starkeep_shared_files` lists the files that all users of one app keep together, and the files of its groups. `user_id` holds `set-everyone` or the ID of the group. A backup of the database holds no bytes. A file that a member removed after the backup stands in the restored table, and the files bucket holds its bytes only as an earlier version, under `apps/<app>/<user_id>/syncable/<id>`. Never copy such a row back. To bring the file back, download the earlier version in the S3 console, and attach the file in the app again.
 
 ## 4. Delete the new cluster
 

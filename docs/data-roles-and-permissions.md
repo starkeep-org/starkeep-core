@@ -35,10 +35,10 @@ Two consequences are worth stating up front, because the principles below lean o
 
 ### One deployment, many users
 
-Both classes belong to one user. A deployment serves every account in `starkeep-users` (see "Accounts and groups"), and each account's common data and app-specific data form a library of its own. No user can see or change another user's data, unless that user gives them access. A person can let someone else view their own data in an app, but never change it. What can be viewed is listed by the app and approved by an admin. Some apps keep data that all their users read and change together, and the install says so. The sections "A member who views another library", "Entries that all users of an app keep together" and "Files that all users of an app keep together" name the ways. Everything else stays with its user: records, labels, metadata, availability, app rows and bytes.
+Both classes belong to one user. A deployment serves every account in `starkeep-users` (see "Accounts and groups"), and each account's common data and app-specific data form a library of its own. No user can see or change another user's data, unless that user gives them access. A person can let someone else view their own data in an app, but never change it. What can be viewed is listed by the app and approved by an admin. Some apps keep data that all their users read and change together, and the install says so. The sections "A member who views another library", "Entries that all users of an app keep together", "Entries that belong to groups", "Files that all users of an app keep together" and "Files that belong to groups" name the ways. Everything else stays with its user: records, labels, metadata, availability, app rows and bytes.
 
 - **Every row names its owner.** Every owned cloud table — `common_data.records`, `common_data.record_labels`, `common_data.object_availability`, the metadata tables, and every app's own tables in `app_data` — leads its primary key with `user_id`. The owner is a person, or in a shared table of an app the set of all users of the app, `set-everyone`. No person has this ID, because Cognito gives each account a UUID. Two users holding one file hold one content-addressed record id each, as two rows.
-- **Every object key names its owner.** `common-data/<userId>/...` and `apps/<appId>/<userId>/syncable/...`, on every node and in S3. A file that all users of an app keep together carries `set-everyone` in the place of the user, in S3 alone. A node's library carries the placeholder `local` until a cloud binds it to a user.
+- **Every object key names its owner.** `common-data/<userId>/...` and `apps/<appId>/<userId>/syncable/...`, on every node and in S3. A file that all users of an app keep together carries `set-everyone` in the place of the user, and a file of a group carries the group's ID, in S3 alone. A node's library carries the placeholder `local` until a cloud binds it to a user.
 - **Every request acts for one user, in one library.** The cloud-data-server takes the user from the request — the ID token's `sub` — and every database statement and every S3 session it issues reaches one library alone. The library is the user's own, or, for reading, the one that a view names, or the set of an app's users, which holds shared entries and shared files alone. See "How data access actually flows at runtime".
 
 ---
@@ -494,7 +494,7 @@ An app can mark a shared table with `"in": "groups"`. The table's entries then b
 
 **No entry of a group reaches a person outside the group's list.** Four walls hold this rule:
 
-- **One decision.** `request-scope.ts` reads the group's record and the person's right for each request, with one statement, and nothing remembers the answer. The decision is the only code that makes the scope of a group, and the compiler refuses this scope in the code for files, jobs, vaults, tokens and common data. A right that the server does not know gives nothing, and a list that the server cannot read gives a 503.
+- **One decision.** `request-scope.ts` reads the group's record and the person's right for each request, with one statement, and nothing remembers the answer. The decision is the only code that makes the scope of a group, and the compiler refuses this scope in the code for personal files, jobs, vaults, tokens and common data. A right that the server does not know gives nothing, and a list that the server cannot read gives a 503.
 - **The owner filter.** The group's ID stands in `user_id` of each row, so the compiler plugin that keeps people apart also keeps groups apart. A read over all groups of a person uses a second plugin, which reads one table, takes the groups from the lists and refuses every write and join.
 - **The lists.** `platform.app_groups` names the one owner of each group, and `platform.app_group_members` holds the right of everybody else. Starkeep Drive's role alone reads and writes them, and no app's role has a grant.
 - **The table.** A table with groups has a stored name of its own, `<appId>___starkeep_group_<table>`, and a registry column of its own. An address of all users knows no such table, and an address of a group knows no other one.
@@ -520,7 +520,7 @@ Residual risks:
 
 - **On the shared address, another app's script can act as the signed-in person.** The script reads the groups of that person, and gives rights in the groups that the person owns. An own address closes this.
 - **The app's own server acts for each member whose sign-in it receives,** so it sees every group of the people who use it.
-- **Files stay with all users of the app.** A file that an entry of a group names opens for whoever the app lets open it. The app has to check the person's place in the group first.
+- **A file of all users stays one, also when an entry of a group names the file.** It opens for whoever the app lets open it. An app with files in groups closes this gap (section "Files that belong to groups").
 - **Nobody can take back what a person has read** before the owner took the right.
 
 ### No copy of shared entries outside the cloud
@@ -533,9 +533,9 @@ The code of such a copy stands in the repository for the browser (STA-675), and 
 
 An app with `files: "everyone"` under `infraRequirements.appSharedData` keeps files that every user of the app reaches through the app's own server (STA-463). The admin approves the files at the cloud install, and an update that adds them asks again. The code is `app-shared-files.ts` in `cloud-data-server/src/` and `app-syncable/shared-files.ts` in `storage-aurora-dsql/src/`.
 
-**Every request about shared files signs, reads and deletes only keys of the form `apps/<the calling app>/set-everyone/syncable/<UUID>`, and no other request does so with such a key.** Four walls hold this rule, and each one holds without the others:
+**Every request about the files of all users signs and reads only keys of the form `apps/<the calling app>/set-everyone/syncable/<UUID>`, and no other request does so with such a key.** Four walls hold this rule, and each one holds without the others:
 
-- **One function makes the key.** `sharedFileKey` takes the scope of the set and an ID in the form of a UUID. The storage functions of `app-shared-files.ts` take no other text as a key, which the compiler checks.
+- **One function makes the key.** `sharedFileKey` takes the scope of the set or of a group and an ID in the form of a UUID. The storage functions of `app-shared-files.ts` take no other text as a key, which the compiler checks.
 - **The scope decides the library.** Only the decision in `request-scope.ts` makes the scope of a set, and no function about personal files takes such a scope. The routes of files below `/files` and `/app-data/files` build or compare each key with the ID of the person.
 - **The AWS session.** The requests use a session of their own, with the tag `set-everyone` and a policy that names `apps/<appId>/set-everyone/syncable/*` alone. The session opens no database. The session of the shared entries reaches no file.
 - **The table.** `<appId>___starkeep_shared_files` holds one row for each file, and a request finds a file through its row alone. No manifest can declare a table with this name, and no address for entries reads it.
@@ -545,11 +545,11 @@ Two more walls keep a member from a file that the app would refuse:
 - **The mark of the app's server.** The app client signs these requests with the word `app-server:` before the app's ID. The data proxy, which passes on what a page asks for, never does so in any version, so a page gets a 403. Without the mark, a page could open a file that the app would refuse.
 - **The uploader confirms.** A file opens only after the app confirmed it for the person who started the upload. Each link shows the ID of its file, so a member may know the ID of a file that the app no longer shows to the member. This wall keeps the member from attaching the file to an own entry.
 
-The app decides which of its users opens, adds and removes a file. Starkeep trusts the app's server for that, because no entry tells Starkeep what a file belongs to.
+The app decides which of its users opens, adds and removes a file of all users. Starkeep trusts the app's server for that, because no entry tells Starkeep what a file belongs to.
 
 - **What an upload can store.** The link binds the key, the length and the SHA-256 of the bytes. A file holds at most 25 MB, and the files of one app hold at most 1 GB, unconfirmed uploads included. Uploads that start at the same moment can pass the sum by their own size.
 - **What a browser does with a file.** The link names the type and the file name of the answer, and the signature covers both. PNG, JPEG, GIF and WebP keep their type, Markdown and plain text become plain text, and everything else becomes plain bytes. Each answer is an attachment. So an opened link shows no page and runs no script.
-- **How a file ends.** A removal clears the row first and deletes the bytes second, so the links that members hold stop at once. Each upload and each removal also deletes up to 20 uploads that nobody confirmed for two hours. A bucket with versions keeps the bytes of a removed file as an earlier version.
+- **How a file ends.** A removal clears the row first and deletes the bytes second, so the links that members hold stop at once. Each upload and each removal also deletes up to 20 uploads that nobody confirmed for two hours, in whichever set or group of the app they are. A bucket with versions keeps the bytes of a removed file as an earlier version.
 - **Uninstall and deletion.** Uninstalling the app keeps the files. "Delete App Data" counts them apart from the personal files and deletes both. A deleted account leaves its files to the other users.
 
 | Capability                                              | Where it lives                            | Least-authenticated reachable caller                                                                                                                                                    |
@@ -566,6 +566,39 @@ Residual risks:
 - **A page that names a link in a `<script>` tag runs the file.** A link of S3 cannot carry `X-Content-Type-Options`, so the author guide forbids the tag.
 - **Another app's script on the shared address acts as the signed-in person** (T13 in `SECURITY.md`). An own address closes this.
 - **A member who uploads and removes files again and again fills the bucket with earlier versions**, past the limit of 1 GB. The upload link of a removed file also still stores the same bytes until the link ends. These bytes count toward no limit, and a cleanup takes them two hours after the removal.
+
+### Files that belong to groups
+
+An app with `"groups"` under `files` keeps files in its groups, such as the attachments of a private project (STA-625). The consent to the cloud install names them, and an update that adds them asks again. The requests, the limits, the headers and the mark of the app's server are those of the section before. The difference is who decides: the group's list, and not the app.
+
+**A link to a file of a group goes out, a file goes in and a file goes away only for a person who has the needed right on the group's list at the moment of the request.** These walls hold the rule:
+
+- **The decision comes first.** The request reads the group's record and the person's right as a request for entries does. A person outside the list gets the 404 of an unknown group, and a person who may only read gets a 403 for everything but links.
+- **The row, the key and the AWS session each name the group.** Each one stops a file of another group without the others. Every group has a session of its own, with the group's ID as the tag and in the policy.
+- **The registry says which files an app keeps.** `group_files_enabled` stands beside `shared_files_enabled`. In an app with files in groups alone, a call that forgets the group gets a 404, so a private file never lands where every user could open it.
+
+Starkeep removes a confirmed file by itself in one case: its group is deleted.
+
+- **One method decides.** `removeFilesOfDeletedGroups` reads as Starkeep Drive which groups of the app are deleted, and marks their files as the app. No role may do both. A caller can name a group to look at, and cannot say that the group is deleted. A failed or incomplete read marks nothing.
+- **The deletion of a group is final,** so nothing can change between the read and the mark. A test holds this fact over the source of the repository.
+- **When it runs.** With the deletion of the group, and when the files of an app pass 1 GB. The files leave the sum at once. The bytes of up to 200 files go with the group, and the usual cleanup takes the others.
+- **The session of the cleanup** has no tag, because one cleanup meets many groups. Its policy allows `s3:DeleteObject` below `apps/<appId>/set-*/syncable/` and nothing else. No person's ID starts with `set-`.
+
+Uninstalling the app keeps the files of every group. "Delete App Data" counts them on a line of their own. A deleted account leaves its files in the groups of other people.
+
+| Capability                                          | Where it lives                                          | Least-authenticated reachable caller                                                                                                                                                     |
+| --------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Signs a link that opens a file of a group           | `app-shared-files.ts` (`linksOf`)                       | a person on the group's list for whom the app's server asks, and any cloud app's script on the shared address in that person's browser. Then anyone who holds the link, for five minutes |
+| Signs a link that stores a file in a group          | `app-shared-files.ts` (`startFile`)                     | a person with the right to write, and the same script. Then anyone who holds the link, for these exact bytes and five minutes                                                            |
+| Deletes the bytes of a file of a group              | `app-shared-files.ts` (`removeFile`)                    | a person with the right to write, and the same script                                                                                                                                    |
+| Deletes the files of a deleted group                | `deleted-group-files.ts` (`removeFilesOfDeletedGroups`) | the owner who deletes the group. For the rest, whoever starts an upload in the app, without a choice of the group                                                                        |
+| Deletes unconfirmed and removed files in all groups | `app-shared-files.ts` (`deleteLeftovers`)               | whoever starts an upload or removes a file in the app, without a choice of the file                                                                                                      |
+
+Residual risks:
+
+- **A link works for whoever holds it**, at most five minutes, also after the person lost the right.
+- **On the shared address, another app's script can act as the signed-in person,** as for entries.
+- **The files of one group can fill the room of all.** One limit of 1 GB counts for the whole app, and a refusal names no group.
 
 ### An outside client's delegation
 
