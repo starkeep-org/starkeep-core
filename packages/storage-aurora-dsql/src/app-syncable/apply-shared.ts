@@ -49,6 +49,7 @@ import { runAppQuery } from "./run-query.js";
 export {
   EntryTooLarge,
   NotTheAuthor,
+  ReadOnly,
   UnknownChangeRule,
   type SharedEntryWriter,
 } from "@starkeep/storage-adapter";
@@ -83,7 +84,7 @@ export async function storeSharedEntry(
   },
 ): Promise<Record<string, unknown>> {
   const { appId, table, key, held, columns, time, personId, anyAuthor } = entry;
-  const schemaTable = sharedTableName(appId, table.name);
+  const schemaTable = sharedTableName(appId, table);
   const written = held
     ? qb
         .updateTable(schemaTable)
@@ -101,7 +102,7 @@ export async function storeSharedEntry(
         .compile();
   const row = (await run(written)).rows[0];
   if (row === undefined) throw new ChangedSinceTheRead("The entry changed since the read");
-  const source = appSource(appId, sharedTableStoredAs(table.name));
+  const source = appSource(appId, sharedTableStoredAs(table.name, table.in));
   for (const raise of buildWatermarkRaises(qb, source, [writtenStamp(time)])) await run(raise);
   return row;
 }
@@ -158,7 +159,7 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
   ): Promise<AppSyncableApplyOutcome> {
     const { appId, op } = entry;
     const { personId } = this.writer;
-    const schemaTable = sharedTableName(appId, table.name);
+    const schemaTable = sharedTableName(appId, table);
     const stored = storedRowOf(
       (await this.run(buildStoredRowRead(this.qb, schemaTable, key))).rows[0],
     );
@@ -207,7 +208,7 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
       {
         qb: this.qb,
         run: (compiled) => withOccRetry("shared.read", () => this.run(compiled)),
-        physicalName: (name) => sharedTableName(appId, name),
+        physicalName: (name) => sharedTableName(appId, this.tableNamed(name)),
         columnsOf: (name) => this.namespace.tables.find((t) => t.name === name)?.columns,
       },
       table,
@@ -216,10 +217,15 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
   }
 
   private tableOf(entry: AppSyncableRowEntry): AppSyncableTableInfo {
-    const table = this.namespace.tables.find((t) => t.name === entry.table);
-    if (entry.appId !== this.namespace.appId || !table) {
+    if (entry.appId !== this.namespace.appId) {
       throw new Error(`App "${entry.appId}" keeps no shared table "${entry.table}"`);
     }
+    return this.tableNamed(entry.table);
+  }
+
+  private tableNamed(name: string): AppSyncableTableInfo {
+    const table = this.namespace.tables.find((t) => t.name === name);
+    if (!table) throw new Error(`App "${this.namespace.appId}" keeps no shared table "${name}"`);
     return table;
   }
 
@@ -230,7 +236,10 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
   }
 }
 
-/** The table behind a shared table's name. No personal table can have it. */
-export function sharedTableName(appId: string, table: string): string {
-  return cloudAppTable(appId, sharedTableStoredAs(table));
+/** Where the cloud stores a shared table. No personal table can have the name. */
+export function sharedTableName(
+  appId: string,
+  table: Pick<AppSyncableTableInfo, "name" | "in">,
+): string {
+  return cloudAppTable(appId, sharedTableStoredAs(table.name, table.in));
 }

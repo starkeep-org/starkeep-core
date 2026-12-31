@@ -9,6 +9,8 @@ import { signDelegationToken, type NewDelegationToken } from "../src/delegation-
 import type { DelegationSigningKey } from "../src/delegation-tokens.js";
 import type { NoticeBatch } from "../src/notices.js";
 import type {
+  GroupScope,
+  GroupsScope,
   LibraryId,
   OwnScope,
   RequestScope,
@@ -80,6 +82,46 @@ function _throughAView(
   // @ts-expect-error Nobody turns a view into the own library.
   const own: OwnScope = view;
   void own;
+}
+
+/** A group opens the entries of its own list alone (STA-625). Never called. */
+function _throughAGroup(
+  group: GroupScope,
+  groups: GroupsScope,
+  subject: BrokerSubject,
+  job: Parameters<typeof handleJobRoute>,
+  vault: Parameters<typeof handleVaultRoute>,
+  token: Parameters<typeof signDelegationToken>,
+  grants: Parameters<typeof loadAccessGrants>,
+  entries: Parameters<typeof sharedEntries>,
+  request: Parameters<typeof answerSetRequest>,
+  file: Parameters<typeof answerFileRequest>,
+): void {
+  // @ts-expect-error Jobs run for one person.
+  void handleJobRoute(job[0], group, job[2]);
+  // @ts-expect-error A vault belongs to one person.
+  void handleVaultRoute(vault[0], vault[1], group, vault[3], vault[4]);
+  // @ts-expect-error A program gets no group.
+  void signDelegationToken(token[0], group, token[2]);
+  // @ts-expect-error A group reaches no common data, so it has no rights to it.
+  void loadAccessGrants(grants[0], group);
+  // @ts-expect-error A group has no session of its own.
+  const files: BrokerSubject = { ...subject, reaches: group.reaches };
+  void files;
+  // @ts-expect-error The files belong to all users of the app.
+  void answerFileRequest(group, file[1], file[2], file[3]);
+  // @ts-expect-error A group has no file.
+  sharedFileKey(group, "a");
+  // @ts-expect-error The addresses of all users take the scope of the set.
+  void answerSetRequest(group, request[1], request[2]);
+  // @ts-expect-error The list of groups names no group whose entries it opens.
+  void sharedEntries(groups, entries[1], entries[2], entries[3]);
+  // @ts-expect-error Nobody turns the list of groups into a group.
+  const one: GroupScope = groups;
+  void one;
+  // @ts-expect-error A scope written by hand is not a decision.
+  const byHand: GroupScope = { ...groups, reaches: "group", can: "owner", mayWrite: true };
+  void byHand;
 }
 
 /** The set of all users of an app opens its shared entries alone (STA-463). Never called. */

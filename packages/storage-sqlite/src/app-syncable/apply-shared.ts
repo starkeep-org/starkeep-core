@@ -171,7 +171,8 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     const skipped = judgeSharedWrite(
       table,
       { op, key, values, conditions },
-      { personId, mayDeleteAny },
+      // Computers keep copies for all users of an app alone, and each of them may write.
+      { personId, mayWrite: true, mayDeleteAny },
       stored,
     );
     if (skipped !== null) return { changes: 0, skipped };

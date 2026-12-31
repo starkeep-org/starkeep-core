@@ -255,6 +255,7 @@ export {
 export {
   EntryTooLarge,
   NotTheAuthor,
+  ReadOnly,
   UnknownChangeRule,
   judgeSharedWrite,
   mayWriteAnyEntry,

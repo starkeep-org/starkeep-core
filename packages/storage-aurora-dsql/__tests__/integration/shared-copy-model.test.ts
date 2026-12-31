@@ -77,7 +77,7 @@ const answer = ({ request }: Request) =>
   answerSharedExchange(request, {
     appId: APP,
     setId: EVERYONE_SET_ID,
-    writer: { personId: "ben", mayDeleteAny: false },
+    writer: { personId: "ben", mayWrite: true, mayDeleteAny: false },
     client,
     clock: cloudClock,
     roomBytes: Infinity,

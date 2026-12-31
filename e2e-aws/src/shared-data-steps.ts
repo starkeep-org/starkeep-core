@@ -209,7 +209,7 @@ async function atOnce(
       };
       const namespace = await loadSharedNamespace(client, APP);
       assert.ok(namespace, "League has no shared tables on this cloud");
-      const writer = { personId: members[who].sub, mayDeleteAny: false };
+      const writer = { personId: members[who].sub, mayWrite: true, mayDeleteAny: false };
       const clock = createHLCClock({ nodeId: `e2e-${who}` });
       return changes[who](
         new DsqlSharedEntryApplier(client, namespace, EVERYONE_SET_ID, writer, clock),

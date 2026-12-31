@@ -69,7 +69,7 @@ export async function createFakeSharedEntries() {
         return answerSharedExchange(request, {
           appId,
           setId: EVERYONE_SET_ID,
-          writer,
+          writer: { ...writer, mayWrite: true },
           client,
           clock,
           roomBytes,
@@ -82,7 +82,13 @@ export async function createFakeSharedEntries() {
         const namespace = (await loadSharedNamespace(client, appId))!;
         return createAppSpecificFactory({
           namespace: { get: () => namespace, list: () => [namespace] },
-          applier: new DsqlSharedEntryApplier(client, namespace, EVERYONE_SET_ID, writer, clock),
+          applier: new DsqlSharedEntryApplier(
+            client,
+            namespace,
+            EVERYONE_SET_ID,
+            { ...writer, mayWrite: true },
+            clock,
+          ),
           clock,
           userId: () => EVERYONE_SET_ID,
         })({ subjectType: "app", subjectId: appId })!;

@@ -385,7 +385,8 @@ import {
 } from "./library-views.js";
 import { answerLibraryViewRoute, libraryViewRouteOf } from "./library-view-routes.js";
 import { setFilesSessionPolicy, setSessionPolicy, viewSessionPolicy } from "./view-session.js";
-import { answerSetRequest, answerSharedPart, setOf, sharedPartCounts } from "./app-shared-data.js";
+import { answerSharedPart, sharedDataOf, sharedPartCounts } from "./app-shared-data.js";
+import { answerSharedDataRequest } from "./group-routes.js";
 import {
   admit,
   asksFor,
@@ -399,6 +400,9 @@ import {
   type LibraryId,
   type OwnScope,
   type RequestScope,
+  SHARED_ROWS,
+  type GroupScope,
+  type GroupsScope,
   type SetScope,
   type ViewScope,
 } from "./request-scope.js";
@@ -425,11 +429,12 @@ interface AppSessionKey {
 /**
  * The library that a session reaches, and whether as its owner, through a view
  * or as a set. The files of a set have a session of their own, without the
- * database (`setFilesSessionPolicy`).
+ * database (`setFilesSessionPolicy`). A group has none of its own: its requests use
+ * the session of the set (`SHARED_ROWS`).
  */
 interface ReachedLibrary {
   readonly libraryId: LibraryId;
-  readonly reaches: RequestScope["reaches"] | "set-files";
+  readonly reaches: "own" | "view" | "set" | "set-files";
 }
 
 /**
@@ -1754,7 +1759,7 @@ const cloudLibrarySettings = createLibrarySettings({
 let cloudClockPromise: Promise<HLCClock> | null = null;
 
 /**
- * The clock of each app's shared entries, one per container, too. It is not the
+ * The clock of each set of shared entries, a group included, one per container, too. It is not the
  * container's clock, which follows the rows that every user's computers send,
  * and which one computer with a wrong clock could push ahead for everybody. The
  * seed is the marks of the set alone. The two clocks share a node ID and never
@@ -1762,15 +1767,19 @@ let cloudClockPromise: Promise<HLCClock> | null = null;
  */
 const setClocks = new Map<string, Promise<HLCClock>>();
 
-function makeSetClock(client: DatabaseClient, { appId, libraryId }: SetScope): Promise<HLCClock> {
-  const known = setClocks.get(appId);
+function makeSetClock(
+  client: DatabaseClient,
+  { appId, libraryId }: SetScope | GroupScope | GroupsScope,
+): Promise<HLCClock> {
+  const key = `${appId} ${libraryId}`;
+  const known = setClocks.get(key);
   if (known) return known;
   const marks = [cloudAppTable(appId, NODE_WATERMARKS_TABLE)];
   const seeded = seedCloudClock(client, libraryId, marks).catch((err: unknown) => {
-    setClocks.delete(appId);
+    setClocks.delete(key);
     throw err;
   });
-  setClocks.set(appId, seeded);
+  setClocks.set(key, seeded);
   return seeded;
 }
 
@@ -4692,9 +4701,10 @@ async function handleEvent(
           return clientErr("Invalid or expired end-user token", 401);
         }
         // Only this door opens a view of another person's library (STA-461) and
-        // the entries that all users of the app keep together (STA-463).
+        // the entries that all users of the app, or of a group, keep together
+        // (STA-463, STA-625).
         const view = viewAddress(subPath);
-        const set = setOf(subPath);
+        const sharedData = sharedDataOf(subPath);
         proven = {
           caller: {
             personId: claims.sub,
@@ -4704,7 +4714,7 @@ async function handleEvent(
             // Only this door knows the groups of the person who acts now.
             admin: claims.groups.includes(ADMINS_GROUP),
             ...(view ? { reaches: { kind: "view", id: view.viewId } } : {}),
-            ...(set === null ? {} : { reaches: { kind: "set", id: set } }),
+            ...(sharedData === null ? {} : { reaches: sharedData }),
           },
         };
         serverForUser = true;
@@ -4777,11 +4787,12 @@ async function handleEvent(
     );
 
     // /apps/{appId}/app-data/sets/... — the entries that all users of the app
-    // keep together (STA-463). Every request of a set ends here, before the code
-    // for a person's own data opens a connection, a file session or a notice.
-    if (scope?.reaches === "set") {
+    // keep together (STA-463), and those of groups (STA-625). Every such request
+    // ends here, before the code for a person's own data opens a connection, a
+    // file session or a notice.
+    if (scope?.reaches === "set" || scope?.reaches === "group" || scope?.reaches === "groups") {
       const set = scope;
-      return await answerSetRequest(
+      return await answerSharedDataRequest(
         set,
         {
           method,
@@ -4792,7 +4803,7 @@ async function handleEvent(
         },
         {
           openApp: async () => {
-            const conn = makeConnection(appId, await getAppCreds(appId, accountId, set));
+            const conn = makeConnection(appId, await getAppCreds(appId, accountId, SHARED_ROWS));
             const client = await conn.clientFactory.createClient({
               hostname: conn.auroraEndpoint,
               region: conn.region,
@@ -4805,7 +4816,7 @@ async function handleEvent(
           openFiles: async () =>
             makeStorage(
               await getAppCreds(appId, accountId, {
-                libraryId: set.libraryId,
+                ...SHARED_ROWS,
                 reaches: "set-files",
               }),
             ),

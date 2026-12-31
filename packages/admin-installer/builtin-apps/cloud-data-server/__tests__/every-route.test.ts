@@ -67,6 +67,8 @@ vi.mock("../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
 const every_door_asks_for_the_app = vi.hoisted(() => ({ now: false }));
 /** Whether the decision gives every request the scope of the set, whatever its address is. */
 const every_door_reaches_the_set = vi.hoisted(() => ({ now: false }));
+/** What the decision gives every request instead, whatever its address is (STA-625). */
+const every_door_reaches = vi.hoisted(() => ({ now: null as Caller["reaches"] | null }));
 vi.mock("../src/request-scope.js", async (original) => {
   const real = await original<typeof import("../src/request-scope.js")>();
   const admit = (caller: Caller, ...rest: [OpenPlatformClient, AccountAppCheckOptions?]) => {
@@ -76,6 +78,7 @@ vi.mock("../src/request-scope.js", async (original) => {
       ...(every_door_reaches_the_set.now
         ? { asks: "app" as const, reaches: { kind: "set" as const, id: "set-everyone" } }
         : {}),
+      ...(every_door_reaches.now ? { asks: "app" as const, reaches: every_door_reaches.now } : {}),
     };
     return real.admit(wrong, ...rest);
   };
@@ -1131,7 +1134,7 @@ const ROUTES: readonly Route[] = [
     [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)],
     { body: { where: { id: "1" } } },
   ),
-  route("GET", SETS, "app", "not found", "sets", "answerSetRequest({ subPath })", {
+  route("GET", SETS, "app", "not found", "sets", "answerSharedDataRequest({ subPath })", {
     platform: { "the app's server": 200 },
   }),
   route(
@@ -1140,23 +1143,23 @@ const ROUTES: readonly Route[] = [
     "app",
     "not found",
     "people",
-    "answerSetRequest({ subPath })",
+    "answerSharedDataRequest({ subPath })",
     {
       platform: { "the app's server": 200 },
     },
   ),
-  route("GET", SET_TASKS, "app", "not found", "rows", "answerSetRequest({ subPath })", {
+  route("GET", SET_TASKS, "app", "not found", "rows", "answerSharedDataRequest({ subPath })", {
     platform: { "the app's server": 200 },
   }),
-  route("POST", SET_TASKS, "app", "not found", "rows", "answerSetRequest({ subPath })", {
+  route("POST", SET_TASKS, "app", "not found", "rows", "answerSharedDataRequest({ subPath })", {
     platform: { "the app's server": 200 },
     body: { row: { id: "1" } },
   }),
-  route("PATCH", SET_TASKS, "app", "not found", "rows", "answerSetRequest({ subPath })", {
+  route("PATCH", SET_TASKS, "app", "not found", "rows", "answerSharedDataRequest({ subPath })", {
     platform: { "the app's server": 200 },
     body: { where: { id: "1" }, patch: { title: "x" } },
   }),
-  route("DELETE", SET_TASKS, "app", "not found", "rows", "answerSetRequest({ subPath })", {
+  route("DELETE", SET_TASKS, "app", "not found", "rows", "answerSharedDataRequest({ subPath })", {
     platform: { "the app's server": 200 },
     body: { where: { id: "1" } },
   }),
@@ -1175,7 +1178,7 @@ const ROUTES: readonly Route[] = [
       "app",
       "not found",
       "files",
-      "answerSetRequest({ subPath })",
+      "answerSharedDataRequest({ subPath })",
       { platform: { "the app's server": 403 }, body },
     ),
   ),
@@ -1675,6 +1678,100 @@ describe("a route of an app, below the address of the set of all users", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// The same routes through a group (STA-625)
+// ---------------------------------------------------------------------------
+
+const GROUP = "set-00000000-0000-4000-8000-000000000001";
+const LISTS = /"platform"\."app_group/;
+/** Every request about groups, with the body that would work. */
+const GROUP_REQUESTS = [
+  ["GET", `${SETS}/groups`],
+  ["POST", `${SETS}/groups`, { id: GROUP }],
+  ["GET", `${SETS}/groups/db/tasks`],
+  ["DELETE", `${SETS}/${GROUP}`],
+  ["PUT", `${SETS}/${GROUP}/members/person-2`, { can: "write" }],
+  ["DELETE", `${SETS}/${GROUP}/members/person-2`],
+  ["GET", `${SETS}/${GROUP}/people?ids=person-2`],
+  ["GET", `${SETS}/${GROUP}/db/tasks`],
+  ["POST", `${SETS}/${GROUP}/db/tasks`, { row: { id: "t1" } }],
+  ["PATCH", `${SETS}/${GROUP}/db/tasks`, { where: { id: "t1" }, patch: { title: "x" } }],
+  ["DELETE", `${SETS}/${GROUP}/db/tasks`, { where: { id: "t1" } }],
+] as const;
+
+describe("a group of an app", () => {
+  it("answers no door but the app's server, also with the mark (ACCESS-635)", async () => {
+    for (const [method, subPath, body] of GROUP_REQUESTS) {
+      for (const [name, door] of Object.entries(DOORS) as [DoorName, Door][]) {
+        if (name === "the app's server") continue;
+        const label = `${name}: ${method} ${subPath}`;
+        expect(door.reaches(method, subPath), label).toBe(false);
+        actAs("member");
+        const res = await door.send({
+          method,
+          subPath,
+          body: body && JSON.stringify(body),
+          appServer: true,
+        });
+        expect([401, 403, 404], `${label}: ${res.body}`).toContain(res.statusCode);
+        expect(db.calls(LISTS), label).toEqual([]);
+      }
+    }
+  });
+
+  it("answers every account without the app its refusal, before a read of a list", async () => {
+    for (const [method, subPath, body] of GROUP_REQUESTS) {
+      for (const who of ACCOUNT_NAMES) {
+        actAs(who);
+        if (!account.app) continue;
+        const label = `${who}: ${method} ${subPath}`;
+        const res = await DOORS["the app's server"].send({
+          method,
+          subPath,
+          body: body && JSON.stringify(body),
+        });
+        expect(res.statusCode, label).toBe(account.app.status);
+        expectNothingReached(label, []);
+      }
+    }
+  });
+});
+
+describe.each([
+  ["a group", { kind: "group", id: GROUP }],
+  ["the list of groups", { kind: "groups" }],
+] as const)(
+  "the walls of %s, when the decision gives its scope to every address",
+  (_n, reaches) => {
+    beforeEach(() => {
+      every_door_reaches.now = reaches;
+    });
+    afterEach(() => {
+      every_door_reaches.now = null;
+    });
+
+    it.each(ROUTES.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
+      "%s reads and writes nothing",
+      async (_name, r) => {
+        for (const doorName of doorsOf(r)) {
+          actAs("member");
+          db.on(/^select .*"platform"\."app_groups"/s, ({ values }) => [
+            { owner_user_id: values[0], can: null },
+          ]);
+          const res = await DOORS[doorName].send({
+            method: r.method,
+            subPath: ofPerson(r.subPath),
+            body: bodyFor(r),
+          });
+          expect(res.statusCode, `${doorName}: ${res.body}`).toBe(404);
+          expectOnlyTheSet(doorName);
+          expect(db.log.filter((q) => LISTS.test(q.text) && !/^select/i.test(q.text))).toEqual([]);
+        }
+      },
+    );
+  },
+);
 
 describe("the walls of the set, when the decision gives its scope to every address", () => {
   beforeEach(() => {
@@ -2240,7 +2337,7 @@ const OTHER_USES: Record<string, string> = {
     "Proves an app's server.",
   "deviceMayCall(method, subPath)": "Refuses a route that a device may not call.",
   "asksFor(appId, subPath)": "Says whether the request asks for the app or for common data.",
-  "setOf(subPath)": "Reads the ID of a set of users, for the decision.",
+  "sharedDataOf(subPath)": "Reads the ID of a set of users or of a group, for the decision.",
   "viewAddress(subPath)": "Reads the ID of a view, for the decision and for the closed list.",
   "subPath = plain.subPath": "Continues with a path from the closed list of a view.",
   "event = withPlainRequest(event, plain)": "Drops what the request itself asks for.",

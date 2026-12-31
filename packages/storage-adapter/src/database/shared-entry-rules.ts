@@ -7,6 +7,7 @@ import {
   AUTHOR_COLUMN,
   ENTRY_TOO_LARGE,
   NOT_AUTHOR,
+  READ_ONLY,
   SHARED_ENTRY_MAX_BYTES,
   sharedEntryBytes,
 } from "@starkeep/protocol-primitives";
@@ -22,8 +23,22 @@ import {
 /** The person that a write acts for. */
 export interface SharedEntryWriter {
   readonly personId: string;
-  /** An admin may delete every entry, and still changes only the own ones. */
+  /** Whether the person may write at all. A group has people who can only read. */
+  readonly mayWrite: boolean;
+  /**
+   * An admin among all users of the app, and the owner of a group, may delete
+   * every entry, and still change only the own ones.
+   */
   readonly mayDeleteAny: boolean;
+}
+
+/** The person can only read the group. */
+export class ReadOnly extends Error {
+  override readonly name = "ReadOnly";
+  readonly code = READ_ONLY;
+  constructor() {
+    super("You can only read this group");
+  }
 }
 
 /** The person tried to change an entry of another person, and the rule is "author". */
@@ -55,12 +70,16 @@ export class UnknownChangeRule extends Error {
 type SharedTable = AppRowTable & { readonly name: string };
 type WriteOp = "insert" | "update" | "delete";
 
-/** Whether the rule lets the person make such a write to an entry of anybody. */
+/**
+ * Whether the rule lets the person make such a write to an entry of anybody. It
+ * throws for a person who may write nothing, also over an own entry.
+ */
 export function mayWriteAnyEntry(
   { name, changeBy }: SharedTable,
   op: WriteOp,
   writer: SharedEntryWriter,
 ): boolean {
+  if (!writer.mayWrite) throw new ReadOnly();
   if (changeBy !== "author" && changeBy !== "everyone") throw new UnknownChangeRule(name);
   return changeBy === "everyone" || (op === "delete" && writer.mayDeleteAny);
 }

@@ -11,6 +11,8 @@
  * - `GET /<set>/people` answers names.
  * - `/<set>/files` takes the four requests of `app-shared-files.ts`.
  *
+ * Groups have addresses of their own beside these, in `group-routes.ts`.
+ *
  * Nothing else matches. Only the app's server for a signed-in person gets here.
  * Everything below takes a {@link SetScope}, so no function here reaches a
  * person's own rows, and it knows the app's shared tables alone. An app without
@@ -23,14 +25,14 @@ import {
   type AppSyncableNamespace,
 } from "@starkeep/common-data-api";
 import {
+  ALL_GROUPS_ID,
   APP_SERVER_ONLY,
   AUTHOR_COLUMN,
   ENTRY_TOO_LARGE,
   EVERYONE_SET_ID,
   NOT_AUTHOR,
+  READ_ONLY,
   USER_SEGMENT_PATTERN,
-  cloudAppTable,
-  sharedTableStoredAs,
   type HLCClock,
   type SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
@@ -38,12 +40,15 @@ import {
   DsqlSharedEntryApplier,
   EntryTooLarge,
   NotTheAuthor,
+  ReadOnly,
   UnknownChangeRule,
   answerSharedExchange,
   isRetryableDsqlConflict,
   keepsSharedFiles,
+  loadGroupNamespace,
   loadSharedNamespace,
   ownerScopedCompiler,
+  sharedTableName,
   withOccRetry,
   type DatabaseClient,
 } from "@starkeep/storage-aurora-dsql";
@@ -55,16 +60,21 @@ import {
   type SharedFileBytes,
 } from "./app-shared-files.js";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
-import type { Decision, SetScope } from "./request-scope.js";
+import type { Decision, GroupScope, Reaches, SetScope } from "./request-scope.js";
 
 /** The address of the list of sets, and the prefix of every address of a set. */
 export const SETS_ROUTE = "/app-data/sets";
 
-/** The set that an address names, whether or not the set exists, or null for any other address. */
-export function setOf(subPath: string): string | null {
-  if (subPath === SETS_ROUTE) return EVERYONE_SET_ID;
+/**
+ * What an address asks for: the set of all users, one group or all groups of the
+ * person, whether or not it exists. Null for any other address.
+ */
+export function sharedDataOf(subPath: string): Reaches | null {
+  if (subPath === SETS_ROUTE) return { kind: "set", id: EVERYONE_SET_ID };
   if (!subPath.startsWith(`${SETS_ROUTE}/`)) return null;
-  return subPath.slice(SETS_ROUTE.length + 1).split("/")[0]!;
+  const id = subPath.slice(SETS_ROUTE.length + 1).split("/")[0]!;
+  if (id === ALL_GROUPS_ID) return { kind: "groups" };
+  return { kind: id === EVERYONE_SET_ID ? "set" : "group", id };
 }
 
 type SetRequest =
@@ -134,23 +144,57 @@ export async function answerSetRequest(
     }
   }
   const namespace = await loadSharedNamespace(client, scope.appId);
-  if (!namespace) return clientErr("This app keeps no shared entries", 404);
-
-  if (request.kind === "sets") return ok({ sets: [{ id: scope.libraryId, kind: "everyone" }] });
   if (request.kind === "people") {
-    const ids = idsOf(input.query["ids"]);
-    if (ids === null) return clientErr("ids is a list of people's IDs, with commas between", 400);
-    try {
-      const platform = await connections.openPlatform();
-      return ok(await peopleOfSet(scope, ids, { platform, client, namespace }));
-    } catch (err) {
-      console.error("[app-shared-data] reading the names failed:", err);
-      return clientErr("The cloud could not read the names. Try again.", 503);
-    }
+    // The owner of a group picks people from this list, also in an app that keeps
+    // no entries for all users.
+    if (!namespace && !(await loadGroupNamespace(client, scope.appId))) return keepsNone();
+    return answerPeople(scope, input, connections, { client, namespace });
   }
+  if (!namespace) return keepsNone();
+  if (request.kind === "sets") return ok({ sets: [{ id: scope.libraryId, kind: "everyone" }] });
+  return answerEntries(scope, request.table, input, connections, { client, namespace });
+}
+
+const keepsNone = () => clientErr("This app keeps no shared entries", 404);
+
+/** The connection of the app, and the tables that the scope may name. */
+export interface SharedTables {
+  /** From {@link noting}. */
+  readonly client: DatabaseClient;
+  readonly namespace: AppSyncableNamespace;
+}
+
+/** Names for a set, or for a group whose list {@link SetRequestInput.query} does not decide. */
+export async function answerPeople(
+  scope: SetScope | GroupScope,
+  input: SetRequestInput,
+  connections: SetConnections,
+  from: { readonly client: DatabaseClient; readonly namespace: AppSyncableNamespace | null },
+  /** The people whom the asking person knows without an entry of theirs. */
+  known: (platform: DatabaseClient) => Promise<readonly string[]> = async () => [],
+): Promise<APIGatewayResponse> {
+  const ids = idsOf(input.query["ids"]);
+  if (ids === null) return clientErr("ids is a list of people's IDs, with commas between", 400);
+  try {
+    const platform = await connections.openPlatform();
+    return ok(await peopleOf(scope, ids, { platform, ...from }, await known(platform)));
+  } catch (err) {
+    console.error("[app-shared-data] reading the names failed:", err);
+    return clientErr("The cloud could not read the names. Try again.", 503);
+  }
+}
+
+/** The four requests for the rows of one table. */
+export async function answerEntries(
+  scope: SetScope | GroupScope,
+  table: string,
+  input: SetRequestInput,
+  connections: SetConnections,
+  { client, namespace }: SharedTables,
+): Promise<APIGatewayResponse> {
   const entries = sharedEntries(scope, client, namespace, await connections.clock(client));
   try {
-    const answer = await answerRowRequest(entries, request.table, {
+    const answer = await answerRowRequest(entries, table, {
       method: input.method,
       query: input.query,
       body: input.body || "{}",
@@ -211,9 +255,9 @@ export function sharedPartCounts(answer: SharedExchangeAnswer) {
   };
 }
 
-/** Reads and writes of the shared tables, for the person of the scope. */
+/** Reads and writes of the tables of the scope's kind, for the person of the scope. */
 export function sharedEntries(
-  scope: SetScope,
+  scope: SetScope | GroupScope,
   client: DatabaseClient,
   namespace: AppSyncableNamespace,
   clock: HLCClock,
@@ -258,38 +302,50 @@ function idsOf(value: string | undefined): readonly string[] | undefined | null 
  * still name their author. An ID that has no name, or that belongs to nobody
  * whom the app knows, comes back alone, so the app learns no other name.
  */
-async function peopleOfSet(
-  scope: SetScope,
+async function peopleOf(
+  scope: SetScope | GroupScope,
   ids: readonly string[] | undefined,
-  from: { platform: DatabaseClient; client: DatabaseClient; namespace: AppSyncableNamespace },
+  from: {
+    readonly platform: DatabaseClient;
+    readonly client: DatabaseClient;
+    readonly namespace: AppSyncableNamespace | null;
+  },
+  known: readonly string[],
 ): Promise<{ id: string; name?: string }[]> {
   const named = await loadAccountNames(from.platform, scope.appId, ids);
   if (ids === undefined) {
     return named.filter(({ hasApp }) => hasApp).map(({ id, name }) => ({ id, name }));
   }
-  const others = named.filter(({ hasApp }) => !hasApp).map(({ id }) => id);
-  const authors = await authorsAmong(scope, others, from.client, from.namespace);
-  const known = new Map(
-    named.filter(({ id, hasApp }) => hasApp || authors.has(id)).map(({ id, name }) => [id, name]),
+  const others = named.filter(({ id, hasApp }) => !hasApp && !known.includes(id));
+  const authors = await authorsAmong(
+    scope,
+    others.map(({ id }) => id),
+    from.client,
+    from.namespace?.tables ?? [],
+  );
+  const names = new Map(
+    named
+      .filter((person) => !others.includes(person) || authors.has(person.id))
+      .map(({ id, name }) => [id, name]),
   );
   return ids.map((id) => {
-    const name = known.get(id);
+    const name = names.get(id);
     return name === undefined ? { id } : { id, name };
   });
 }
 
 /** Which of these people added an entry, deleted or not. */
 async function authorsAmong(
-  { appId, libraryId }: SetScope,
+  { appId, libraryId }: SetScope | GroupScope,
   people: readonly string[],
   client: DatabaseClient,
-  namespace: AppSyncableNamespace,
+  tables: AppSyncableNamespace["tables"],
 ): Promise<ReadonlySet<string>> {
   const authors = new Set<string>();
   if (people.length === 0) return authors;
-  for (const { name } of namespace.tables) {
+  for (const table of tables) {
     const { sql, parameters } = ownerScopedCompiler(libraryId)
-      .selectFrom(cloudAppTable(appId, sharedTableStoredAs(name)))
+      .selectFrom(sharedTableName(appId, table))
       .select(AUTHOR_COLUMN)
       .distinct()
       .where(AUTHOR_COLUMN, "in", [...people])
@@ -303,7 +359,7 @@ async function authorsAmong(
 const failures = new WeakMap<DatabaseClient, WeakSet<object>>();
 
 /** The client, which remembers the errors of the database, so that no other error reads as one. */
-function noting(client: DatabaseClient): DatabaseClient {
+export function noting(client: DatabaseClient): DatabaseClient {
   const seen = new WeakSet<object>();
   const noted: DatabaseClient = {
     async query(text, values) {
@@ -320,10 +376,11 @@ function noting(client: DatabaseClient): DatabaseClient {
   return noted;
 }
 
-const CONFLICT_MESSAGE = "Too many changes met at the same moment. Try again.";
+export const CONFLICT_MESSAGE = "Too many changes met at the same moment. Try again.";
 
 /** What a refused request answers, or null for a failure of the server. */
-function refusalOf(err: unknown, client: DatabaseClient): APIGatewayResponse | null {
+export function refusalOf(err: unknown, client: DatabaseClient): APIGatewayResponse | null {
+  if (err instanceof ReadOnly) return clientErr(err.message, 403, READ_ONLY);
   if (err instanceof NotTheAuthor) return clientErr(err.message, 403, NOT_AUTHOR);
   if (err instanceof EntryTooLarge) return clientErr(err.message, 400, ENTRY_TOO_LARGE);
   if (err instanceof UnknownChangeRule) return clientErr(err.message, 503);

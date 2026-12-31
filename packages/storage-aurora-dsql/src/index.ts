@@ -23,15 +23,19 @@ export type {
 export {
   DsqlAppSyncableNamespaceStore,
   keepsSharedFiles,
+  loadGroupNamespace,
   loadSharedNamespace,
 } from "./app-syncable/namespace.js";
 export { DsqlSharedFiles, type AnnouncedSharedFile } from "./app-syncable/shared-files.js";
+export { readGroups } from "./app-syncable/read-groups.js";
 export { DsqlAppSyncableApplier } from "./app-syncable/apply.js";
 export {
   DsqlSharedEntryApplier,
   EntryTooLarge,
   NotTheAuthor,
+  ReadOnly,
   UnknownChangeRule,
+  sharedTableName,
   type SharedEntryWriter,
 } from "./app-syncable/apply-shared.js";
 export { answerSharedExchange, type SharedExchangeInput } from "./app-syncable/shared-exchange.js";
