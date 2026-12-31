@@ -49,7 +49,6 @@ export function createSharedEntriesTransport<Sent>(
   /** What the part's exchange brought, or null while no answer has arrived. */
   let outcome: Outcome | null = null;
   let failure: string | null = null;
-  let watermarks: SyncExchangeRequest["watermarks"] = {};
 
   /** A fault of the shared part stops no personal row. */
   function guarded<T>(body: () => T): T | null {
@@ -62,7 +61,6 @@ export function createSharedEntriesTransport<Sent>(
   }
 
   async function exchange(request: SyncExchangeRequest): Promise<SyncExchangeResponse> {
-    watermarks = request.watermarks;
     const carries = due;
     // Once for each sync: when this exchange fails, the engine's next one goes alone.
     due = false;
@@ -105,8 +103,8 @@ export function createSharedEntriesTransport<Sent>(
       let again = last === null || last.more;
       while (again && failure === null && !signal.aborted) {
         due = true;
-        // The position keeps the cloud's search short, and a limit of 0 asks for no row.
-        await exchange({ watermarks, limit: 0 });
+        // With a limit of 0, the cloud reads no personal row, whatever the position says.
+        await exchange({ watermarks: {}, limit: 0 });
         last = arrived();
         again = last !== null && last.more && last.moved;
       }
