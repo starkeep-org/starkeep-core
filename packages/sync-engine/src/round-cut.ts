@@ -67,9 +67,9 @@ export interface RoundItem<T> {
   readonly value: T;
   readonly hlc: HLCTimestamp;
   /**
-   * The bytes this item spends of the round's budget. A responder charges what
-   * the row takes in its answer (`answer-size.ts`). A requester charges 0 for a
-   * row, whose file travels apart from the round, so its item cap alone binds.
+   * The bytes this item spends of the round's budget: what the row takes in the
+   * request or in the answer (`answer-size.ts`). Its file travels apart from the
+   * round and costs nothing here.
    */
   readonly bytes: number;
 }
