@@ -4275,10 +4275,13 @@ async function handleEvent(
       );
     }
 
+    // What a public link opens answers HEAD as GET, because a chat app may ask so.
+    const reads = method === "GET" || method === "HEAD";
+
     // GET /public-shares/<linkToken>/items — a public share's items, for
     // anyone holding the link. The one anonymous data read; see
     // `public-shares.ts` and handlePublicShareItems below.
-    if (method === "GET") {
+    if (reads) {
       const linkToken = publicItemsToken(rawPath);
       if (linkToken !== null) {
         return await handlePublicShareItems(
@@ -4293,7 +4296,7 @@ async function handleEvent(
     // GET /public-shares/<linkToken>/file/<name> — a record share's direct
     // link: a redirect to one signed file. Anonymous like the items page, and it reads
     // nothing from the request but the token; see handlePublicShareFile below.
-    if (method === "GET") {
+    if (reads) {
       const linkToken = publicFileToken(rawPath);
       if (linkToken !== null) {
         return await handlePublicShareFile(
@@ -4306,7 +4309,7 @@ async function handleEvent(
 
     // GET /public-shares/<linkToken>/preview — the picture that a chat shows
     // for the link. Anonymous like the items page; see `public-share-previews.ts`.
-    if (method === "GET") {
+    if (reads) {
       const linkToken = publicPreviewToken(rawPath);
       if (linkToken !== null) {
         return await answerPublicPreview(event.headers ?? {}, async () => {
@@ -4320,7 +4323,7 @@ async function handleEvent(
     // GET /public-link-pages/apps/<appId>/p/<linkToken> — the page that a
     // public link opens, as CloudFront asks for it. Anonymous like the items
     // page; see `public-link-page.ts`.
-    if (method === "GET" && isLinkPagePath(rawPath)) {
+    if (reads && isLinkPagePath(rawPath)) {
       const accountId = getAccountId(context.invokedFunctionArn);
       return await answerLinkPage(event.headers ?? {}, rawPath, {
         client: () => platformClient(accountId, toClose),

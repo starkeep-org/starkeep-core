@@ -332,7 +332,7 @@ describe("/public-shares/* — anonymous public-share items pages", () => {
       .filter((r) => r.type.endsWith("apigatewayv2/route:Route"))
       .map((r) => r.inputs)
       .filter((r) => String(r.routeKey).includes("/public-shares/"));
-    expect(routes.map((r) => r.routeKey)).toEqual(["GET /public-shares/{path+}"]);
+    expect(routes.map((r) => r.routeKey)).toEqual(["ANY /public-shares/{path+}"]);
     expect(routes[0]!.authorizerId).toBeUndefined();
   });
 });
@@ -360,7 +360,7 @@ describe("the page of a public link", () => {
       originId: "public-link-pages",
       originPath: "/public-link-pages",
     });
-    const route = created.find((r) => r.inputs.routeKey === "GET /public-link-pages/{path+}");
+    const route = created.find((r) => r.inputs.routeKey === "ANY /public-link-pages/{path+}");
     expect(route?.inputs.authorizerId).toBeUndefined();
   });
 
@@ -727,8 +727,8 @@ describe("the origin split between CloudFront and the execute-api hostname", () 
         "POST /connect/token",
         "POST /connect/job/approve",
         // One route for every address of a link, because the gateway counts each alone.
-        "GET /public-shares/{path+}",
-        "GET /public-link-pages/{path+}",
+        "ANY /public-shares/{path+}",
+        "ANY /public-link-pages/{path+}",
       ].map((routeKey) => ({ routeKey, throttlingRateLimit: 5, throttlingBurstLimit: 10 })),
     );
   });
