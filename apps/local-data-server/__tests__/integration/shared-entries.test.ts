@@ -200,24 +200,28 @@ describe("the sync of an app with a copy", () => {
       const app = await installApp(server, wide);
       const fresh = { personId: "sam", cloud, server, app };
       await syncNow(fresh);
-      // One request brings about 25 MB of files.
+      // One round of a sync loads about 25 MB of files, so these take several.
       for (let i = 0; i < 40; i += 1) {
         await cloud.setAppFile(APP, `f${i}`, Buffer.alloc(3_000_000, i + 1), "image/png");
       }
-      cloud.latency.exchangeDelayMs = 300;
+      cloud.latency.exchangeDelayMs = 1000;
       cloud.clearExchangeLog();
-      let over = false;
-      const sync = syncNow(fresh).then(() => (over = true));
-      await eventually(() => expect(cloud.exchangeLog.length).toBeGreaterThan(0));
-      await online("kim").add("todos", { id: "file1", title: "From Kim" });
+      const requests = (appId: string) => cloud.exchangeLog.filter((one) => one.appId === appId);
+      const answered = (appId: string) =>
+        eventually(() => expect(requests(appId)).toHaveLength(1), { intervalMs: 10 });
+      const sync = syncNow(fresh);
+      // The app's channel follows Drive's, so its first request is then under way.
+      await answered("starkeep-drive");
+      await new Promise((resolve) => setTimeout(resolve, 200));
       await addSharedEntry(APP, "todos", { id: "file2", title: "From Sam" }, callerOf(fresh));
-      await eventually(async () => {
-        expect(titles(fresh)).toContain("From Kim");
-        const everywhere = await online("kim").list("todos");
-        expect(everywhere.map((row) => row["title"])).toContain("From Sam");
-      }, 20_000);
-      expect(over).toBe(false);
+      await answered(APP);
+      await online("kim").add("todos", { id: "file1", title: "From Kim" });
       await sync;
+      // The second request takes both along, and a further one loads the last files.
+      expect(requests(APP).map((one) => one.inSharedChanges)).toEqual([0, 1, 0]);
+      expect(titles(fresh)).toContain("From Kim");
+      const everywhere = await online("kim").list("todos");
+      expect(everywhere.map((row) => row["title"])).toContain("From Sam");
     } finally {
       await server.stop();
       await cloud.close();
