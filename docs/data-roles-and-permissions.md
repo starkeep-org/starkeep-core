@@ -475,11 +475,11 @@ Some apps keep data that all their users read and change together, and the insta
 - **Which names an app learns.** The names that an admin saved for the people who may use the app. For an ID that the app asks about, the app also learns the name of a person who lost the app, if that person added an entry. No email address leaves, and an ID of any other account comes back without a name.
 - **How entries end.** Uninstalling the app keeps the entries, as it keeps personal rows, and "Delete App Data" deletes both. A deleted account leaves its entries in place without a name. `clear-user-cloud-data.ts` clears one person and refuses `set-everyone`.
 
-| Capability                                                       | Where it lives                                           | Least-authenticated reachable caller                                                                                                                               |
-| ---------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Reads the entries that all users of an app keep together         | `app-shared-data.ts` (`sharedEntries`)                   | any signed-in account that may use the app, also one without common data, and any cloud app's script on the shared address in that account's browser               |
-| Changes or deletes an entry, by the rule of its table            | `apply-shared.ts` (`DsqlSharedEntryApplier`)             | the same two callers under `"everyone"`. Under `"author"`, the author, and an admin for a deletion, each also through any cloud app's script on the shared address |
-| Reads the names of the app's users and of the authors of entries | `app-shared-data.ts` (`peopleOfSet`), as Drive, untagged | the same two callers as for reading, in an app that has a shared table                                                                                             |
+| Capability                                                       | Where it lives                                            | Least-authenticated reachable caller                                                                                                                               |
+| ---------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Reads the entries that all users of an app keep together         | `app-shared-data.ts` (`sharedEntries`)                    | any signed-in account that may use the app, also one without common data, and any cloud app's script on the shared address in that account's browser               |
+| Changes or deletes an entry, by the rule of its table            | `apply-shared.ts` (`DsqlSharedEntryApplier`)              | the same two callers under `"everyone"`. Under `"author"`, the author, and an admin for a deletion, each also through any cloud app's script on the shared address |
+| Reads the names of the app's users and of the authors of entries | `app-shared-data.ts` (`answerPeople`), as Drive, untagged | the same two callers as for reading, in an app that has a shared table                                                                                             |
 
 Residual risks:
 
@@ -487,6 +487,41 @@ Residual risks:
 - **The app's own server acts for each member whose sign-in it receives.** The server can write as that member and cannot write as a member who never uses the app.
 - **The rule proves who wrote an entry, and not that the entry is true.**
 - **Nobody can take back what a member has read.** An account that loses the app reads no new entry, and may have saved the old ones.
+
+### Entries that belong to groups
+
+An app can mark a shared table with `"in": "groups"`. The table's entries then belong to groups, such as projects, and each group has its own people (STA-625). The consent to the cloud install names the marked tables, and an update that marks another one asks again. The code is `app-groups.ts` and `group-routes.ts` in `cloud-data-server/src/`.
+
+**No entry of a group reaches a person outside the group's list.** Four walls hold this rule:
+
+- **One decision.** `request-scope.ts` reads the group's record and the person's right for each request, with one statement, and nothing remembers the answer. The decision is the only code that makes the scope of a group, and the compiler refuses this scope in the code for files, jobs, vaults, tokens and common data. A right that the server does not know gives nothing, and a list that the server cannot read gives a 503.
+- **The owner filter.** The group's ID stands in `user_id` of each row, so the compiler plugin that keeps people apart also keeps groups apart. A read over all groups of a person uses a second plugin, which reads one table, takes the groups from the lists and refuses every write and join.
+- **The lists.** `platform.app_groups` names the one owner of each group, and `platform.app_group_members` holds the right of everybody else. Starkeep Drive's role alone reads and writes them, and no app's role has a grant.
+- **The table.** A table with groups has a stored name of its own, `<appId>___starkeep_group_<table>`, and a registry column of its own. An address of all users knows no such table, and an address of a group knows no other one.
+
+What the rules mean:
+
+- **Who manages a group.** Any user of the app creates a group and becomes its owner. The owner alone gives and takes rights and deletes the group. The owner can choose the people whom the app's list of people names.
+- **What the rule of a table decides.** Under `"everyone"`, everybody who may write in the group changes and deletes each entry. Under `"author"`, only the person who added an entry changes it, and the owner of the group may delete it. A person who may only read changes nothing, own entries included.
+- **What an admin can do.** An admin has the rights that the group's list gives, and no more. An admin still decides who may use the app, can delete all of the app's data, and can read the database with access to the AWS account.
+- **What a person outside the list learns.** Each request answers the 404 of a group that never existed. The one exception is a new group with an ID that another group has or had, which answers a conflict. The IDs are random, so nobody guesses one.
+- **When a right ends.** With the next request. A request that passed the check may still finish. An account that loses the app pauses in its groups, and keeps its places for the time when the app comes back.
+- **How a group ends.** The deletion marks the group's record and leaves the entries in the database, where no address opens them. "Delete App Data" removes the entries and the lists. `clear-user-cloud-data.ts` takes a deleted account off every list. A group whose owner is gone stays with its people, and nobody can change its list.
+
+| Capability                                        | Where it lives                                           | Least-authenticated reachable caller                                                                                           |
+| ------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Creates a group                                   | `group-routes.ts` (`answerGroups`), as Drive             | any signed-in account that may use the app, and any cloud app's script on the shared address in that account's browser         |
+| Changes the list of a group, or deletes the group | `group-routes.ts` (`answerGroup`), as Drive              | the owner of the group, and the same script in the owner's browser                                                             |
+| Reads the entries of a group                      | `app-shared-data.ts` (`sharedEntries`), `read-groups.ts` | a person on the group's list who may use the app, and the same script in that person's browser                                 |
+| Changes an entry of a group, by the table's rule  | `apply-shared.ts` (`DsqlSharedEntryApplier`)             | a person with the right to write, and the same script. Under `"author"`, the author, and the owner of the group for a deletion |
+| Learns the names behind the entries of a group    | `app-shared-data.ts` (`answerPeople`), as Drive          | a person on the group's list                                                                                                   |
+
+Residual risks:
+
+- **On the shared address, another app's script can act as the signed-in person.** The script reads the groups of that person, and gives rights in the groups that the person owns. An own address closes this.
+- **The app's own server acts for each member whose sign-in it receives,** so it sees every group of the people who use it.
+- **Files stay with all users of the app.** A file that an entry of a group names opens for whoever the app lets open it. The app has to check the person's place in the group first.
+- **Nobody can take back what a person has read** before the owner took the right.
 
 ### The copy of shared entries on a computer
 

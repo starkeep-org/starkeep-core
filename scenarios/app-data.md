@@ -1356,6 +1356,8 @@ A group is a part of an app's shared data for people whom a user picks, such as 
 @cloud
 Scenario: [APP-DATA-940] A member finds a project with its older tasks after the project's owner adds the member
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the entries of a group > come to a person whom the owner adds, with the older ones (APP-DATA-940)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-client.test.ts › "creates a project, shares its tasks and ends it"
   Given another member created the project "Trip to Boston" with the task "Book hotel" and gave nobody else a right
   And the member uses the same app and sees neither the project nor the task
   When the other member gives the member the right to read, and the member's page loads again
@@ -1367,6 +1369,7 @@ Scenario: [APP-DATA-940] A member finds a project with its older tasks after the
 @cloud
 Scenario Outline: [APP-DATA-941] An app developer's app changes the entries of a group as far as the person's right and the table's rule allow
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the entries of a group > change as far as the right and the rule allow (APP-DATA-941)"
   Given a group with entries in "tasks" under the rule "everyone" and in "comments" under the rule "author"
   And the app acts for a person who <right>
   When the app <change>
@@ -1386,6 +1389,7 @@ Scenario Outline: [APP-DATA-941] An app developer's app changes the entries of a
 @cloud
 Scenario Outline: [APP-DATA-942] An app developer's app gets a refusal for a change beyond the person's right in a group
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the entries of a group > refuse a change beyond the right (APP-DATA-942)"
   # Note: The rule holds for every request, so a modified page meets the same refusal as the app's own buttons.
   Given a group with entries in "tasks" under the rule "everyone" and in "comments" under the rule "author"
   And the app acts for a person who <right>
@@ -1405,6 +1409,7 @@ Scenario Outline: [APP-DATA-942] An app developer's app gets a refusal for a cha
 @cloud
 Scenario Outline: [APP-DATA-943] An app developer's app gets a refusal when a person other than the owner manages a group
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the owner of a group > alone changes the people and deletes the group (APP-DATA-943)"
   # Note: The platform takes the person from the sign-in, so the app's server cannot act as an owner who is not signed in.
   Given the app acts for a person who <right> a group that another person owns
   When the app <attempt>
@@ -1423,6 +1428,7 @@ Scenario Outline: [APP-DATA-943] An app developer's app gets a refusal when a pe
 @cloud
 Scenario Outline: [APP-DATA-944] An app developer's app gets a refusal when a group's owner gives a right that cannot exist
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the owner of a group > gives no right that cannot exist (APP-DATA-944)"
   Given the app acts for the owner of a group
   When the app <attempt>
   Then the app receives a bad-request answer that names the problem
@@ -1440,6 +1446,7 @@ Scenario Outline: [APP-DATA-944] An app developer's app gets a refusal when a gr
 @cloud
 Scenario Outline: [APP-DATA-945] A member loses a right in a project with the first request after the owner took it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the owner of a group > takes a right with the next request (APP-DATA-945)"
   # Note: A request that Starkeep had already checked when the owner took the right may still finish. Nobody can take back what the member saw or saved before.
   Given the member can write in another member's project, added a task to it, and has it open
   When the other member <change>, and the member then <action>
@@ -1457,6 +1464,8 @@ Scenario Outline: [APP-DATA-945] A member loses a right in a project with the fi
 @cloud
 Scenario Outline: [APP-DATA-946] An app developer's app never gets a second group or another person's group for one id
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the owner of a group > creates one group for one ID, also after a lost answer (APP-DATA-946)"
+  # Coverage: partial. No local test sends two requests at the same moment, because the local database has one connection. `e2e-aws/src/group-steps.ts` does.
   # Note: The app picks a random id for each new group, so only a repeated request meets an id again. The conflict does not say whether a group has the id today or had it before its deletion.
   Given the app asks for a new group with an id of its choice, for a signed-in person
   When <situation>
@@ -1475,6 +1484,7 @@ Scenario Outline: [APP-DATA-946] An app developer's app never gets a second grou
 @cloud
 Scenario: [APP-DATA-947] A member who deletes an own project removes it for everybody in one step
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the owner of a group > removes the group for everybody in one step (APP-DATA-947)"
   Given the member owns the projects "Trip to Boston" and "Garden", and another member can write in both
   When the member deletes "Trip to Boston"
   Then neither member sees the project, a task or a comment of it at the next load
@@ -1486,6 +1496,7 @@ Scenario: [APP-DATA-947] A member who deletes an own project removes it for ever
 @cloud
 Scenario: [APP-DATA-948] An app developer's app reads all groups of a person in one request
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "one request for all groups of a person > lists each with the right, the owner and the people (APP-DATA-948)"
   Given a person owns one group, can write in a second one and can only read a third one
   And the app has a fourth group to which the person does not belong
   When the app asks for the person's groups
@@ -1497,6 +1508,7 @@ Scenario: [APP-DATA-948] An app developer's app reads all groups of a person in 
 @cloud
 Scenario: [APP-DATA-949] An app developer's app reads one table over all groups of a person in one request
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "one request for all groups of a person > reads one table over them, and each entry names its group (APP-DATA-949)"
   # Note: The address of this request takes no change, because a change names one group.
   Given a person belongs to two groups with tasks, and a third group of the app has tasks too
   When the app asks for the open tasks of all of the person's groups
@@ -1508,6 +1520,7 @@ Scenario: [APP-DATA-949] An app developer's app reads one table over all groups 
 @cloud
 Scenario: [APP-DATA-950] An app developer's app never touches an entry of one group with a request that names another
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the entries of a group > stay with the group that the request names (APP-DATA-950)"
   Given a person can write in two groups, and each group holds a task with the id "t1"
   When the app, naming the first group, reads the task "t1", changes it, deletes it and adds it again
   Then each answer holds the values of the first group's task alone
@@ -1518,6 +1531,7 @@ Scenario: [APP-DATA-950] An app developer's app never touches an entry of one gr
 @cloud
 Scenario Outline: [APP-DATA-951] An app developer's app never finds the entries of a group among the entries of all users, or the reverse
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the entries of a group > never mix with the entries of all users, or a person's own (APP-DATA-951)"
   Given an app developer's app keeps "tasks" in groups and "labels" for all users of the app
   When the app, acting for a person who can write in a group, <request>
   Then the app receives a bad-request error that says the table was not declared
@@ -1534,6 +1548,7 @@ Scenario Outline: [APP-DATA-951] An app developer's app never finds the entries 
 @cloud
 Scenario: [APP-DATA-952] An app developer's app shows who added an entry after the person left the group
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the names behind the entries of a group > stay after the author left the group and the app (APP-DATA-952)"
   # Note: APP-DATA-633 states the same for the entries of all users.
   Given a person with a name added a task to a group, and then lost the place in the group and the app
   When the app asks, for somebody in the group, for the name behind the task
@@ -1545,6 +1560,7 @@ Scenario: [APP-DATA-952] An app developer's app shows who added an entry after t
 @local
 Scenario: [APP-DATA-953] An app developer's app on a computer learns that groups need the cloud
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-data-cloud-required.test.ts › "groups on a computer > need the cloud, while personal rows work (APP-DATA-953)"
   Given an app developer's app keeps entries in groups and runs on a member's computer
   When the app creates a group, changes its people or reads its entries through the app client
   Then the app receives an error that says groups need the app in the cloud
@@ -1555,6 +1571,8 @@ Scenario: [APP-DATA-953] An app developer's app on a computer learns that groups
 @cloud
 Scenario Outline: [APP-DATA-954] A cloud operator who uses an app has no more rights in a group than its list gives
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "a person outside a group's list > learns nothing as an admin (APP-DATA-954)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "an admin who uses the app > has the rights of the list and no more (APP-DATA-954)"
   # Note: The cloud operator still decides who may use the app, can delete all of the app's data, and can read the database with access to the AWS account.
   Given another person owns the project "Diary", in which a third person wrote a comment
   And the cloud operator is signed in to the app and <place>
@@ -1573,6 +1591,8 @@ Scenario Outline: [APP-DATA-954] A cloud operator who uses an app has no more ri
 @cloud
 Scenario: [APP-DATA-955] A cloud operator finds the entries of a deleted group in the database until the app's data goes
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the owner of a group > removes the group for everybody in one step (APP-DATA-947)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > with groups (STA-625) > come back with their people after an uninstall, and go after a count of their entries (APP-LIFE-963)"
   # Note: Entries that a person deletes one by one stay in the database in the same way.
   Given a person deleted the project "Diary" more than 30 days ago
   When the cloud operator looks at the app's tables with access to the AWS account

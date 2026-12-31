@@ -490,6 +490,7 @@ Scenario: [APP-LIFE-1002] A cloud operator reads before an install which shared 
 @cloud
 Scenario: [APP-LIFE-962] A cloud operator reads before a cloud install in which tables people choose who reads and changes the entries
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > tells the tables with groups from those of all users (APP-LIFE-962)"
   # Note: The terminal install prints the same lines. An update that adds such a table asks again, as APP-LIFE-641 says for a rule.
   Given an app's manifest declares "labels" for all users of the app, and "tasks" with the rule "everyone" and "comments" with the rule "author" in groups
   When the cloud operator starts the app's cloud install
@@ -4419,6 +4420,7 @@ Scenario: [APP-LIFE-783] A cloud operator uninstalls an app and gets its shared 
 @cloud
 Scenario: [APP-LIFE-963] A cloud operator uninstalls an app and gets its groups back with their people, or deletes them after seeing the number of entries
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > with groups (STA-625) > come back with their people after an uninstall, and go after a count of their entries (APP-LIFE-963)"
   Given the users of an app created groups with entries, and the cloud operator uninstalled the app and kept its data
   When the cloud operator installs the app again
   Then every person finds the same groups with the same right and the same entries as before
