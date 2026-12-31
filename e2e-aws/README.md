@@ -166,6 +166,25 @@ The run takes about 20 minutes, mostly for the numbers of CloudWatch. The groups
 go at the end, also when a step fails, and their entries stay in the database.
 Uninstall Huddle and delete its kept data to remove them.
 
+## Files in groups (`src/file-steps.ts`)
+
+One member stores, opens and removes files in a group on real AWS. The steps try the
+sessions of the product against the folders of other groups and of a person, and
+delete a group with 1,200 files. The test cloud needs Huddle, as above:
+
+```bash
+export STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95
+pnpm --filter @starkeep/e2e-aws file-steps
+```
+
+The steps end with the ID of one group and of one file that stay. After you uninstall
+Huddle, keep its data and install it again, the same command with both IDs opens the
+file:
+
+```bash
+pnpm --filter @starkeep/e2e-aws file-steps <group> <file>
+```
+
 ## An app's long entries (`src/answer-size-steps.ts`)
 
 A device gets an app's long entries from a real cloud, in answers that the

@@ -15,6 +15,7 @@
     "library-view-steps": "tsx src/library-view-steps.ts",
     "shared-data-steps": "tsx src/shared-data-steps.ts",
     "group-steps": "tsx src/group-steps.ts",
+    "file-steps": "tsx src/file-steps.ts",
     "answer-size-steps": "tsx src/answer-size-steps.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/"
