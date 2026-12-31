@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { PublishCommand } from "@aws-sdk/client-iot-data-plane";
 import { deserializeHLC } from "@starkeep/protocol-primitives";
 import { TEST_USER_ID } from "./user-token.js";
-import { fakeDsqlWithGrants, recordRow } from "./fake-dsql.js";
+import { READ_BEFORE_WRITE, fakeDsqlWithGrants, recordRow } from "./fake-dsql.js";
 import {
   NS_SELECT,
   context,
@@ -72,6 +72,7 @@ describe("a write through the cloud's routes (SYNC-403)", () => {
   it("sends one rows notice on the app's own channel for an app row written in the cloud", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace("notesapp")])
+      .on(READ_BEFORE_WRITE, [])
       .on(NOTES_INSERT, [{ written: 1 }]);
     setDbFactory(db);
     const sent = recordPublishes(db);
@@ -92,6 +93,7 @@ describe("a write through the cloud's routes (SYNC-403)", () => {
   it("answers a cloud write as usual when its notice cannot be sent (SYNC-405)", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace("notesapp")])
+      .on(READ_BEFORE_WRITE, [])
       .on(NOTES_INSERT, [{ written: 1 }]);
     setDbFactory(db);
     iotMock.on(PublishCommand).rejects(new Error("ServiceUnavailableException"));
