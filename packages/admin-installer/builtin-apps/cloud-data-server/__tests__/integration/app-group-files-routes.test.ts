@@ -266,6 +266,29 @@ describe("a file of a group", () => {
   });
 });
 
+describe("the files in groups of an app that comes back after an uninstall", () => {
+  it("open for the same people as before, and for nobody else (APP-LIFE-1192)", async () => {
+    const inTrip = await attach("will", TRIP);
+    done(await ask("olga", "POST", "/groups", { id: DIARY }));
+    const inDiary = await attach("olga", DIARY);
+    await deleteGroup(DIARY);
+    // An uninstall leaves every file, also of the deleted group.
+    const before = await everything();
+    await cloud.uninstall(BOTH!);
+    expect(await everything()).toEqual(before);
+    await cloud.install(BOTH!, {
+      shared: [table("tasks"), table("labels", false)],
+      files: { everyone: true, groups: true },
+    });
+    expect(await everything()).toEqual(before);
+    for (const who of ["olga", "will", "rita"] as const) {
+      expect(await open(who, TRIP, inTrip), who).toBe(SKETCH);
+    }
+    expect(await open("nora", TRIP, inTrip)).toBeNull();
+    expect(await open("olga", DIARY, inDiary)).toBeNull();
+  });
+});
+
 describe("the functions of the app client", () => {
   it("attach, open and remove a file of a group, and name each refusal", async () => {
     const who = (person: Person, group: string) => ({ ...cloud.caller(person, BOTH!), group });

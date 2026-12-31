@@ -23,7 +23,7 @@ export {
 } from "@starkeep/admin-installer/consent-text";
 import type {
   ConsentLibraryViews,
-  ConsentSharedTable,
+  ConsentManifest,
   TablesManifest,
 } from "@starkeep/admin-installer/consent-text";
 
@@ -127,7 +127,7 @@ export interface ManifestSummary {
     /** Each person's own tables. */
     appSpecificSyncable?: NonNullable<TablesManifest["infraRequirements"]>["appSpecificSyncable"];
     /** The tables that all users of the app keep together. */
-    appSharedData?: { tables: ConsentSharedTable[]; files?: false | "everyone" };
+    appSharedData?: NonNullable<ConsentManifest["infraRequirements"]>["appSharedData"];
   };
   /** The mobile builds the app ships; see the manifest's `mobile` field. */
   mobile?: {

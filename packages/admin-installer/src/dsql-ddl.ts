@@ -23,6 +23,7 @@ import {
   type Category,
   pgColumnType,
   hasMetadataTable,
+  EVERYONE_SET_ID,
   OWNER_COLUMN,
   APP_DATA_SCHEMA,
   CLOUD_TABLES,
@@ -1182,6 +1183,8 @@ export interface AppDataCountsDsql {
    * app never confirmed. Null when no version of the app kept such files.
    */
   sharedFiles: { count: number; totalBytes: number } | null;
+  /** The same for the files in all groups together. Null when no group has a file. */
+  groupFiles: { count: number; totalBytes: number } | null;
 }
 
 /**
@@ -1260,16 +1263,27 @@ export async function countRetainedAppDataDsql(
         if (files || count > 0) files = { count, totalBytes: Number(f?.bytes ?? 0) };
       }
       let sharedFiles: AppDataCountsDsql["sharedFiles"] = null;
+      let groupFiles: AppDataCountsDsql["groupFiles"] = null;
       if (present.has(cloudAppTableName(appId, SHARED_FILES_TABLE))) {
-        const f = await db
+        // One table holds both kinds. The owner of a row is the set of all users, or
+        // a group.
+        const ofGroup = sql<boolean>`${sql.ref(OWNER_COLUMN)} <> ${sql.lit(EVERYONE_SET_ID)}`;
+        const kinds = await db
           .selectFrom(cloudAppTable(appId, SHARED_FILES_TABLE))
           .select([
+            ofGroup.as("of_group"),
             (eb) => eb.fn.countAll<string>().as("n"),
-            sql<string>`coalesce(sum(size_bytes), 0)`.as("bytes"),
+            sql<string>`sum(size_bytes)`.as("bytes"),
           ])
           .where("kept_at", "is not", null)
-          .executeTakeFirst();
-        sharedFiles = { count: Number(f?.n ?? 0), totalBytes: Number(f?.bytes ?? 0) };
+          .groupBy(ofGroup)
+          .execute();
+        for (const { of_group, n, bytes } of kinds) {
+          const files = { count: Number(n), totalBytes: Number(bytes) };
+          if (of_group === true) groupFiles = files;
+          else sharedFiles = files;
+        }
+        if (groupFiles === null) sharedFiles ??= { count: 0, totalBytes: 0 };
       }
       return {
         retained,
@@ -1277,6 +1291,7 @@ export async function countRetainedAppDataDsql(
         totalRows: tables.reduce((sum, t) => sum + t.rowCount, 0),
         files,
         sharedFiles,
+        groupFiles,
       };
     } finally {
       await db.destroy().catch(() => {});

@@ -774,6 +774,76 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
       expect(await files()).toEqual(before);
     });
 
+    it("of groups stay with an uninstall, those of a deleted group too, and go with the app's data (APP-LIFE-1192)", async () => {
+      const [living, deleted] = [1, 2].map((n) => `set-00000000-0000-4000-8000-00000000000${n}`);
+      await withKinds(true, true);
+      for (const [group, at] of [
+        [living, null],
+        [deleted, 5],
+      ]) {
+        await state.pg.query(
+          `INSERT INTO platform.app_groups (app_id, id, owner_user_id, deleted_at_ms) VALUES ('league', $1, 'anna', $2)`,
+          [group, at],
+        );
+      }
+      await addFile("1", true);
+      for (const [owner, id, times] of [
+        [living, "2", "now(), NULL"],
+        [living, "3", "now(), NULL"],
+        [living, "4", "NULL, NULL"],
+        // The cloud marked one file of the deleted group, and stopped before the other.
+        [deleted, "5", "NULL, now()"],
+        [deleted, "6", "now(), NULL"],
+      ] as const) {
+        await as("league", () =>
+          state.pg.query(
+            `INSERT INTO ${FILES} (user_id, id, mime_type, size_bytes, content_hash, created_by, created_at, kept_at, removed_at)
+             VALUES ($1, $2, 'image/png', 7, 'h', 'anna', now(), ${times})`,
+            [owner, id],
+          ),
+        );
+      }
+      const before = await files();
+      const groups = async () =>
+        (await state.pg.query(`SELECT * FROM platform.app_groups ORDER BY id`)).rows;
+      const listed = await groups();
+      await uninstall("league");
+      expect(await kinds("retained_app_data")).toEqual([true, true]);
+      expect(await files()).toEqual(before);
+      await withKinds(true, true);
+      expect(await files()).toEqual(before);
+      expect(await groups()).toEqual(listed);
+
+      await uninstall("league");
+      const counts = await countRetainedAppDataDsql(opts, "league");
+      expect(counts).toMatchObject({
+        files: null,
+        sharedFiles: { count: 1, totalBytes: 7 },
+        groupFiles: { count: 3, totalBytes: 21 },
+      });
+      expect(await files()).toEqual(before);
+      await runAppDataDeleteDdl(opts, "league");
+      expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
+      expect(await groups()).toEqual([]);
+      await withKinds(true, true);
+      expect(await files()).toEqual([]);
+    });
+
+    it("of groups alone count without a line about all users", async () => {
+      await withKinds(false, true);
+      await as("league", () =>
+        state.pg.query(
+          `INSERT INTO ${FILES} (user_id, id, mime_type, size_bytes, content_hash, created_by, created_at, kept_at)
+           VALUES ('set-00000000-0000-4000-8000-000000000001', '1', 'image/png', 7, 'h', 'anna', now(), now())`,
+        ),
+      );
+      await uninstall("league");
+      expect(await countRetainedAppDataDsql(opts, "league")).toMatchObject({
+        sharedFiles: null,
+        groupFiles: { count: 1, totalBytes: 7 },
+      });
+    });
+
     it("count before a deletion also when the last version declared none (APP-LIFE-783)", async () => {
       await withFiles();
       await addFile("1", true);

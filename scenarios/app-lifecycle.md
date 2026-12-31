@@ -4360,6 +4360,9 @@ Scenario: [APP-LIFE-963] A cloud operator uninstalls an app and gets its groups 
 @cloud
 Scenario: [APP-LIFE-1192] A cloud operator uninstalls an app and gets the files of its groups back, or deletes them after seeing their number and size
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > with files > of groups stay with an uninstall, those of a deleted group too, and go with the app's data (APP-LIFE-1192)"
+  # Test: packages/admin-installer/__tests__/operations/delete-app-data.test.ts › "deletionSummary > counts the files in groups apart from both (APP-LIFE-1192)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "the files in groups of an app that comes back after an uninstall > open for the same people as before, and for nobody else (APP-LIFE-1192)"
   # Note: The number leaves out uploads that the app never confirmed. The deletion takes them, too.
   Given the users of an app attached files in groups, and the cloud operator uninstalled the app and kept its data
   When the cloud operator installs the app again

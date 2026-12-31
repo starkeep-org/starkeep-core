@@ -44,6 +44,8 @@ export interface DeleteAppDataResult {
     files?: { count: number; totalBytes: number };
     /** The files that all users of the app keep together. */
     sharedFiles?: { count: number; totalBytes: number };
+    /** The files in groups of the app's users. */
+    groupFiles?: { count: number; totalBytes: number };
   };
 }
 
@@ -62,14 +64,16 @@ export function deletionSummary(counts: AppDataCountsDsql): string {
   for (const [what, files] of [
     ["files", counts.files],
     ["files that all users keep together", counts.sharedFiles],
+    ["files in groups of the app's users", counts.groupFiles],
   ] as const) {
     if (!files) continue;
     const { count, totalBytes } = files;
     lines.push(`  ${what}: ${count.toLocaleString()} (${totalBytes.toLocaleString()} bytes)`);
   }
+  const hasFiles = counts.files || counts.sharedFiles || counts.groupFiles;
   lines.push(
     "",
-    `Deleting it removes ${rows}${counts.files || counts.sharedFiles ? " and the files" : ""} from the cloud, ` +
+    `Deleting it removes ${rows}${hasFiles ? " and the files" : ""} from the cloud, ` +
       "for every account in this deployment. Files the app added to Drive stay.",
     "Devices that keep this app's data do not upload it again after the deletion: " +
       "each device keeps its own copy, and the cloud's copy stays partial.",
@@ -153,6 +157,7 @@ export const deleteAppDataOp: Operation<DeleteAppDataInput, DeleteAppDataResult>
           ? { files: { count: seen.files.count, totalBytes: seen.files.totalBytes } }
           : {}),
         ...(seen.sharedFiles ? { sharedFiles: seen.sharedFiles } : {}),
+        ...(seen.groupFiles ? { groupFiles: seen.groupFiles } : {}),
       }
     : undefined;
   if (outcome === "cancelled") {
