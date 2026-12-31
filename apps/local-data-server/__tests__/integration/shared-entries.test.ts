@@ -199,6 +199,8 @@ describe("the sync of an app with a copy", () => {
     try {
       const app = await installApp(server, wide);
       const fresh = { personId: "sam", cloud, server, app };
+      // The install starts a sync of its own, which must end before the files exist.
+      await eventually(() => expect(cloud.exchangeLog.some((o) => o.appId === APP)).toBe(true));
       await syncNow(fresh);
       // One round of a sync loads about 25 MB of files, so these take several.
       for (let i = 0; i < 40; i += 1) {

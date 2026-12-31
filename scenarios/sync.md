@@ -2225,7 +2225,7 @@ Scenario: [SYNC-1016] A member's own rows and an app's shared entries reach the 
 Scenario: [SYNC-1019] Shared entries of an app cross in both directions while a member's computer still loads the member's own files of the app
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the sync of an app with a copy > brings shared entries both ways while the app's own files still load (SYNC-1019)"
-  # Coverage: partial. The test uses a stand-in for the cloud with a delay of 300 ms for each request. No test loads files from the real cloud.
+  # Coverage: partial. The test uses a stand-in for the cloud with a delay of one second for each request. No test loads files from the real cloud.
   # Note: Each request that sends none of the member's own rows asks for shared entries and sends the member's waiting changes.
   Given a member's computer still loads many of the member's own files of an app
   When another member adds a shared entry, and the member adds one on the computer
