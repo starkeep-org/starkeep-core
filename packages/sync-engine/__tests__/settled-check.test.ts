@@ -672,26 +672,32 @@ describe("rows that stand still", () => {
     },
   );
 
-  it.each(channels)(
-    "[SYNC-1063] hide no loss when they are too large for the cloud's function (%s)",
-    async (channel) => {
-      const { w, engine, hooks, rows, later } = await agreed(channel);
-      const large = await write(channel, w.local);
-      hooks.tooLarge = (request) => carries(request, large);
-      for (let minutes = 0; minutes < 60; minutes += 10) {
-        later(10 * 60_000);
-        await expect(engine.sync()).rejects.toThrow(/413/);
-      }
-      lose(channel, w.cloud, rows["the device"][1]!);
+  /** A row that is too large at each sync for an hour, and an older one that the cloud loses. */
+  const hideNoLossWhenTooLarge = async (channel: Channel): Promise<void> => {
+    const { w, engine, hooks, rows, later } = await agreed(channel);
+    const large = await write(channel, w.local);
+    hooks.tooLarge = (request) => carries(request, large);
+    for (let minutes = 0; minutes < 60; minutes += 10) {
+      later(10 * 60_000);
+      await expect(engine.sync()).rejects.toThrow(/413/);
+    }
+    lose(channel, w.cloud, rows["the device"][1]!);
 
-      expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
-      await engine.sync().catch(() => {});
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
+    await engine.sync().catch(() => {});
 
-      const { inCloud, here } = await lost(w, channel);
-      expect(inCloud.map((version) => version.startsWith(large))).toEqual([true]);
-      expect(here).toEqual([]);
-    },
-  );
+    const { inCloud, here } = await lost(w, channel);
+    expect(inCloud.map((version) => version.startsWith(large))).toEqual([true]);
+    expect(here).toEqual([]);
+  };
+
+  it("[SYNC-1063] hide no lost photo when they are too large for the cloud's function", async () => {
+    await hideNoLossWhenTooLarge("drive");
+  });
+
+  it("hide no lost row of an app when they are too large for the cloud's function", async () => {
+    await hideNoLossWhenTooLarge("app");
+  });
 
   it.each(channels)(
     "are not made by a cloud that fails for a few seconds (%s)",

@@ -456,10 +456,11 @@ export interface SyncExchangeRequest {
   /** Max items the responder should ship in this round. */
   readonly limit?: number;
   /**
-   * The requester's byte budget. Rows travel ahead of their files, so a
-   * responder charges no row against it: the requester's download pass budgets
-   * the files itself. Kept on the wire so the cloud's per-exchange log line
-   * records what the requester asked for.
+   * The requester's byte budget for files. Rows travel ahead of their files, so
+   * a responder charges no row against it, and rows have a limit of their own
+   * (`answer-size.ts`). The requester's download pass budgets the files itself.
+   * Kept on the wire so the cloud's per-exchange log line records what the
+   * requester asked for.
    */
   readonly maxBytes?: number;
   /**
@@ -1473,10 +1474,11 @@ export interface SyncEngineOptions {
    * should set this lower.
    *
    * The primary budget on any channel carrying files, because bytes are what a
-   * round actually costs — six photos is ~18 MB, six labels is nothing. Items
-   * with no blob spend none of it and are bounded by {@link maxItems} instead,
-   * which is what lets one pair of numbers suit both a photo channel and a
-   * channel of captions with no per-app tuning.
+   * round actually costs — six photos is ~18 MB, six labels is nothing. Rows
+   * spend none of it. {@link maxItems} and a fixed limit of 4,000,000 bytes for
+   * each request and answer (`answer-size.ts`) bound them instead, which is what
+   * lets one pair of numbers suit both a photo channel and a channel of captions
+   * with no per-app tuning.
    *
    * A single item larger than the whole budget still ships, alone. The
    * alternative is a 400 MB video stalling its channel permanently.
