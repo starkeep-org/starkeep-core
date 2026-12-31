@@ -546,6 +546,30 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
       expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
     });
 
+    it("keep their lists for as long as a stopped deletion leaves entries (APP-LIFE-963)", async () => {
+      await withGroups();
+      await addGroup();
+      await addTask("1");
+      const before = await lists();
+      await uninstall("league");
+      const query = state.pg.query.bind(state.pg);
+      const stopped = vi.spyOn(state.pg, "query").mockImplementation((async (
+        text: string,
+        values?: unknown[],
+      ) => {
+        if (text.includes("DROP TABLE")) throw new Error("The deletion stopped");
+        return query(text, values);
+      }) as typeof state.pg.query);
+      await expect(runAppDataDeleteDdl(opts, "league")).rejects.toThrow("The deletion stopped");
+      stopped.mockRestore();
+      // Without the group's record, its ID would name a new group of anybody, with the old entries.
+      expect(await tables()).toContain("league___starkeep_group_tasks");
+      expect(await lists()).toEqual(before);
+      await runAppDataDeleteDdl(opts, "league");
+      expect(await lists()).toEqual([]);
+      expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
+    });
+
     it("end with the app's data also when the lists hold more rows than one transaction may change", async () => {
       await withGroups();
       await state.pg.query(
