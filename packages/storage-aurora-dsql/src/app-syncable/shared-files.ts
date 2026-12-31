@@ -1,6 +1,7 @@
 /**
- * The rows about the files that all users of an app keep together (STA-463), in
- * the app's table {@link SHARED_FILES_TABLE}. A file is in one of three states:
+ * The rows about the files that all users of an app (STA-463) or the people of a
+ * group (STA-625) keep together, in the app's table {@link SHARED_FILES_TABLE}.
+ * A file is in one of three states:
  *
  * - **Started**: an upload link went out. `kept_at` and `removed_at` are empty.
  * - **Kept**: the app confirmed that the bytes are there. `kept_at` is set.
@@ -9,6 +10,9 @@
  * A started file that nobody confirmed and a removed file become leftovers after
  * {@link SHARED_FILE_LEFTOVER_MINUTES}. Every time comes from the database's
  * clock, so no two of them disagree.
+ *
+ * {@link DsqlSharedFiles} reaches the files of one set or one group. What concerns
+ * all files of the app stands in `file-room.ts`.
  */
 import { sql } from "kysely";
 import { SHARED_FILES_TABLE } from "@starkeep/common-data-api";
@@ -29,13 +33,27 @@ export interface AnnouncedSharedFile {
   readonly contentHash: string;
 }
 
-type Row = Record<string, unknown>;
+export type FileRow = Record<string, unknown>;
+
+export const sharedFilesTable = (appId: string) => cloudAppTable(appId, SHARED_FILES_TABLE);
+
+export async function runFileQuery(
+  client: DatabaseClient,
+  what: string,
+  query: { compile(): { readonly sql: string; readonly parameters: readonly unknown[] } },
+): Promise<FileRow[]> {
+  const compiled = query.compile();
+  const { rows } = await withOccRetry(`sharedFiles.${what}`, () =>
+    client.query(compiled.sql, [...compiled.parameters]),
+  );
+  return rows as FileRow[];
+}
 
 const minutesAgo = (minutes: number) => sql`now() - ${sql.lit(`${minutes} minutes`)}::interval`;
 /** Whether the app may still confirm the file, or has done so. */
 const mayBeKept = sql<boolean>`(kept_at is not null or created_at >= ${minutesAgo(SHARED_FILE_CONFIRM_MINUTES)})`;
 /** Whether the file is a leftover. A file that {@link mayBeKept} never is. */
-const isLeftover = sql<boolean>`(kept_at is null and coalesce(removed_at, created_at) < ${minutesAgo(SHARED_FILE_LEFTOVER_MINUTES)})`;
+export const isLeftover = sql<boolean>`(kept_at is null and coalesce(removed_at, created_at) < ${minutesAgo(SHARED_FILE_LEFTOVER_MINUTES)})`;
 
 export class DsqlSharedFiles {
   private readonly table: string;
@@ -46,19 +64,12 @@ export class DsqlSharedFiles {
     appId: string,
     setId: string,
   ) {
-    this.table = cloudAppTable(appId, SHARED_FILES_TABLE);
+    this.table = sharedFilesTable(appId);
     this.qb = ownerScopedCompiler(setId);
   }
 
-  private async run(
-    what: string,
-    query: { compile(): { readonly sql: string; readonly parameters: readonly unknown[] } },
-  ): Promise<Row[]> {
-    const compiled = query.compile();
-    const { rows } = await withOccRetry(`sharedFiles.${what}`, () =>
-      this.client.query(compiled.sql, [...compiled.parameters]),
-    );
-    return rows as Row[];
+  private run(what: string, query: Parameters<typeof runFileQuery>[2]): Promise<FileRow[]> {
+    return runFileQuery(this.client, what, query);
   }
 
   /**
