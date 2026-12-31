@@ -167,12 +167,13 @@ pnpm --dir <core of main>/e2e-aws exec tsx src/app-cloud-run.ts install --app-di
 pnpm --filter @starkeep/e2e-aws answer-size-steps before
 pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir <core>/test-apps/probe
 pnpm --filter @starkeep/e2e-aws answer-size-steps after
+pnpm --filter @starkeep/e2e-aws answer-size-steps units
 ```
 
 The released packages act as a device from before the change. The steps create a
 member on the first run and keep the member, with the password, in
-`answer-size.json` in the run state of the prefix. `after` deletes the rows. Each
-phase waits some minutes for CloudWatch.
+`answer-size.json` in the run state of the prefix. `after` and `units` delete the
+rows. `before` and `units` wait about 15 minutes for CloudWatch.
 
 ## What it does (ordered steps)
 
