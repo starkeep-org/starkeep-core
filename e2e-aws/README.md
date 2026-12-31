@@ -179,16 +179,28 @@ rows. `before` and `units` wait about 15 minutes for CloudWatch.
 
 A device sends long entries in requests that the function can take. The steps
 show that a computer of the last release cannot, the seconds and the memory of
-each request, and the units of an import. They need only a test cloud with Probe
-and the released packages, and no phase of the steps above:
+each request, and the units of an import. The largest loads show whether the
+function survives. They need only a test cloud with Probe and the released
+packages, and no phase of the steps above:
 
 ```bash
 pnpm --filter @starkeep/e2e-aws answer-size-steps send-before   # a cloud without the limit of answers
 pnpm --filter @starkeep/e2e-aws answer-size-steps send-after    # a cloud with the limit of answers
+pnpm --filter @starkeep/e2e-aws answer-size-steps send-loads    # the loads of send-after alone
 ```
 
 Each phase deletes its rows. `send-after` waits some minutes for CloudWatch, and
-three more between the tries of an entry that no request can carry.
+three more between the tries of an entry that no request can carry. It runs each
+step, also after one failed, and fails at its end.
+
+The loads print each request with its bytes, its answer and "Max Memory Used":
+
+- **Devices of this checkout** send 64 full requests of long texts, of texts of
+  almost 1 MiB, and of the latter while news of another device waits. A load
+  fails when a request fails, or when the memory of the container rises over the
+  second half. At least 60 requests have to meet one container.
+- **The last release** sends ten requests just below 6 MB, twice. The steps report
+  each failure, and fail only when an entry gets lost.
 
 ## What it does (ordered steps)
 

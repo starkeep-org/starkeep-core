@@ -86,6 +86,62 @@ export function memoryUsed(messages: readonly string[]): number[] {
   });
 }
 
+/** A line of the log group, with the stream that holds it. One container writes each stream. */
+export interface LogLine {
+  readonly message: string;
+  readonly stream: string;
+  readonly atMs: number;
+}
+
+/** What the log says of one request to the function. */
+export interface MemoryUse {
+  /** The most that the container has used so far. */
+  readonly mb: number;
+  readonly container: string;
+  /** Why Lambda ended the invocation, such as `Runtime.OutOfMemory`. */
+  readonly failure?: string;
+}
+
+const START_RE = /^START RequestId: (\S+)/;
+const FAILURE_RE = /Status: (\w+)(?:\s+Error Type: (\S+))?/;
+
+/**
+ * The memory of the invocation that served each of the requests, in their order.
+ * The requests ran one after the other, so an invocation belongs to the request
+ * during which it started. A request that never reached the function has none.
+ */
+export function memoryOfRequests(
+  requests: readonly { readonly at: string; readonly ms: number }[],
+  lines: readonly LogLine[],
+): (MemoryUse | undefined)[] {
+  const uses = new Map<string, MemoryUse>();
+  const exchanges = new Set<string>();
+  for (const { message, stream } of lines) {
+    const id = REPORT_RE.exec(message)?.[1];
+    const exchange = message.includes('"event":"sync-exchange"') && PREFIXED_RE.exec(message)?.[1];
+    if (exchange) exchanges.add(exchange);
+    const [mb] = memoryUsed([message]);
+    if (!id || mb === undefined) continue;
+    const failed = FAILURE_RE.exec(message);
+    uses.set(id, {
+      mb,
+      container: stream,
+      ...(failed ? { failure: failed[2] ?? failed[1]! } : {}),
+    });
+  }
+  const starts = lines.flatMap(({ message, atMs }) => {
+    const id = START_RE.exec(message)?.[1];
+    return id ? [{ id, atMs }] : [];
+  });
+  return requests.map(({ at, ms }) => {
+    const from = Date.parse(at);
+    const during = starts.filter(({ atMs }) => atMs >= from && atMs <= from + ms);
+    // A failed exchange logs no line of its own. Other work seldom starts meanwhile.
+    const own = during.find(({ id }) => exchanges.has(id)) ?? during[0];
+    return own && uses.get(own.id);
+  });
+}
+
 function stats(values: number[]): DurationStats | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -210,14 +266,19 @@ export function readInvocationMessages(
 }
 
 /** Every log message of `logGroup` between the two times that matches `filterPattern`. */
-export async function readLogMessages(
+export async function readLogMessages(...of: Parameters<typeof readLogLines>): Promise<string[]> {
+  return (await readLogLines(...of)).map(({ message }) => message);
+}
+
+/** As {@link readLogMessages}, with the stream and the time of each line. */
+export async function readLogLines(
   client: CloudWatchLogsClient,
   logGroup: string,
   startMs: number,
   endMs: number,
   filterPattern: string,
-): Promise<string[]> {
-  const messages: string[] = [];
+): Promise<LogLine[]> {
+  const lines: LogLine[] = [];
   let nextToken: string | undefined;
   do {
     const page = await client.send(
@@ -229,8 +290,10 @@ export async function readLogMessages(
         nextToken,
       }),
     );
-    for (const event of page.events ?? []) if (event.message) messages.push(event.message);
+    for (const { message, logStreamName: stream = "", timestamp: atMs = 0 } of page.events ?? []) {
+      if (message) lines.push({ message, stream, atMs });
+    }
     nextToken = page.nextToken;
   } while (nextToken);
-  return messages;
+  return lines;
 }
