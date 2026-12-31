@@ -2124,9 +2124,10 @@ Scenario: [SYNC-1008] A local operator reads no loss in the sync check because o
 @local @cloud
 Scenario: [SYNC-1016] A member's own rows and an app's shared entries reach the computer when both together are too much for one answer of the cloud
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the sync of a signed-in computer > ends an answer below the limit of the function, also with many quotation marks (SYNC-1016)"
-  # Coverage: partial. No test loads 1,000 own rows beside the shared entries, and none runs against the limits of the real cloud.
-  # Note: One answer of the cloud holds at most 6 MB and takes at most 30 seconds.
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the sync of an app with a copy > brings shared entries both ways beside 1,000 long personal rows on a new computer (SYNC-1016)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the sync of a signed-in computer > holds personal rows and shared entries below one limit, and brings both (SYNC-1016)"
+  # Coverage: partial. The first test uses a stand-in for the cloud, which refuses an answer above 6 MB. No test runs against the limits of the real cloud.
+  # Note: One answer of the cloud holds at most 3,000,000 bytes of rows and entries. The member's own rows come first, and the shared entries take what they leave. When nothing is left, the computer asks for the shared entries alone.
   Given the cloud holds 1,000 of the member's own rows and 200 shared entries of an app, and one answer cannot hold both
   When the member signs in on a new computer
   Then the app on the computer shows the member's own rows and every shared entry, without a step by the member

@@ -174,6 +174,22 @@ describe("a fault", () => {
     await expect(one.sync(rounds(one, 1), running)).rejects.toThrow(SyncError);
   });
 
+  it("of the first request changes nothing for the next sync, which carries both parts again", async () => {
+    const one = transport();
+    cloud = [fails(new SyncError("offline"))];
+    await expect(one.sync(rounds(one, 1), running)).rejects.toThrow("offline");
+    // The first request works from here on, and a later personal row fails every time.
+    const failing = async () => {
+      await rounds(one, 1)();
+      throw new SyncError("a later row");
+    };
+    for (let i = 0; i < 3; i += 1) {
+      await expect(one.sync(failing, running)).rejects.toThrow("a later row");
+    }
+    expect(carried()).toEqual([true, true, true, true]);
+    expect(taken).toHaveLength(3);
+  });
+
   it("of a personal row leaves the shared part a request of its own", async () => {
     cloud = [fails(new SyncRefusedError("the row"))];
     const one = transport();

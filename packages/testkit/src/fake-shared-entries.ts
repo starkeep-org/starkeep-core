@@ -31,9 +31,6 @@ export interface FakeSharedWriter {
 
 export type FakeSharedEntries = Awaited<ReturnType<typeof createFakeSharedEntries>>;
 
-/** How many bytes of shared entries one answer holds at most. */
-const ANSWER_BYTES = 1024 * 1024;
-
 export async function createFakeSharedEntries() {
   const pg = new PGlite();
   await pg.waitReady;
@@ -65,6 +62,7 @@ export async function createFakeSharedEntries() {
       appId: string,
       writer: FakeSharedWriter,
       request: unknown,
+      roomBytes: number,
     ): Promise<SharedExchangeAnswer> =>
       oneByOne(async () => {
         if (failures.shared) return { error: "injected failure of the shared part" };
@@ -74,7 +72,7 @@ export async function createFakeSharedEntries() {
           writer,
           client,
           clock,
-          roomBytes: ANSWER_BYTES,
+          roomBytes,
           now: Date.now,
         });
       }),
