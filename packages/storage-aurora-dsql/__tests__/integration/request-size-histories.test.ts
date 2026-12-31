@@ -6,7 +6,7 @@
  * The device writes rows of random sizes to two tables, and some rows share one
  * time. It writes while the cloud works and between two requests. Requests and
  * answers get lost, the cloud refuses requests and stores only a part of others,
- * and syncs stop halfway. Some rows are too large for every request until a later
+ * syncs stop halfway, and the device restarts. Some rows are too large for every request until a later
  * edit. A second writer stores rows in the cloud, and the cloud loses rows of
  * both, so the device sends rows of the second writer as well.
  *
@@ -71,6 +71,7 @@ const met = {
   losses: 0,
   rowsOfAnother: 0,
   endedSyncs: 0,
+  restarts: 0,
 };
 const FAULT = /the connection broke|the cloud refused|413/;
 
@@ -210,6 +211,10 @@ async function history(seed: number): Promise<string[]> {
   for (let i = 5 + pick(40); i > 0; i -= 1) await write();
   for (let sync = 0; sync < 12; sync += 1) {
     landed = false;
+    if (pick(4) === 0) {
+      met.restarts += 1;
+      device.restart();
+    }
     try {
       const { complete } = await device.engine.sync({ maxRounds: pick(3) === 0 ? 2 : 1_000 });
       if (complete && !landed && lostRows.size === 0) {
