@@ -1962,9 +1962,10 @@ export function buildCloudDataServerProgram(
         {
           // The cloud data server answers a link's page. An app without a
           // stored page gets 404 there, and CloudFront then asks the app
-          // itself at the same address. So an older app keeps its page, and an
-          // update of the cloud has no moment without one, because a gateway
-          // without the route and an older cloud data server answer 404 too.
+          // itself at the same address. So an older app keeps its page, also
+          // while the cloud gets this rule, because a gateway without the route
+          // and an older cloud data server answer 404 too. An upgrade that
+          // changes stored data answers 503 here, as it does everywhere.
           // Not after 429 or a failure: a busy cloud would then start the app's
           // function as well, whose page needs the cloud data server anyway.
           originId: linkPageOriginGroupId,

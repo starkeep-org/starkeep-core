@@ -1950,8 +1950,9 @@ base-uri 'none'` with the page, so an inline script, an `onclick` attribute, an
 - Your app still answers `/p/*` itself, as a page without the title, and lists
   the path in `publicPaths`. The visitor gets this answer when the cloud has no
   page of the app stored.
-- When the cloud data server fails, the visitor gets an error from the cloud, or
-  the copy that the edge still holds.
+- When the cloud data server fails, or an upgrade changes the cloud's stored
+  data, the visitor gets an error from the cloud, or the copy that the edge still
+  holds. The edge keeps such an error for up to ten seconds.
 - A link that shows nothing opens the same page unchanged, with status 200. The
   page's script learns the reason from the items.
 
