@@ -1,7 +1,8 @@
 /**
- * Migration `0011_public_share_previews` of the cloud database (STA-64), on
- * PGlite held to DSQL's rules with the real roles: a picture ends with its link
- * on every way to end one, and none arrives for a link that is gone.
+ * Migrations `0011_public_share_previews` and `0012_public_link_page` of the
+ * cloud database (STA-64), on PGlite held to DSQL's rules with the real roles: a
+ * picture ends with its link on every way to end one, and none arrives for a
+ * link that is gone.
  */
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -90,19 +91,34 @@ const addLink = (id: string, appId = "photos") =>
      VALUES ($1, 'token-' || $1, 'ada', $2, 'record', 'r', 'stand-in', 'Beach', 's', 1)`,
     [id, appId],
   );
-const addPicture = (id: string, bytes = Buffer.alloc(600_000, id)) =>
+const addFacts = (id: string) =>
   pg.query(
     `INSERT INTO public_sharing.public_share_previews
-       (share_id, record_id, format, width, height, version, bytes)
-     VALUES ($1, 'r', 'jpeg', 1200, 900, 'v', $2)`,
-    [id, bytes],
+       (share_id, record_id, format, width, height, version)
+     VALUES ($1, 'r', 'jpeg', 1200, 900, 'v')`,
+    [id],
   );
-const pictures = async () =>
-  (
-    await pg.query<{ id: string }>(
-      `SELECT share_id AS id FROM public_sharing.public_share_previews ORDER BY 1`,
-    )
-  ).rows.map((row) => row.id);
+const addBytes = (id: string) =>
+  pg.query(
+    `INSERT INTO public_sharing.public_share_preview_bytes (share_id, version, bytes)
+     VALUES ($1, 'v', $2)`,
+    [id, Buffer.alloc(600_000, id)],
+  );
+const addPicture = async (id: string) => {
+  await addFacts(id);
+  await addBytes(id);
+};
+/** The links with a picture. Both tables must name the same ones. */
+const pictures = async () => {
+  const [facts, bytes] = await Promise.all(
+    ["public_share_previews", "public_share_preview_bytes"].map(async (table) => {
+      const sql = `SELECT share_id AS id FROM public_sharing.${table} ORDER BY 1`;
+      return (await pg.query<{ id: string }>(sql)).rows.map((row) => row.id);
+    }),
+  );
+  expect(bytes).toEqual(facts);
+  return facts;
+};
 
 describe("the picture of a public link in the cloud database", () => {
   it("comes to an up-to-date cloud, whose links stay without one", async () => {
@@ -130,7 +146,9 @@ describe("the picture of a public link in the cloud database", () => {
 
   it("is refused for a link that is gone", async () => {
     await migrate();
-    await expect(as(PHOTOS, () => addPicture("gone"))).rejects.toMatchObject({ code: "23503" });
+    for (const add of [addFacts, addBytes]) {
+      await expect(as(PHOTOS, () => add("gone"))).rejects.toMatchObject({ code: "23503" });
+    }
   });
 
   it("ends with the app's removal, for 100 links with the largest pictures", async () => {
@@ -161,4 +179,24 @@ describe("the picture of a public link in the cloud database", () => {
     );
     expect(deletes).toHaveLength(10);
   });
+});
+
+// Migration `0012_public_link_page`.
+it("the page of an app's public links is the installer's to write, open to read, and ends with the app's row", async () => {
+  await migrate(CLOUD_MIGRATIONS.filter((m) => m.id <= "0012_public_link_page"));
+  const pages = async () =>
+    (await pg.query(`SELECT app_id, page FROM platform.public_link_pages`)).rows;
+  const write = () =>
+    pg.query(`INSERT INTO platform.public_link_pages (app_id, page) VALUES ('photos', '<p>')`);
+  await as(INSTALLER, async () => {
+    await expect(write()).rejects.toMatchObject({ code: "23503" });
+    await pg.query(`INSERT INTO platform.app_registry (app_id, version) VALUES ('photos', '1')`);
+    await write();
+  });
+  await as(PHOTOS, async () => {
+    expect(await pages()).toEqual([{ app_id: "photos", page: "<p>" }]);
+    await expect(write()).rejects.toMatchObject({ code: "42501" });
+  });
+  await as(INSTALLER, () => pg.query(`DELETE FROM platform.app_registry WHERE app_id = 'photos'`));
+  expect(await pages()).toEqual([]);
 });

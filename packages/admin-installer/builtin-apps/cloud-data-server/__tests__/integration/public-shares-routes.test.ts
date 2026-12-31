@@ -77,6 +77,11 @@ type HandlerModule = typeof import("../../src/api-handler.js");
 let handler: HandlerModule["handler"];
 let setDbFactory: HandlerModule["__setDatabaseClientFactoryForTests"];
 let takeOverlapRefusals: HandlerModule["__takeOverlapRefusalsForTests"];
+/** What happens right before a statement of the handler, such as another device's change. */
+let beforeStatement: ((text: string) => Promise<void> | void) | null = null;
+/** The address that the handler answers now, and each address that read a picture's bytes. */
+let asked = "";
+const readBytes: string[] = [];
 const tokens: Record<string, string> = {};
 let deviceToken: string;
 const DEVICE_CLIENT_ID = "test-device-client";
@@ -98,7 +103,10 @@ beforeAll(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
   const mod = await import("../../src/api-handler.js");
-  handler = mod.handler;
+  handler = (event, ...rest) => {
+    asked = (event as APIGatewayEvent).rawPath;
+    return mod.handler(event, ...rest);
+  };
   setDbFactory = mod.__setDatabaseClientFactoryForTests;
   takeOverlapRefusals = mod.__takeOverlapRefusalsForTests;
   await installUserTokenFixture();
@@ -143,6 +151,10 @@ beforeEach(async () => {
   setDbFactory({
     createClient: async () => ({
       async query(text, values) {
+        if (/preview_bytes/.test(text) && !/^(insert|delete)(?!.*returning)/i.test(text)) {
+          readBytes.push(asked);
+        }
+        await beforeStatement?.(text);
         const result = await pg.query(text, values as unknown[] | undefined, {
           parsers: PG_RAW_PARSERS,
         });
@@ -184,7 +196,12 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  beforeStatement = null;
   expect(takeOverlapRefusals()).toEqual([]);
+  // The database charges a read for the whole picture, so only the picture's
+  // own address may read the bytes.
+  const elsewhere = readBytes.splice(0).filter((p) => !/^\/public-shares\/[^/]+\/preview$/.test(p));
+  expect(elsewhere).toEqual([]);
 });
 
 function parse(res: { statusCode: number; body?: string; headers?: Record<string, string> }) {
@@ -1209,8 +1226,14 @@ describe("the picture that a chat shows for a link", () => {
     ((await call(A, "GET", "/data/public-shares")).body["publicShares"] as Link[]).find(
       (link) => link.id === id,
     )!;
+  /** How many pictures the database holds, and how many bytes of pictures. */
   const stored = async () =>
-    (await pg.query(`SELECT share_id FROM public_sharing.public_share_previews`)).rows.length;
+    (
+      await pg.query(`
+        SELECT (SELECT count(*)::int FROM public_sharing.public_share_previews) AS pictures,
+          (SELECT count(*)::int FROM public_sharing.public_share_preview_bytes) AS files`)
+    ).rows[0];
+  const NONE = { pictures: 0, files: 0 };
 
   async function albumWithPicture() {
     const { original } = await albumWithOnePhoto();
@@ -1346,28 +1369,48 @@ describe("the picture that a chat shows for a link", () => {
     const { link } = await albumWithPicture();
     await call(A, "DELETE", `/data/public-shares/${link.id}`);
     expect(await picture(link.linkToken)).toEqual(nothing);
-    expect(await stored()).toBe(0);
+    expect(await stored()).toEqual(NONE);
   });
 
   /** Another device's "Stop sharing" lands right before the next statement that starts so. */
   function stopBefore(statement: string) {
-    let stop = true;
-    setDbFactory({
-      createClient: async () => ({
-        async query(text, values) {
-          if (stop && text.startsWith(statement)) {
-            stop = false;
-            await pg.query(`DELETE FROM public_sharing.public_shares`);
-          }
-          const result = await pg.query(text, values as unknown[] | undefined, {
-            parsers: PG_RAW_PARSERS,
-          });
-          return { rows: result.rows as Record<string, unknown>[] };
-        },
-        async end() {},
-      }),
-    });
+    beforeStatement = async (text) => {
+      if (!text.startsWith(statement)) return;
+      beforeStatement = null;
+      await pg.query(`DELETE FROM public_sharing.public_shares`);
+    };
   }
+
+  it("changes as a whole, or not at all when the database fails half-way", async () => {
+    const { original, link } = await albumWithPicture();
+    const { version } = link.preview!;
+    for (const [preview, statement] of [
+      [pictureOf(original, png()), 'insert into "public_sharing"."public_share_preview_bytes"'],
+      [null, 'delete from "public_sharing"."public_share_preview_bytes"'],
+    ] as const) {
+      beforeStatement = (text) => {
+        if (text.startsWith(statement)) throw new Error("the connection broke");
+      };
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect((await change(link.id, { preview, seenPreviewVersion: version })).status).toBe(500);
+      log.mockRestore();
+      beforeStatement = null;
+      expect(await listed(link.id)).toMatchObject({ preview: { version } });
+      const { headers, bytes } = await picture(link.linkToken);
+      expect([headers["Content-Type"], bytes]).toEqual(["image/jpeg", jpeg()]);
+    }
+  });
+
+  it("never shows the bytes of one picture as another one", async () => {
+    const { link } = await albumWithPicture();
+    const read: string[] = [];
+    beforeStatement = (text) => void (/"public_share_preview/.test(text) && read.push(text));
+    expect((await picture(link.linkToken)).status).toBe(200);
+    // One statement sees one state of the database, and it asks for one version.
+    expect(read).toEqual([expect.stringMatching(/"file"\."version" = "facts"\."version"/)]);
+    await pg.exec(`UPDATE public_sharing.public_share_preview_bytes SET version = 'another'`);
+    expect(await picture(link.linkToken)).toEqual(nothing);
+  });
 
   it("is refused when it arrives while the link stops", async () => {
     const { original } = await albumWithOnePhoto();
@@ -1375,7 +1418,7 @@ describe("the picture that a chat shows for a link", () => {
     stopBefore('insert into "public_sharing"."public_share_previews"');
     const res = await change(link.id, { preview: pictureOf(original), seenPreviewVersion: null });
     expect(res.status).toBe(404);
-    expect(await stored()).toBe(0);
+    expect(await stored()).toEqual(NONE);
   });
 
   it.each(["a new picture", "no picture", "a new title"])(
@@ -1394,7 +1437,7 @@ describe("the picture that a chat shows for a link", () => {
             },
       );
       expect(res.status).toBe(404);
-      expect(await stored()).toBe(0);
+      expect(await stored()).toEqual(NONE);
     },
   );
 
@@ -1505,10 +1548,15 @@ describe("the page that a public link opens", () => {
 
   async function install(appId: string, manifest: object = DECLARES, html: string | null = PAGE) {
     await pg.query(
-      `INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest, public_link_page)
-       VALUES ($1, '1.0.0', 'Photos & more', true, $2, $3)`,
-      [appId, JSON.stringify(manifest), html],
+      `INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest)
+       VALUES ($1, '1.0.0', 'Photos & more', true, $2)`,
+      [appId, JSON.stringify(manifest)],
     );
+    if (html === null) return;
+    await pg.query(`INSERT INTO platform.public_link_pages (app_id, page) VALUES ($1, $2)`, [
+      appId,
+      html,
+    ]);
   }
   beforeEach(() => install(PHOTOS));
 

@@ -2,7 +2,7 @@
  * The page that a public link opens, `/apps/<appId>/p/<linkToken>` (STA-64).
  *
  * The app ships the page (`infraRequirements.publicLinkPage`), and an install
- * stores it in the app's registry row. The cloud data server writes the link's
+ * stores it in `platform.public_link_pages`. The cloud data server writes the link's
  * title and picture into it, so a visitor reaches no function of the app. The
  * page itself reads the link's items from the browser, as before.
  *
@@ -56,27 +56,29 @@ const NO_PAGE: APIGatewayResponse = {
 
 /**
  * The app's stored page and its name. The manifest of the last install has the
- * word: an installer from before the page leaves the column as it is, and the
- * script files that the old page names are then on their way out.
+ * word: an installer from before the page leaves the stored page as it is, and
+ * the script files that the old page names are then on their way out. One
+ * statement reads both, so an install in the same moment mixes no two versions.
  */
 async function storedPage(
   client: DatabaseClient,
   appId: string,
 ): Promise<{ page: string; appName: string } | null> {
   const { sql, parameters } = compiler
-    .selectFrom(CLOUD_TABLES.appRegistry)
-    .select(["name", "web_app", "manifest", "public_link_page"])
-    .where("app_id", "=", appId)
+    .selectFrom(`${CLOUD_TABLES.appRegistry} as app`)
+    .innerJoin(`${CLOUD_TABLES.publicLinkPages} as link`, "link.app_id", "app.app_id")
+    .select(["app.name", "app.web_app", "app.manifest", "link.page"])
+    .where("app.app_id", "=", appId)
     .compile();
   const row = (await client.query(sql, [...parameters])).rows[0] as
-    | { name: string | null; web_app: boolean; manifest: string | null; public_link_page: unknown }
+    | { name: string | null; web_app: boolean; manifest: string | null; page: string }
     | undefined;
-  if (!row?.web_app || !row.manifest || typeof row.public_link_page !== "string") return null;
+  if (!row?.web_app || !row.manifest) return null;
   const manifest = JSON.parse(row.manifest) as {
     infraRequirements?: { publicLinkPage?: unknown };
   } | null;
   if (manifest?.infraRequirements?.publicLinkPage === undefined) return null;
-  return { page: row.public_link_page, appName: row.name ?? appId };
+  return { page: row.page, appName: row.name ?? appId };
 }
 
 export interface LinkPageDeps {

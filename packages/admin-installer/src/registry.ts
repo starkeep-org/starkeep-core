@@ -415,7 +415,6 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
               web_source_hash: web ? webSourceHash : null,
               source_commit: source?.commit ?? null,
               source_dirty: source ? source.dirty : null,
-              ...(publicLinkPage === undefined ? {} : { public_link_page: publicLinkPage }),
             })
             .onConflict((oc) =>
               oc.column("app_id").doUpdateSet((eb) => ({
@@ -424,9 +423,6 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
                 manifest: eb.ref("excluded.manifest"),
                 source_commit: eb.ref("excluded.source_commit"),
                 source_dirty: eb.ref("excluded.source_dirty"),
-                ...(publicLinkPage === undefined
-                  ? {}
-                  : { public_link_page: eb.ref("excluded.public_link_page") }),
                 updated_at: sql`now()`,
                 // Installing a surface never removes another one. Only a
                 // web install deploys the folder's code. A manifest that no
@@ -442,6 +438,13 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
               })),
             )
             .execute();
+          if (publicLinkPage !== undefined) {
+            await trx
+              .insertInto(CLOUD_TABLES.publicLinkPages)
+              .values({ app_id: appId, page: publicLinkPage })
+              .onConflict((oc) => oc.column("app_id").doUpdateSet({ page: publicLinkPage }))
+              .execute();
+          }
           // The app's Android build, which a mobile key attests against. A
           // reinstall whose manifest drops the build drops the row, so no key
           // can register for a build the app no longer ships.

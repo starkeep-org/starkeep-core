@@ -60,6 +60,7 @@ async function cloudWith(apps: readonly OldApp[], database = pg): Promise<void> 
     CREATE SCHEMA common_data; CREATE SCHEMA platform;
     CREATE SCHEMA public_sharing; CREATE SCHEMA delegation;
     CREATE TABLE public_sharing.public_shares (id text NOT NULL PRIMARY KEY);
+    CREATE TABLE platform.app_registry (app_id text NOT NULL PRIMARY KEY);
     CREATE TABLE platform.schema_migrations (id text PRIMARY KEY, kind text NOT NULL,
       started_at text NOT NULL, finished_at text, build text NOT NULL);
     INSERT INTO platform.schema_migrations VALUES

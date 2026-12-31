@@ -306,12 +306,12 @@ function actAs(name: AccountName): void {
     .on(CLOCK_READ, [])
     .on(/^select "app_id" from "platform"\."app_mobile_identities"/, [{ app_id: APP }])
     .on(/^select "name" from "platform"\."app_registry"/, [{ name: "Planner" }])
-    .on(/"public_link_page" from "platform"\."app_registry"/, [
+    .on(/"link"\."page" from "platform"\."app_registry"/, [
       {
         name: "Planner",
         web_app: true,
         manifest: JSON.stringify({ infraRequirements: { publicLinkPage: "index.html" } }),
-        public_link_page: "<head><title>The app's page</title></head>",
+        page: "<head><title>The app's page</title></head>",
       },
     ])
     .on(/from "platform"\."app_registry"/, [
@@ -2185,7 +2185,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
   "GET /public-link-pages/apps/<app>/p/<token>": {
     conditions: ["isLinkPagePath(rawPath)", "answerLinkPage(…, rawPath, …)"],
     send: askLink((token) => `/public-link-pages/apps/${APP}/p/${token}`),
-    proof: [...LINK_PROOF, /"public_link_page" from "platform"\."app_registry"/],
+    proof: [...LINK_PROOF, /"link"\."page" from "platform"\."app_registry"/],
     answers: Object.fromEntries(
       ACCOUNT_NAMES.map((who) => [
         who,
