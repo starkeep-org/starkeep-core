@@ -18,6 +18,8 @@
  * A failed history names its seed. `STARKEEP_HISTORY_SEEDS=<first>-<last>` runs others.
  */
 import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addSharedEntry, listSharedEntries, signedFetch } from "@starkeep/app-client";
 import type { DeclaredSharedTable } from "@starkeep/common-data-api";
@@ -119,14 +121,38 @@ async function computerOf(cloud: FakeCloud, name: string) {
       const res = await as(NOTES).fetch("/sync/now", json("POST", {}));
       await res.arrayBuffer();
     },
-    /** Whether a check of the library found that the cloud misses something. */
+    /** Asks the cloud for something that syncs nothing, which brings a new token. */
+    renewToken: async () => {
+      await (await as(NOTES).fetch("/cloud/data/types")).arrayBuffer();
+    },
+    /** Takes a photo's row away under the server, as a restored backup does. */
+    losePhoto: (id: string) => {
+      const db = new DatabaseSync(join(server.starkeepDir, "data.db"), { timeout: 5_000 });
+      try {
+        db.exec(`DELETE FROM "${LOCAL_TABLES.records}" WHERE id = '${id}'`);
+      } finally {
+        db.close();
+      }
+    },
+    /** Whether a check found that the cloud or this computer lost something of the library. */
     checkFinds: async () => {
-      const res = await as(NOTES).fetch("/sync/verify", json("POST", {}));
-      const { channels } = (await res.json()) as {
-        channels: Array<{ appId: string; result: { missingAtPeer: number } | null }>;
-      };
-      const library = channels.find((one) => one.appId === "starkeep-drive");
-      return (library?.result?.missingAtPeer ?? 0) > 0;
+      for (let tries = 0; tries < 20; tries += 1) {
+        const res = await as(NOTES).fetch("/sync/verify", json("POST", {}));
+        const { channels } = (await res.json()) as {
+          channels: Array<{
+            appId: string;
+            result: { missingAtPeer: number; missingLocally: number } | null;
+          }>;
+        };
+        const library = channels.find((one) => one.appId === "starkeep-drive");
+        if (library) {
+          const { missingAtPeer = 0, missingLocally = 0 } = library.result ?? {};
+          return missingAtPeer + missingLocally > 0;
+        }
+        // The next engine waits for the last round of the old one.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return false;
     },
     addPhoto: async (label: string) =>
       (await createRecordWithBytes(as(NOTES), { bytes: label, fileName: `${label}.jpg` })).record
@@ -196,7 +222,9 @@ describe("the rights of an account that come and go", () => {
     bodies: new Map<string, string>(),
     todos: new Set<string>(),
   };
-  /** The cloud lost a photo, and the check of a computer could not tell. */
+  /** Photos that a computer lost, until a check brings them back. */
+  const lostHere = new Set<string>();
+  /** A photo got lost, and the check of a computer could not tell. */
   let unfound = false;
   const appSyncs = (app: string) => (chosen === null ? commonData : chosen.includes(app));
 
@@ -260,7 +288,7 @@ describe("the rights of an account that come and go", () => {
       const own = await computer.photos();
       const mine = [...photos].filter(([, by]) => by === computer).map(([id]) => id);
       expect(
-        mine.filter((id) => !own.has(id)),
+        mine.filter((id) => !own.has(id) && !lostHere.has(id)),
         `${computer.name} lost a photo`,
       ).toEqual([]);
       const todosHere = await computer.todos();
@@ -315,7 +343,9 @@ describe("the rights of an account that come and go", () => {
       },
       { timeoutMs: 45_000, intervalMs: 300 },
     );
-    if (commonData) unfound = false;
+    if (!commonData) return;
+    unfound = false;
+    lostHere.clear();
   }
 
   it.each(SEEDS)(
@@ -325,6 +355,22 @@ describe("the rights of an account that come and go", () => {
       const history: string[] = [];
       const running: Promise<unknown>[] = [];
       let made = 0;
+      /** The cloud loses a photo, which only a check of a computer finds. */
+      const losesPhoto = async (): Promise<string | null> => {
+        if (!commonData || !reachable) return null;
+        for (const computer of computers) await computer.syncNow();
+        // One that both computers hold. A computer that still lacks it would need
+        // a check of its own, because the repair sends the row at its old time.
+        let known = (await cloud.commonRecords()).map((one) => one.id);
+        for (const computer of computers) {
+          const here = await computer.photos();
+          known = known.filter((id) => here.has(id));
+        }
+        if (known.length === 0) return null;
+        const id = oneOf(known);
+        cloud.db.exec(`DELETE FROM "${LOCAL_TABLES.records}" WHERE id = '${id}'`);
+        return id;
+      };
       const label = () => `s${seed}-${(made += 1)}`;
 
       const steps: Array<[weight: number, step: () => Promise<string>]> = [
@@ -412,17 +458,49 @@ describe("the rights of an account that come and go", () => {
         [
           3,
           async () => {
-            // Only a check finds such a loss, so what it found must outlive a
-            // stop of the library's engine.
-            const known = (await cloud.commonRecords()).map((one) => one.id);
-            if (!commonData || !reachable || known.length === 0) return "nothing to lose";
-            const id = oneOf(known);
+            const id = await losesPhoto();
+            if (id === null) return "nothing to lose";
             const by = oneOf(computers);
-            await by.syncNow();
-            cloud.db.exec(`DELETE FROM "${LOCAL_TABLES.records}" WHERE id = '${id}'`);
             const found = await by.checkFinds();
             unfound ||= !found;
             return `the cloud loses photo ${id}, and ${by.name} ${found ? "finds" : "misses"} it`;
+          },
+        ],
+        [
+          4,
+          async () => {
+            // The next engine of the library meets the last round of the old one,
+            // and what its check finds must outlive that round.
+            const by = oneOf(computers);
+            if (!commonData) setRights(true, chosen);
+            await by.syncNow();
+            const known = reachable ? [...(await by.photos())] : [];
+            if (known.length === 0) return "nothing to lose";
+            const id = oneOf(known);
+            // An upload is on its way as well, and the next uploader offers the
+            // same file beside it.
+            cloud.latency.presignDelayMs = 150;
+            photos.set(await by.addPhoto(label()), by);
+            await new Promise((resolve) => setTimeout(resolve, below(120)));
+            cloud.latency.exchangeDelayMs = 250;
+            running.push(by.syncNow());
+            await new Promise((resolve) => setTimeout(resolve, 20 + below(60)));
+            // Only the round that is on its way stays slow.
+            Object.assign(cloud.latency, { exchangeDelayMs: 0, presignDelayMs: 0 });
+            for (const holds of [false, true]) {
+              setRights(holds, chosen);
+              await by.renewToken();
+            }
+            by.losePhoto(id);
+            lostHere.add(id);
+            const found = await by.checkFinds();
+            unfound ||= !found;
+            // Only what the check stored brings the photo back, once every round
+            // of now has failed or ended.
+            cloud.failures.exchangesOn.add("starkeep-drive");
+            await Promise.all(running.splice(0));
+            cloud.failures.exchangesOn.clear();
+            return `common data goes and comes during a slow sync, ${by.name} loses photo ${id}, and ${found ? "finds" : "misses"} it`;
           },
         ],
         [
