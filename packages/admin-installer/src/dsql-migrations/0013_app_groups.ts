@@ -43,7 +43,9 @@ export default defineMigration({
       kind: "grant",
       sql: "GRANT SELECT, INSERT, UPDATE, DELETE ON platform.app_group_members TO {drive}",
     },
-    ...["platform.app_syncable_namespaces", "platform.retained_app_data"].map((table) => ({
+    // The record of kept data first, because an uninstall copies each column that the
+    // registry of installed apps has.
+    ...["platform.retained_app_data", "platform.app_syncable_namespaces"].map((table) => ({
       kind: "addColumn" as const,
       table,
       column: "group_tables_json",

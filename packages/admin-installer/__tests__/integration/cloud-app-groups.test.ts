@@ -74,11 +74,18 @@ it("comes to a cloud with no question, and leaves every entry as it is", async (
   ]);
 });
 
-it.each([1, 2, 3, 4, 5])("arrives in full after a stop %i changes into it", async (changes) => {
+// Every stop inside the upgrade. The six changes before it renew the ledger and its rights.
+it.each([6, 7, 8, 9, 10, 11, 12, 13])("arrives in full after a stop at change %i", async (at) => {
   await run({ migrations: BEFORE });
-  cluster.changesLeft = changes;
-  await expect(run()).rejects.toThrow("Connection terminated");
+  cluster.changesLeft = at;
+  await expect(run()).rejects.toThrow(`Upgrade ${APP_GROUPS_MIGRATION_ID} failed`);
   cluster.changesLeft = null;
+  const { rows } = await pg.query<{ name: string }>(
+    `SELECT table_name AS name FROM information_schema.columns WHERE column_name = 'group_tables_json'`,
+  );
+  const holders = rows.map((row) => row.name);
+  // Meanwhile, an uninstall copies each column of the registry into the record of kept data.
+  if (holders.includes("app_syncable_namespaces")) expect(holders).toContain("retained_app_data");
   await run();
   for (const table of ["app_syncable_namespaces", "retained_app_data"]) {
     expect((await pg.query(`SELECT group_tables_json FROM platform.${table}`)).rows).toEqual([]);
