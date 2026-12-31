@@ -8,6 +8,7 @@
     "build": "node build.mjs",
     "lint": "eslint src/",
     "test": "vitest run --project unit",
+    "test:browser": "playwright test",
     "test:integration": "vitest run --project integration",
     "typecheck": "tsc --noEmit"
   },
@@ -37,6 +38,7 @@
     "@starkeep/storage-sqlite": "workspace:*",
     "@electric-sql/pglite": "^0.5.4",
     "@noble/curves": "^2.2.0",
+    "@playwright/test": "1.65.0",
     "@types/aws-lambda": "^8.10.0",
     "@types/node": "^24.19.2",
     "@types/pg": "^8.11.0",

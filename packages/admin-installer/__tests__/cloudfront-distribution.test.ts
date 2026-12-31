@@ -151,6 +151,9 @@ beforeAll(async () => {
   orderedBehaviors = distribution.inputs.orderedCacheBehaviors as CacheBehavior[];
 });
 
+/** The path of a public link's page, with the 22 characters of a link token. */
+const LINK_PAGES = `/apps/*/p/${"?".repeat(22)}`;
+
 describe("default behavior — auth headers must survive the edge", () => {
   it("forwards all viewer headers except Host (Authorization + HMAC signatures reach the origin)", () => {
     // Drop this policy and browser JWT calls and Lambda→gateway HMAC calls both
@@ -193,7 +196,7 @@ describe("app build output — served from the app assets bucket", () => {
     expect(behavior!.allowedMethods).toEqual(["GET", "HEAD"]);
   });
 
-  it("names only the two reserved prefixes under /apps/", () => {
+  it("names only the two reserved prefixes and the public links' pages under /apps/", () => {
     // The distribution used to name `/apps/*/_next/static/*` while apps still
     // built with Next. A behavior for a path the platform does not upload
     // would answer 403 from S3, so the platform offers exactly the prefixes
@@ -201,7 +204,7 @@ describe("app build output — served from the app assets bucket", () => {
     const appBehaviors = orderedBehaviors
       .flatMap((b) => b.pathPattern ?? [])
       .filter((p) => p.startsWith("/apps/"));
-    expect(appBehaviors).toEqual(["/apps/*/_immutable/*", "/apps/*/_static/*"]);
+    expect(appBehaviors).toEqual(["/apps/*/_immutable/*", "/apps/*/_static/*", LINK_PAGES]);
   });
 
   it("reads the bootstrap bucket through Origin Access Control", () => {
@@ -334,6 +337,58 @@ describe("/public-shares/* — anonymous public-share items pages", () => {
   });
 });
 
+describe("the page of a public link", () => {
+  it("comes from the cloud data server first, and from the app when that has none or fails", () => {
+    const { originGroups, origins } = distribution.inputs as {
+      originGroups: Array<{ originId: string; failoverCriteria: unknown; members: unknown }>;
+      origins: Array<{ originId: string; domainName: string; originPath?: string }>;
+    };
+    expect(originGroups).toEqual([
+      {
+        originId: behaviorFor(LINK_PAGES)!.targetOriginId,
+        // Never 429, or a flood would go on to the app past the limit.
+        failoverCriteria: { statusCodes: [404, 500, 502, 503, 504] },
+        members: [{ originId: "public-link-pages" }, { originId: "api-gateway" }],
+      },
+    ]);
+    const [pages, gateway] = ["public-link-pages", "api-gateway"].map(
+      (id) => origins.find((o) => o.originId === id)!,
+    );
+    // The app gets the same address, and both see CloudFront's origin header.
+    expect(pages).toEqual({
+      ...gateway,
+      originId: "public-link-pages",
+      originPath: "/public-link-pages",
+    });
+    const route = created.find((r) => r.inputs.routeKey === "GET /public-link-pages/{path+}");
+    expect(route?.inputs.authorizerId).toBeUndefined();
+  });
+
+  it("stays at the edge for a minute, and forwards no cookie, no header and no sign-in", () => {
+    const behavior = behaviorFor(LINK_PAGES) as CacheBehavior & {
+      cachedMethods: string[];
+      functionAssociations: unknown[];
+    };
+    expect(behavior.cachePolicyId).toBe(behaviorFor("/public-shares/*")!.cachePolicyId);
+    expect(behavior.originRequestPolicyId).toBeUndefined();
+    expect(behavior.trustedKeyGroups ?? []).toEqual([]);
+    // CloudFront asks the second origin only when OPTIONS is a cached method.
+    expect(behavior.cachedMethods).toEqual(["GET", "HEAD", "OPTIONS"]);
+    expect(behavior.functionAssociations).toEqual([
+      { eventType: "viewer-request", functionArn: "arn:fake:app-asset-host" },
+    ]);
+  });
+
+  it("is a path of exactly one length, so an app's other addresses stay where they are", () => {
+    const glob = LINK_PAGES.replace("*", ".*").replaceAll("?", ".");
+    const page = new RegExp(`^${glob}$`);
+    expect(page.test(`/apps/photos/p/${"A".repeat(22)}`)).toBe(true);
+    for (const path of ["/apps/photos/p/x", `/apps/photos/p/${"A".repeat(22)}/`, "/apps/photos/"]) {
+      expect(page.test(path), path).toBe(false);
+    }
+  });
+});
+
 describe("the address map and the host rules (STA-95, STA-409)", () => {
   // CLOUD-SETUP-380: an update of a stack that held the store deletes it.
   it("declares no KeyValueStore, and names the distribution whose functions carry the map", () => {
@@ -407,7 +462,12 @@ describe("the frame header (ACCESS-247)", () => {
     const withPolicy = (b: CacheBehavior | undefined) =>
       (b as CacheBehavior & { responseHeadersPolicyId?: string }).responseHeadersPolicyId;
     expect(withPolicy(defaultBehavior)).toBe(id);
-    for (const pattern of ["/apps/*/_immutable/*", "/apps/*/_static/*", "/public-shares/*"]) {
+    for (const pattern of [
+      "/apps/*/_immutable/*",
+      "/apps/*/_static/*",
+      "/public-shares/*",
+      LINK_PAGES,
+    ]) {
       expect(withPolicy(behaviorFor(pattern)), pattern).toBe(id);
     }
     expect(withPolicy(behaviorFor("common-data/*"))).toBeUndefined();
@@ -573,8 +633,11 @@ describe("the origin split between CloudFront and the execute-api hostname", () 
     const gateway = origins.find((o) => o.originId === "api-gateway")!;
     const header = gateway.customHeaders?.find((h) => h.name === "x-starkeep-origin");
     expect(header?.value).toMatch(/^[A-Za-z0-9_-]{40,}$/);
-    // Only the gateway origin: the S3 origins never see app traffic.
-    for (const o of origins.filter((o) => o.originId !== "api-gateway")) {
+    expect(origins.find((o) => o.originId === "public-link-pages")!.customHeaders).toEqual(
+      gateway.customHeaders,
+    );
+    // Only the gateway's origins: the S3 origins never see app traffic.
+    for (const o of origins.filter((o) => o.originId.endsWith("-s3"))) {
       expect(o.customHeaders ?? []).toEqual([]);
     }
   });
@@ -665,6 +728,7 @@ describe("the origin split between CloudFront and the execute-api hostname", () 
         "POST /connect/job/approve",
         // One route for every address of a link, because the gateway counts each alone.
         "GET /public-shares/{path+}",
+        "GET /public-link-pages/{path+}",
       ].map((routeKey) => ({ routeKey, throttlingRateLimit: 5, throttlingBurstLimit: 10 })),
     );
   });

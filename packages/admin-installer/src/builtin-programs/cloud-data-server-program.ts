@@ -116,6 +116,16 @@ const OAUTH_THROTTLED_ROUTE_KEYS = [
 const PUBLIC_SHARE_THROTTLE_RATE_LIMIT = 5;
 const PUBLIC_SHARE_THROTTLE_BURST_LIMIT = 10;
 const PUBLIC_SHARE_ROUTE_KEY = "GET /public-shares/{path+}";
+// The pages of the links count apart from what the pages load.
+/** MUST match LINK_PAGES_PREFIX in the cloud-data-server's public-link-page.ts. */
+const LINK_PAGES_PREFIX = "/public-link-pages";
+const LINK_PAGE_ROUTE_KEY = `GET ${LINK_PAGES_PREFIX}/{path+}`;
+/**
+ * The address of a public link's page: `/apps/<appId>/p/` and the 22 characters
+ * of a link token (`LINK_TOKEN_PATTERN` in the cloud-data-server). The exact
+ * length keeps the app's other addresses with `/p/` in the default behavior.
+ */
+const LINK_PAGE_PATH_PATTERN = `/apps/*/p/${"?".repeat(22)}`;
 
 /**
  * How long a landed object's S3 event may wait in Lambda's async queue before
@@ -1387,6 +1397,13 @@ export function buildCloudDataServerProgram(
       target: pulumi.interpolate`integrations/${integration.id}`,
     });
 
+    // The page of a public link, where only CloudFront asks (`linkPages` below).
+    const linkPageRoute = new aws.apigatewayv2.Route("route-public-link-page", {
+      apiId: api.id,
+      routeKey: LINK_PAGE_ROUTE_KEY,
+      target: pulumi.interpolate`integrations/${integration.id}`,
+    });
+
     const stage = new aws.apigatewayv2.Stage(
       `${ctx.stackPrefix}-gateway-stage`,
       {
@@ -1412,11 +1429,11 @@ export function buildCloudDataServerProgram(
             throttlingRateLimit: OAUTH_THROTTLE_RATE_LIMIT,
             throttlingBurstLimit: OAUTH_THROTTLE_BURST_LIMIT,
           })),
-          {
-            routeKey: PUBLIC_SHARE_ROUTE_KEY,
+          ...[PUBLIC_SHARE_ROUTE_KEY, LINK_PAGE_ROUTE_KEY].map((routeKey) => ({
+            routeKey,
             throttlingRateLimit: PUBLIC_SHARE_THROTTLE_RATE_LIMIT,
             throttlingBurstLimit: PUBLIC_SHARE_THROTTLE_BURST_LIMIT,
-          },
+          })),
         ],
         tags: {
           "starkeep:managed": "true",
@@ -1424,7 +1441,7 @@ export function buildCloudDataServerProgram(
         },
       },
       // A route setting names a route that must already exist.
-      { dependsOn: [...oauthRoutes, ...consentRoutes, publicShareRoute] },
+      { dependsOn: [...oauthRoutes, ...consentRoutes, publicShareRoute, linkPageRoute] },
     );
 
     // A mobile app registers its attested key here. Drive's path, because the
@@ -1614,13 +1631,13 @@ export function buildCloudDataServerProgram(
       code: edgeRouterFunctionCode(ownAddressMap, edgeOpts),
     });
 
-    // The build-file behaviors' function: an own address serves only its own
-    // app's files (CLOUD-RUN-079). It reads no cookie, so the behaviors keep
-    // their cache.
+    // The function of the build files and of the public links' pages: an own
+    // address serves only its own app's (CLOUD-RUN-079). It reads no cookie, so
+    // the behaviors keep their cache.
     const appAssetHost = new aws.cloudfront.Function("app-asset-host", {
       name: `${ctx.stackPrefix}-app-asset-host`,
       runtime: "cloudfront-js-2.0",
-      comment: "Serves an own address only its own app's build files.",
+      comment: "Serves an own address only its own app's build files and link pages.",
       publish: true,
       code: appAssetHostFunctionCode(ownAddressMap, edgeOpts),
     });
@@ -1681,6 +1698,8 @@ export function buildCloudDataServerProgram(
     // API Gateway execute-api origin domain (apiEndpoint minus the scheme).
     const gatewayOriginDomain = api.apiEndpoint.apply((ep) => ep.replace(/^https?:\/\//, ""));
     const gatewayOriginId = "api-gateway";
+    const linkPagesOriginId = "public-link-pages";
+    const linkPageOriginGroupId = "public-link-pages-or-app";
 
     // -----------------------------------------------------------------------
     // Part B — common-data file bytes via CloudFront signed URLs
@@ -1765,8 +1784,8 @@ export function buildCloudDataServerProgram(
       },
     );
 
-    // Public-share items pages: a minute at the edge, keyed by path and query
-    // string, so the link token (path) and the cursor (query) both separate
+    // Public-share items pages, and the pages that open them: a minute at the
+    // edge, keyed by path and query string, so the link token (path) and the cursor (query) both separate
     // entries and a burst of refreshes costs one invocation per page per
     // minute. The minute is also how long a revoked link keeps answering
     // from the edge. No headers or cookies: the route reads neither.
@@ -1907,6 +1926,20 @@ export function buildCloudDataServerProgram(
           },
         },
         {
+          // The same gateway, at the cloud data server's address for the pages
+          // of public links.
+          originId: linkPagesOriginId,
+          domainName: gatewayOriginDomain,
+          originPath: LINK_PAGES_PREFIX,
+          customHeaders: [{ name: ORIGIN_HEADER, value: originSecret }],
+          customOriginConfig: {
+            httpPort: 80,
+            httpsPort: 443,
+            originProtocolPolicy: "https-only",
+            originSslProtocols: ["TLSv1.2"],
+          },
+        },
+        {
           // Part B: the common-data files bucket, locked with OAC.
           originId: filesOriginId,
           domainName: bucket.bucketRegionalDomainName,
@@ -1922,6 +1955,19 @@ export function buildCloudDataServerProgram(
           originId: appAssetsOriginId,
           domainName: appAssetsBucketDomain,
           originAccessControlId: filesOac.id,
+        },
+      ],
+      originGroups: [
+        {
+          // The cloud data server answers a link's page. An app without a
+          // stored page gets 404 there, and CloudFront then asks the app
+          // itself at the same address, as it does when the cloud data server
+          // fails. So an older app keeps its page, and an update of the cloud
+          // has no moment without one. Not after 429: a flood would then reach
+          // the app past the limit.
+          originId: linkPageOriginGroupId,
+          failoverCriteria: { statusCodes: [404, 500, 502, 503, 504] },
+          members: [{ originId: linkPagesOriginId }, { originId: gatewayOriginId }],
         },
       ],
       orderedCacheBehaviors: [
@@ -2014,6 +2060,22 @@ export function buildCloudDataServerProgram(
           compress: true,
           responseHeadersPolicyId: frameOptionsPolicy.id,
           functionAssociations: [{ eventType: "viewer-request", functionArn: mainAddressOnly.arn }],
+        },
+        {
+          // The page of a public link, for a visitor or a chat app. Like the
+          // items, it reads no cookie and no header, and the edge keeps it for a
+          // minute. Its function drops the query and refuses other spellings.
+          // OPTIONS is a cached method because CloudFront turns to the second
+          // origin of a group only then.
+          pathPattern: LINK_PAGE_PATH_PATTERN,
+          targetOriginId: linkPageOriginGroupId,
+          viewerProtocolPolicy: "redirect-to-https",
+          allowedMethods: ["GET", "HEAD", "OPTIONS"],
+          cachedMethods: ["GET", "HEAD", "OPTIONS"],
+          cachePolicyId: publicSharesCachePolicy.id,
+          compress: true,
+          responseHeadersPolicyId: frameOptionsPolicy.id,
+          functionAssociations: [{ eventType: "viewer-request", functionArn: appAssetHost.arn }],
         },
       ],
       defaultCacheBehavior: {

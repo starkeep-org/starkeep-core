@@ -17,6 +17,9 @@
  * A link may carry the picture that a chat shows for it. The picture's address
  * (`GET /public-shares/<token>/preview`) gives it only while the link opens and
  * still shows the record that the picture was made from.
+ *
+ * The page that a link opens (`GET /public-link-pages/apps/<appId>/p/<token>`)
+ * is the app's own, with the link's title and picture in its head.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
@@ -37,6 +40,7 @@ import { ORIGIN_HEADER } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { __resetAccountAppsForTests } from "../../src/account-apps.js";
 import { storeOnlyApps } from "../account-apps-deps.js";
+import { PAGE } from "../link-page-fixture.js";
 import { jpeg, png, segment } from "../preview-pictures.js";
 import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
 import {
@@ -1465,6 +1469,186 @@ describe("the picture that a chat shows for a link", () => {
       "x-starkeep-viewer-host": "d1.cloudfront.net",
     };
     expect(await picture(link.linkToken, headers)).toEqual(nothing);
+  });
+});
+
+describe("the page that a public link opens", () => {
+  const EDGE = { [ORIGIN_HEADER]: ORIGIN_SECRET };
+
+  /** A visitor's browser or a chat app asks for the page, as the edge passes it on. */
+  async function page(linkToken: string, { appId = PHOTOS, headers = EDGE as object } = {}) {
+    const res = await handler(
+      {
+        rawPath: `/public-link-pages/apps/${appId}/p/${linkToken}`,
+        requestContext: { http: { method: "GET" } },
+        headers: headers as Record<string, string>,
+      },
+      context,
+    );
+    return { status: res.statusCode, headers: res.headers!, html: res.body };
+  }
+  const unchanged = {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "public, max-age=60",
+      "Content-Security-Policy": "script-src 'self'; object-src 'none'; base-uri 'none'",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex",
+    },
+    html: PAGE,
+  };
+  /** The answer that sends the edge on to the app itself. */
+  const none = {
+    status: 404,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+    html: "Not found",
+  };
+  const DECLARES = { infraRequirements: { publicLinkPage: "assets/index.html" } };
+
+  async function install(appId: string, manifest: object = DECLARES, html: string | null = PAGE) {
+    await pg.query(
+      `INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest, public_link_page)
+       VALUES ($1, '1.0.0', 'Photos & more', true, $2, $3)`,
+      [appId, JSON.stringify(manifest), html],
+    );
+  }
+  beforeEach(() => install(PHOTOS));
+
+  const metaOf = (html: string, key: string) =>
+    new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)" />`).exec(html)?.[1];
+
+  async function albumLink(title = "Summer") {
+    const { original } = await albumWithOnePhoto();
+    const preview = {
+      recordId: original,
+      contentHash: ORIGINAL_HASH,
+      bytes: png().toString("base64"),
+    };
+    const link = await share(A, { title, preview });
+    return { original, link: link as unknown as typeof link & { preview: { version: string } } };
+  }
+
+  it("names the link's title and its picture, at the cloud's main address", async () => {
+    signingHosts = {
+      domain: "cloud.example.com",
+      hosts: ["cloud.example.com", "d1.cloudfront.net"],
+    };
+    const { link } = await albumLink();
+    const got = await page(link.linkToken, {
+      headers: { ...EDGE, host: "evil.example.com", "x-forwarded-host": "evil.example.com" },
+    });
+    expect({ ...got, html: "" }).toEqual({ ...unchanged, html: "" });
+    expect(got.html).toContain("<title>Summer</title>");
+    expect(metaOf(got.html, "og:title")).toBe("Summer");
+    expect(metaOf(got.html, "og:site_name")).toBe("Photos &amp; more");
+    expect(metaOf(got.html, "og:url")).toBe(
+      `https://cloud.example.com/apps/photos/p/${link.linkToken}`,
+    );
+    expect(metaOf(got.html, "og:image")).toBe(
+      `https://cloud.example.com/public-shares/${link.linkToken}/preview/${link.preview.version}.png`,
+    );
+    expect(metaOf(got.html, "og:image:type")).toBe("image/png");
+    expect(got.html).not.toContain("evil");
+  });
+
+  it("names no picture without one, or once the picture's photo left the album", async () => {
+    const { original, link } = await albumLink();
+    await pg.exec(
+      `UPDATE common_data.record_labels SET deleted_at = 'x' WHERE record_id = '${original}'`,
+    );
+    for (const token of [link.linkToken, (await share()).linkToken]) {
+      const { html } = await page(token);
+      expect(metaOf(html, "og:title")).toBe("Summer");
+      expect(html).not.toContain("og:image");
+    }
+  });
+
+  it("keeps a title a text", async () => {
+    const { link } = await albumLink(`</title><script>alert("1")</script>$&`);
+    const { html } = await page(link.linkToken);
+    const text = "&lt;/title&gt;&lt;script&gt;alert(&quot;1&quot;)&lt;/script&gt;$&amp;";
+    expect(html).toContain(`<title>${text}</title>`);
+    expect(metaOf(html, "og:title")).toBe(text);
+    expect(html.match(/<script/g)).toHaveLength(PAGE.match(/<script/g)!.length);
+  });
+
+  it("is the app's page unchanged, with one answer, for every link that shows nothing", async () => {
+    const { link } = await albumLink();
+    expect(await page("A".repeat(22))).toEqual(unchanged);
+    const fromDrive = await share(A, {}).then(async (other) => {
+      await pg.query(`UPDATE public_sharing.public_shares SET app_id = $1 WHERE id = $2`, [
+        DRIVE,
+        other.id,
+      ]);
+      return other;
+    });
+    expect(await page(fromDrive.linkToken)).toEqual(unchanged);
+
+    for (const [sql, back] of [
+      [
+        `UPDATE public_sharing.public_shares SET expires_at_ms = 1`,
+        `UPDATE public_sharing.public_shares SET expires_at_ms = NULL`,
+      ],
+      [
+        `DELETE FROM public_sharing.app_capabilities WHERE app_id = 'photos'`,
+        `INSERT INTO public_sharing.app_capabilities (app_id) VALUES ('photos')`,
+      ],
+      [
+        `INSERT INTO platform.accounts (user_id, all_apps) VALUES ('${A}', false)`,
+        `DELETE FROM platform.accounts`,
+      ],
+    ] as const) {
+      await pg.exec(sql);
+      __resetAccountAppsForTests();
+      expect(await page(link.linkToken), sql).toEqual(unchanged);
+      await pg.exec(back);
+      __resetAccountAppsForTests();
+      expect(metaOf((await page(link.linkToken)).html, "og:title"), back).toBe("Summer");
+    }
+    await call(A, "DELETE", `/data/public-shares/${link.id}`);
+    expect(await page(link.linkToken)).toEqual(unchanged);
+  });
+
+  it("opens without its preview when the cloud cannot read the link, and the edge keeps no copy", async () => {
+    const { link } = await albumLink();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    signingHosts = null;
+    expect(await page(link.linkToken)).toEqual({
+      ...unchanged,
+      headers: { ...unchanged.headers, "Cache-Control": "no-store" },
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(link.linkToken);
+    log.mockRestore();
+  });
+
+  it("is left to the app when the last install brought no page", async () => {
+    const { link } = await albumLink();
+    expect(await page(link.linkToken, { appId: "never-installed" })).toEqual(none);
+    const reinstall = async (...args: [manifest?: object, html?: string | null]) => {
+      await pg.exec(`DELETE FROM platform.app_registry`);
+      await install(PHOTOS, ...args);
+      return page(link.linkToken);
+    };
+    expect(await reinstall(DECLARES, null)).toEqual(none);
+    // An installer from before the page writes the manifest and leaves the page.
+    expect(await reinstall({ infraRequirements: {} })).toEqual(none);
+    expect((await reinstall()).status).toBe(200);
+    await pg.exec(`UPDATE platform.app_registry SET web_app = false`);
+    expect(await page(link.linkToken)).toEqual(none);
+  });
+
+  it("answers through the edge's copies alone", async () => {
+    const { link } = await albumLink();
+    for (const headers of [
+      {},
+      { [ORIGIN_HEADER]: "guess" },
+      { ...EDGE, "x-starkeep-viewer-host": "d1.cloudfront.net" },
+    ]) {
+      expect(await page(link.linkToken, { headers })).toEqual(none);
+    }
+    expect(await page(`${link.linkToken}x`)).toEqual(none);
   });
 });
 

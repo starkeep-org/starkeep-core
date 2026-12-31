@@ -306,6 +306,14 @@ function actAs(name: AccountName): void {
     .on(CLOCK_READ, [])
     .on(/^select "app_id" from "platform"\."app_mobile_identities"/, [{ app_id: APP }])
     .on(/^select "name" from "platform"\."app_registry"/, [{ name: "Planner" }])
+    .on(/"public_link_page" from "platform"\."app_registry"/, [
+      {
+        name: "Planner",
+        web_app: true,
+        manifest: JSON.stringify({ infraRequirements: { publicLinkPage: "index.html" } }),
+        public_link_page: "<head><title>The app's page</title></head>",
+      },
+    ])
     .on(/from "platform"\."app_registry"/, [
       { app_id: APP, name: "Planner", manifest: MANIFEST, web_app: true },
     ])
@@ -1799,7 +1807,9 @@ const signInRow = (resource: string) =>
 
 const linkToken = () => createHash("sha256").update(person).digest("base64url").slice(0, 22);
 
-const openLink = (leaf: string) => () => {
+const openLink = (leaf: string) => askLink((token) => `/public-shares/${token}/${leaf}`);
+
+const askLink = (pathOf: (token: string) => string) => () => {
   db.on(/from "public_sharing"\."public_shares"/, [
     {
       id: "s1",
@@ -1818,7 +1828,7 @@ const openLink = (leaf: string) => () => {
     },
   ]).on(/from "public_sharing"\."app_capabilities"/, [{ app_id: APP }]);
   const headers = { "x-starkeep-origin": ORIGIN_SECRET };
-  return send({ method: "GET", path: `/public-shares/${linkToken()}/${leaf}`, headers });
+  return send({ method: "GET", path: pathOf(linkToken()), headers });
 };
 
 const PAGE_NOT_ALLOWED: PageAnswer = { status: 403, holds: NOT_ALLOWED };
@@ -2170,6 +2180,18 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     send: openLink("preview"),
     proof: LINK_PROOF,
     answers: PREVIEW_ANSWERS,
+    goesOn: ["member", "without common data", "without common data, with the app"],
+  },
+  "GET /public-link-pages/apps/<app>/p/<token>": {
+    conditions: ["isLinkPagePath(rawPath)", "answerLinkPage(…, rawPath, …)"],
+    send: askLink((token) => `/public-link-pages/apps/${APP}/p/${token}`),
+    proof: [...LINK_PROOF, /"public_link_page" from "platform"\."app_registry"/],
+    answers: Object.fromEntries(
+      ACCOUNT_NAMES.map((who) => [
+        who,
+        { status: 200, holds: "<title>The app's page</title>", lacks: "A photo" },
+      ]),
+    ) as Record<AccountName, PageAnswer>,
     goesOn: ["member", "without common data", "without common data, with the app"],
   },
 };
