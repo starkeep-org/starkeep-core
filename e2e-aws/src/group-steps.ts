@@ -137,6 +137,9 @@ async function steps(
       await addSharedEntry(APP, "tasks", { id: "t1", title: "One" }, { ...sam, group });
       own.add(group);
     }
+    const at = performance.now();
+    assert.ok(valueOf(await listGroups(APP, sam)).length >= MANY_GROUPS);
+    console.log(`the list of all groups took ${Math.round(performance.now() - at)} ms`);
     const plan = await asAppRole(access, APP, async (sql) => {
       let read: { text: string; values: unknown[] } | undefined;
       const client: DatabaseClient = {
