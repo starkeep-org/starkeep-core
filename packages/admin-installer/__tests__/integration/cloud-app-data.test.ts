@@ -92,6 +92,7 @@ const install = (
   files = true,
   shared: AppSharedTable[] = [],
   sharedFiles = false,
+  groupFiles = false,
 ) =>
   runAppInstallDdl(
     opts,
@@ -104,6 +105,7 @@ const install = (
     false,
     shared,
     sharedFiles,
+    groupFiles,
   );
 const uninstall = (appId: string) => runAppUninstallDdl(opts, appId, appId, [], false);
 const insert = (name: string, id = "1") =>
@@ -598,9 +600,11 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
       }
     });
 
-    it("block no app without groups while upgrade 0013_app_groups waits halfway", async () => {
-      // The states after each of its changes, from the last one back to the first.
+    it("block no app without groups while upgrades 0013_app_groups and 0014_app_group_files wait halfway", async () => {
+      // The states after each of their changes, from the last one back to the first.
       for (const undo of [
+        "ALTER TABLE platform.app_syncable_namespaces DROP COLUMN group_files_enabled",
+        "ALTER TABLE platform.retained_app_data DROP COLUMN group_files_enabled",
         "ALTER TABLE platform.app_syncable_namespaces DROP COLUMN group_tables_json",
         "ALTER TABLE platform.retained_app_data DROP COLUMN group_tables_json",
         "DROP TABLE platform.app_group_members",
@@ -723,6 +727,51 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
       expect(counts?.tables).toEqual([{ name: "todos", rowCount: 0, shared: true }]);
       await runAppDataDeleteDdl(opts, "league");
       expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
+    });
+
+    /** What the registry says about the files of all users, and about those of groups. */
+    const kinds = async (from = "app_syncable_namespaces") => {
+      const { rows } = await state.pg.query<Record<string, boolean | null>>(
+        `SELECT shared_files_enabled AS all, group_files_enabled AS groups
+         FROM platform.${from} WHERE app_id = 'league'`,
+      );
+      return [rows[0]?.all, rows[0]?.groups];
+    };
+    const withKinds = (all: boolean, groups: boolean) =>
+      install(
+        "league",
+        [],
+        false,
+        [shared("todos", "everyone"), shared("tasks", "everyone", "groups")],
+        all,
+        groups,
+      );
+
+    it("belong to all users, to groups or to both, and one table holds them", async () => {
+      for (const [all, groups] of [
+        [false, true],
+        [true, true],
+        [true, false],
+        [false, false],
+      ] as const) {
+        await withKinds(all, groups);
+        expect(await kinds()).toEqual([all, groups]);
+        expect((await tables()).filter((t) => t.endsWith("_files"))).toEqual([
+          "league___starkeep_shared_files",
+        ]);
+      }
+    });
+
+    it("of all users stay stored and closed under a version with files in groups alone (APP-LIFE-1193)", async () => {
+      await withKinds(true, false);
+      await addFile("1", true);
+      const before = await files();
+      await withKinds(false, true);
+      expect(await kinds()).toEqual([false, true]);
+      expect(await files()).toEqual(before);
+      await withKinds(true, false);
+      expect(await kinds()).toEqual([true, false]);
+      expect(await files()).toEqual(before);
     });
 
     it("count before a deletion also when the last version declared none (APP-LIFE-783)", async () => {

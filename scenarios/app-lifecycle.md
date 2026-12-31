@@ -491,6 +491,7 @@ Scenario: [APP-LIFE-962] A cloud operator reads before a cloud install in which 
 @cloud
 Scenario Outline: [APP-LIFE-1191] A cloud operator reads before a cloud install who opens an app's files
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > says who opens the files of groups, alone and beside files of all users (APP-LIFE-1191)"
   # Note: The terminal install prints the same lines. An update that changes the answer asks again.
   Given an app's manifest declares files <kept>
   When the cloud operator starts the app's cloud install
@@ -1935,6 +1936,7 @@ Scenario: [APP-LIFE-784] A cloud operator who goes back to a version without sha
 @cloud
 Scenario: [APP-LIFE-1193] A cloud operator installs an update that keeps files in groups instead of for all users
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > with files > of all users stay stored and closed under a version with files in groups alone (APP-LIFE-1193)"
   # Note: Starkeep moves no file into a group, because only the app knows to which one it belongs. An app that keeps both kinds for a while can move them itself.
   Given the users of an app added files that all users keep together
   When the cloud operator installs an update whose manifest declares files in groups alone

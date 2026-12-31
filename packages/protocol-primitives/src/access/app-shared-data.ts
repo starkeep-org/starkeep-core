@@ -198,8 +198,23 @@ export type SharedExchangeAnswer =
       }[];
     };
 
-// The limits of shared files, the files that all users of an app keep together.
-// Each one stands here alone.
+/** To whom the shared files of an app belong: to all its users, or to groups of them. */
+export const SHARED_FILE_KEEPERS = ["everyone", "groups"] as const;
+export type SharedFileKeeper = (typeof SHARED_FILE_KEEPERS)[number];
+
+/** The field `files` of an app's manifest under `infraRequirements.appSharedData`. */
+export type SharedFilesField = false | SharedFileKeeper | readonly SharedFileKeeper[];
+
+/** Whether an app with this field keeps files for `keeper`. */
+export function keepsFilesFor(
+  files: SharedFilesField | undefined,
+  keeper: SharedFileKeeper,
+): boolean {
+  return files === keeper || (Array.isArray(files) && files.includes(keeper));
+}
+
+// The limits of shared files, which all users of an app or the people of a group
+// keep together. Each one stands here alone.
 
 /** How many seconds a link stores or opens a shared file. */
 export const SHARED_FILE_LINK_SECONDS = 5 * 60;

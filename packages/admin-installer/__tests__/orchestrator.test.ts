@@ -478,7 +478,11 @@ describe("install", () => {
       upgrades: ["0006_field_hlcs", "0009_account_names", "0010_app_shared_data"],
     });
     await install();
-    expect(vi.mocked(runAppInstallDdl).mock.calls.at(-1)?.slice(-2)).toEqual([[results], true]);
+    expect(vi.mocked(runAppInstallDdl).mock.calls.at(-1)?.slice(-3)).toEqual([
+      [results],
+      true,
+      false,
+    ]);
   });
 
   it("stores the page of the public links with the manifest, after the page's files are up, once the database has the upgrade", async () => {
@@ -1912,6 +1916,7 @@ describe("an app that ships a mobile build", () => {
       mobileManifest.infraRequirements.labelKeys,
       mobileManifest.infraRequirements.publicSharing,
       undefined,
+      false,
       false,
     );
     expect(createAppExecRole).not.toHaveBeenCalled();

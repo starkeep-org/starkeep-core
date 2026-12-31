@@ -3,6 +3,7 @@ import {
   FIELD_HLCS_COLUMN,
   JOB_NAME_PATTERN,
   LOGICAL_COLUMN_TYPES,
+  SHARED_FILE_KEEPERS,
   parseProtocolVersion,
 } from "@starkeep/protocol-primitives";
 
@@ -552,6 +553,10 @@ export const appSharedTableSchema = withTableRules(
   }),
 );
 
+const CHOOSE_WHOSE_FILES =
+  'Set "files" to "everyone" for files of all users, to "groups" for files that belong to ' +
+  'groups, or to ["everyone", "groups"] for both. Leave it out for no files.';
+
 /**
  * Data that all users of the app read and write together, in the cloud alone.
  * `app-shared-data.ts` checks the entry against the rest of the manifest.
@@ -564,15 +569,20 @@ export const appSharedDataSchema = z.strictObject({
       message: `Two shared tables must not share one name.`,
     }),
   /**
-   * Whether the app keeps files that all its users reach through the app's
-   * server. The app decides who opens, adds and removes a file.
+   * To whom the files belong that the app's server stores for several people.
+   * With `"everyone"`, the app decides who opens, adds and removes a file. With
+   * `"groups"`, a file belongs to one group, and the list of the group decides.
+   * A list holds both.
    */
   files: z
-    .union([z.literal(false), z.literal("everyone")], {
-      errorMap: () => ({
-        message: 'Set "files" to "everyone" to keep files together, or leave it out.',
-      }),
+    .union([z.literal(false), z.enum(SHARED_FILE_KEEPERS), z.array(z.enum(SHARED_FILE_KEEPERS))], {
+      errorMap: () => ({ message: CHOOSE_WHOSE_FILES }),
     })
+    .refine(
+      (files) =>
+        !Array.isArray(files) || (files.length > 0 && new Set(files).size === files.length),
+      { message: CHOOSE_WHOSE_FILES },
+    )
     .default(false),
 });
 

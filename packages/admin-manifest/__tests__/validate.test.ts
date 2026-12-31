@@ -1895,16 +1895,33 @@ describe("app shared data", () => {
     expect(validateManifest(raw).manifest!.infraRequirements.appSharedData!.files).toBe("everyone");
   });
 
+  it.each([
+    ["groups alone", "groups"],
+    ["groups alone, in a list", ["groups"]],
+    ["groups and all users", ["everyone", "groups"]],
+    ["groups and all users, in the other order", ["groups", "everyone"]],
+  ])("accepts files for %s beside a table with groups", (_what, files) => {
+    const raw = withShared(
+      { tables: [results, { ...todos, in: "groups" }], files },
+      { protocolMinVersion: "1.10.0" },
+    );
+    expect(errorsOf(raw)).toEqual([]);
+    expect(validateManifest(raw).manifest!.infraRequirements.appSharedData!.files).toEqual(files);
+  });
+
   it("refuses shared files that break a rule, naming the field (APP-LIFE-782)", () => {
     const at = "infraRequirements.appSharedData";
     const now = { protocolMinVersion: "1.6.0" };
     const everyone = { tables: [results], files: "everyone" };
     const rows: Array<[string, unknown, string]> = [
-      ...["author", "app", "", true].map((files): [string, unknown, string] => [
-        `the rule ${JSON.stringify(files)}`,
-        withShared({ tables: [results], files }, now),
-        `${at}.files: Set "files" to "everyone" to keep files together, or leave it out.`,
-      ]),
+      ...["author", "app", "", true, "group", [], ["everyone", "all"], ["groups", "groups"]].map(
+        (files): [string, unknown, string] => [
+          `the rule ${JSON.stringify(files)}`,
+          withShared({ tables: [results], files }, now),
+          `${at}.files: Set "files" to "everyone" for files of all users, to "groups" for files that ` +
+            `belong to groups, or to ["everyone", "groups"] for both. Leave it out for no files.`,
+        ],
+      ),
       [
         "no shared table that could name a file",
         withShared({ files: "everyone" }, now),
@@ -1920,6 +1937,26 @@ describe("app shared data", () => {
         withShared(everyone, { protocolMinVersion: "1.5.0" }),
         `${at}.files needs protocolMinVersion "1.6.0" or later (got "1.5.0")`,
       ],
+      ...["groups", ["everyone", "groups"]].flatMap((files): [string, unknown, string][] => [
+        [
+          "files in groups without a table with groups",
+          withShared({ tables: [results], files }, { protocolMinVersion: "1.10.0" }),
+          `${at}.files names "groups", so a table under ${at}.tables needs "in": "groups".`,
+        ],
+        [
+          "files in groups without any table",
+          withShared({ files }, { protocolMinVersion: "1.10.0" }),
+          `${at}.files needs a table under ${at}.tables.`,
+        ],
+        [
+          "a protocol version from before files in groups",
+          withShared(
+            { tables: [results, { ...todos, in: "groups" }], files },
+            { protocolMinVersion: "1.9.0" },
+          ),
+          `${at}.files needs protocolMinVersion "1.10.0" or later (got "1.9.0")`,
+        ],
+      ]),
     ];
     for (const [what, raw, message] of rows) {
       const errors = errorsOf(raw);

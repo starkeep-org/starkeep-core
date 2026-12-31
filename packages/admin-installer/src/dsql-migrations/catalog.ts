@@ -33,6 +33,9 @@ export const PUBLIC_LINK_PAGE_MIGRATION_ID = "0012_public_link_page";
 /** The upgrade that holds the lists of groups and registers the tables with groups. */
 export const APP_GROUPS_MIGRATION_ID = "0013_app_groups";
 
+/** The upgrade that registers the apps with files in groups. */
+export const APP_GROUP_FILES_MIGRATION_ID = "0014_app_group_files";
+
 /** The cleanup's refusal before that upgrade finished (CLOUD-SETUP-225). */
 export const NOTHING_TO_CLEAN_UP =
   "Nothing to clean up yet: the cloud has not finished the move to the common data layout.";
@@ -59,6 +62,7 @@ export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
   { id: "0011_public_share_previews", kind: "additive" },
   { id: PUBLIC_LINK_PAGE_MIGRATION_ID, kind: "additive" },
   { id: APP_GROUPS_MIGRATION_ID, kind: "additive" },
+  { id: APP_GROUP_FILES_MIGRATION_ID, kind: "additive" },
 ];
 
 /** The ledger table of the cloud database. */

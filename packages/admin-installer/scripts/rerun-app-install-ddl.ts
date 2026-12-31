@@ -29,6 +29,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { appManifestSchema } from "@starkeep/admin-manifest";
+import { keepsFilesFor } from "@starkeep/protocol-primitives";
 import { roleChain } from "../src/session";
 import { attachTempInstallDdlPolicy, detachTempInstallDdlPolicy } from "../src/iam";
 import { runAppInstallDdl, type DsqlDdlOptions } from "../src/dsql-ddl";
@@ -146,7 +147,8 @@ async function main(): Promise<void> {
       ir.labelKeys,
       ir.publicSharing,
       ir.appSharedData?.tables,
-      ir.appSharedData?.files === "everyone",
+      keepsFilesFor(ir.appSharedData?.files, "everyone"),
+      keepsFilesFor(ir.appSharedData?.files, "groups"),
     );
     console.log("install DDL complete.");
   } finally {
