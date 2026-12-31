@@ -1001,10 +1001,10 @@ async function deletePublicShares(db: Kysely<DdlDb>, appId: string): Promise<voi
 }
 
 /**
- * Delete the data a cloud uninstall kept: end the app's groups, drop every table
- * of the app, then the PG role, the accounts' choices of the app, and the
- * kept-data record. Only
- * `cli:delete-app-data` calls it, and only for an app that is not installed.
+ * Delete the data a cloud uninstall kept: drop every table of the app, then the
+ * lists of its groups, the PG role, the accounts' choices of the app, and the
+ * kept-data record. Only `cli:delete-app-data` calls it, and only for an app that
+ * is not installed.
  *
  * The record goes last, so a failure part-way leaves it and a rerun finishes.
  * The tables are those that the app's role may write, so a table that a later
@@ -1015,13 +1015,14 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
   await retryOnTransientDbError(`delete app data ${appId}`, async () => {
     const db = await makeDb(opts);
     try {
-      // The lists of the groups go with their entries. A cloud that awaits upgrade
-      // 0013_app_groups has none.
-      if (await platformTableExists(db, CLOUD_TABLES.appGroups)) await deleteGroups(db, appId);
       for (const { name, writers } of await readAppTables(db)) {
         if (!writers.includes(pgRole)) continue;
         await sql.raw(`DROP TABLE IF EXISTS ${APP_DATA_SCHEMA}."${name}"`).execute(db);
       }
+      // The lists of the groups go after the last entry. A group without its record
+      // would open its entries to anybody who creates a group with its ID. A cloud
+      // that awaits upgrade 0013_app_groups has no lists.
+      if (await platformTableExists(db, CLOUD_TABLES.appGroups)) await deleteGroups(db, appId);
       // DROP ROLE fails while any AWS IAM GRANT still references the role.
       await revokeMapping(db, opts, appId);
       // DSQL doesn't support DO blocks — same pattern as install: probe then act.
