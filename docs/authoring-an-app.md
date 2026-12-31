@@ -486,6 +486,10 @@ and show only the originals. Guidance:
   your app actually issues. Without a matching index a filter is a full scan
   whatever the query looks like, which moves the cost rather than removing it.
   No uniqueness, no partial indexes: uniqueness is the primary key's job.
+  Index IDs and other short values, and never free text. The cloud takes at most
+  1 KiB for the columns of one index together, or of the primary key, and the
+  owner's ID counts too (section "6b. Writing rows, and how sync resolves
+  conflicts").
 
 Column types are `text`, `integer`, `bigint`, `real`, `blob`, `boolean` and
 `timestamp`. A `timestamp` column is physically `text` holding **canonical
@@ -1114,6 +1118,13 @@ the page after this answer, and show the person what happened. Earlier platform
 versions store such a row on a device, so an app can meet one. The app can
 shorten the row, also in several steps, and can delete it. Put long content,
 such as an attachment, into a file.
+
+**Keep free text out of keys and indexes.** The cloud takes at most 1 KiB for the
+columns of a primary key together, and for the columns of an index together. The
+ID of the row's owner counts for both. A write to the cloud with a larger value
+answers 400. A computer and an offline copy still store such a row without an
+error. The row then never reaches the cloud, and it holds back the app's later
+rows on that device.
 
 An MCP tool or an API built on these routes can pass the 404 straight through
 as "not found". No read beforehand is needed, and a read beforehand would race
