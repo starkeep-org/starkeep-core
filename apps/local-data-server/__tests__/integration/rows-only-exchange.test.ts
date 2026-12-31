@@ -1,6 +1,6 @@
 /**
  * `POST /sync/now?rows_only=1`: an app asks for the newest rows and waits for
- * no file. Two computers of one member and a fake cloud, over real HTTP.
+ * no upload. Two computers of one member and a fake cloud, over real HTTP.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,6 +31,8 @@ const servers: LocalDataServer[] = [];
 /** Drive on each computer, which may add documents. */
 let here: InstalledApp;
 let there: InstalledApp;
+/** The app on the first computer that asks for the rows. */
+let app: InstalledApp;
 
 interface Answer {
   applied: number;
@@ -45,7 +47,7 @@ async function sync(on: InstalledApp, query = ""): Promise<Answer & { ms: number
   expect(res.status).toBe(200);
   return { ...((await res.json()) as Answer), ms: performance.now() - start };
 }
-const syncRows = (on: InstalledApp) => sync(on, "?rows_only=1");
+const syncRows = () => sync(app, "?rows_only=1");
 
 /** The channels whose rows are complete by an answer. */
 const complete = ({ perApp }: Answer) =>
@@ -62,17 +64,21 @@ const addDocument = (on: InstalledApp, fileName: string) =>
 beforeAll(async () => {
   cloud = await startFakeCloud();
   const manifest = testAppManifest();
+  const other = testAppManifest({ id: "otherapp", name: "Other App" });
   const start = async () => {
     // The timer never fires, so each exchange has a cause that the test knows.
     const config = { apiGatewayUrl: cloud.url, pullIntervalMs: 600_000, pushDebounceMs: 50 };
     const server = await startLocalDataServer({ config });
     servers.push(server);
-    await installApp(server, manifest);
+    await installApp(server, other);
+    const installed = await installApp(server, manifest);
+    app ??= installed;
     return builtinAppCreds(server, "starkeep-drive");
   };
   here = await start();
   there = await start();
   cloud.installApp(manifest);
+  cloud.installApp(other);
   for (const each of [here, there]) {
     await eventually(async () => expect((await sync(each)).complete).toBe(true));
   }
@@ -98,7 +104,7 @@ describe("an exchange of rows alone", () => {
     cloud.latency.presignDelayMs = UPLOAD_MS;
     await addDocument(here, "mine.pdf");
 
-    const answer = await syncRows(here);
+    const answer = await syncRows();
     expect(answer.ms).toBeLessThan(UPLOAD_MS / 2);
     expect(complete(answer)).toEqual(CHANNELS);
     expect(answer, "an answer that says nothing about files").not.toHaveProperty("complete");
@@ -108,7 +114,7 @@ describe("an exchange of rows alone", () => {
   it("fetches the files of the received rows afterwards, without a timer", async () => {
     const theirs = await addDocument(there, "fetched-later.pdf");
     await eventually(async () => expect((await sync(there)).complete).toBe(true));
-    await syncRows(here);
+    await syncRows();
     // On the disk: a request for the file would fetch it by itself.
     const file = join(
       servers[0]!.starkeepDir,
@@ -132,16 +138,23 @@ describe("an exchange of rows alone", () => {
 
   it("calls no channel complete while the sync is paused", async () => {
     await here.fetch("/sync/pause", { method: "POST" });
-    expect(complete(await syncRows(here))).toEqual([]);
+    expect(complete(await syncRows())).toEqual([]);
   });
 
   it("calls no channel complete while the cloud speaks another sync version", async () => {
     cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION + 1;
-    expect(complete(await syncRows(here))).toEqual([]);
+    expect(complete(await syncRows())).toEqual([]);
   });
 
-  it("names the channel that failed, and the others stay complete", async () => {
+  it("asks the cloud nothing for another app's channel", async () => {
+    const before = cloud.exchangeLog.length;
+    const { perApp } = await syncRows();
+    expect(perApp!.map((channel) => channel.appId)).toEqual(CHANNELS);
+    expect(new Set(cloud.exchangeLog.slice(before).map((e) => e.appId))).toEqual(new Set(CHANNELS));
+  });
+
+  it("names the channel that failed, and the other one stays complete", async () => {
     cloud.failures.exchangesOn.add("testapp");
-    expect(complete(await syncRows(here))).toEqual(["starkeep-drive"]);
+    expect(complete(await syncRows())).toEqual(["starkeep-drive"]);
   });
 });

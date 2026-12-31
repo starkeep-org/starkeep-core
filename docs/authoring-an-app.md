@@ -2416,9 +2416,11 @@ app is doing the deleting, and from the changes answer if another app or the
 person did.
 
 On a computer, your app can first ask for the newest changes of the member's
-other devices: `POST /sync/now?rows_only=1` exchanges the rows with the cloud,
-waits for no file, and answers `perApp` with `rowsComplete` for each app's
-channel (`starkeep-drive` for common data). It is false while sync is paused.
+other devices: `POST /sync/now?rows_only=1` exchanges the rows of common data
+and of your app with the cloud. `perApp` in the answer holds `rowsComplete` for
+the two channels, `starkeep-drive` for common data and your app's id. It is false
+while sync is paused. The request waits for no upload. It waits for a sync that
+already runs, which can still download files, so give the request a time limit.
 
 ## 10. Who authenticates the end user in your app
 
