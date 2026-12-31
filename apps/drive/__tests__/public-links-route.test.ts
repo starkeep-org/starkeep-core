@@ -8,7 +8,10 @@
  * address, and a write from another site's page is refused before it reaches
  * the platform.
  */
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   class DriveNotInstalledError extends Error {}
@@ -136,7 +139,7 @@ describe("GET /api/public-links", () => {
 
 describe("POST /api/public-links", () => {
   it("names the record and passes the choice through", async () => {
-    mocks.createPublicShare.mockResolvedValue(share());
+    mocks.createPublicShare.mockResolvedValue({ publicShare: share() });
     const res = await POST(
       json("POST", { recordId: "rec-1", serves: "original", title: "Trip notes", lifetime: "7d" }),
     );
@@ -154,7 +157,7 @@ describe("POST /api/public-links", () => {
   });
 
   it("defaults to the stand-in", async () => {
-    mocks.createPublicShare.mockResolvedValue(share({ serves: "stand-in" }));
+    mocks.createPublicShare.mockResolvedValue({ publicShare: share({ serves: "stand-in" }) });
     await POST(json("POST", { recordId: "rec-1", serves: "anything", title: "x" }));
     expect(mocks.createPublicShare).toHaveBeenCalledWith(
       expect.objectContaining({ serves: "stand-in", lifetime: "30d" }),
@@ -184,9 +187,64 @@ describe("POST /api/public-links", () => {
   });
 });
 
+describe("the address of a link", () => {
+  const JOINED = "https://d1.cloudfront.net";
+  const path = `/public-shares/${"T".repeat(22)}/file/Trip%20notes`;
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "drive-links-"));
+    vi.stubEnv("STARKEEP_DIR", dir);
+    writeFileSync(join(dir, "config.json"), JSON.stringify({ publicBaseUrl: JOINED }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** The addresses that list, create and change answer when the cloud names `mainBaseUrl`. */
+  async function urls(mainBaseUrl?: unknown): Promise<Array<string | null>> {
+    const named = mainBaseUrl === undefined ? {} : { mainBaseUrl };
+    mocks.listPublicShares.mockResolvedValue({
+      publicShares: [share()],
+      mayPublish: true,
+      ...named,
+    });
+    mocks.createPublicShare.mockResolvedValue({ publicShare: share(), ...named });
+    mocks.updatePublicShare.mockResolvedValue({ publicShare: share(), ...named });
+    type Link = { url: string | null };
+    const listed = (await (await GET()).json()) as { links: Link[] };
+    const created = (await (
+      await POST(json("POST", { recordId: "rec-1", title: "Trip notes" }))
+    ).json()) as { link: Link };
+    const changed = (await (await PATCH(json("PATCH", { rotateLink: true }), SHARE_ID)).json()) as {
+      link: Link;
+    };
+    return [listed.links[0]!.url, created.link.url, changed.link.url];
+  }
+
+  const all = (base: string) => Array(3).fill(`${base}${path}`) as string[];
+
+  it("is the main address that the cloud names, on a computer that joined at the cloudfront.net address (DRIVE-1076)", async () => {
+    expect(await urls("https://files.example.com")).toEqual(all("https://files.example.com"));
+  });
+
+  it("is the address this computer joined at when the cloud names none", async () => {
+    expect(await urls()).toEqual(all(JOINED));
+  });
+
+  it.each(["http://files.example.com", "javascript:alert(1)", "", null, 7])(
+    "ignores a main address that is no https address: %j",
+    async (value) => {
+      expect(await urls(value)).toEqual(all(JOINED));
+    },
+  );
+});
+
 describe("PATCH and DELETE /api/public-links/:id", () => {
   it("change only what was asked", async () => {
-    mocks.updatePublicShare.mockResolvedValue(share());
+    mocks.updatePublicShare.mockResolvedValue({ publicShare: share() });
     await PATCH(json("PATCH", { lifetime: "1d", rotateLink: true, serves: "original" }), SHARE_ID);
     expect(mocks.updatePublicShare).toHaveBeenCalledWith(SHARE_ID, {
       lifetime: "1d",

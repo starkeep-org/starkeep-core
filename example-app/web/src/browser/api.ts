@@ -1402,8 +1402,13 @@ export interface PublicShare {
   expiresAtMs: number | null;
 }
 
-/** `GET /data/public-shares`: this app's links. */
-export async function listShares(): Promise<Result<{ publicShares?: PublicShare[] }>> {
+/**
+ * `GET /data/public-shares`: this app's links, and the main address that the
+ * cloud answers at, which each link starts with. An older cloud names none.
+ */
+export async function listShares(): Promise<
+  Result<{ publicShares?: PublicShare[]; mainBaseUrl?: string }>
+> {
   return data("GET", "/data/public-shares");
 }
 

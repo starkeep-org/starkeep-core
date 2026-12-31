@@ -14,11 +14,12 @@
  * lifetimes. The browser names a record, never a source or a label.
  *
  * Drive has no viewer of its own, so a link is the platform's direct link, and
- * its address is built here from the cloud's address in
- * `~/.starkeep/config.json`.
+ * its address is built here from the main address that the cloud names with
+ * its links, or from the cloud's address in `~/.starkeep/config.json` when an
+ * older cloud names none.
  */
 
-import { cloudBaseUrl } from "../lib/cloud-address";
+import { linkBaseUrl } from "../lib/cloud-address";
 import {
   createPublicShare,
   deletePublicShare,
@@ -81,8 +82,8 @@ async function fileNames(ids: readonly string[]): Promise<Map<string, string>> {
 
 export async function GET(): Promise<Response> {
   try {
-    const { publicShares, mayPublish } = await listPublicShares();
-    const base = cloudBaseUrl();
+    const { publicShares, mayPublish, mainBaseUrl } = await listPublicShares();
+    const base = linkBaseUrl(mainBaseUrl);
     const links = publicShares
       .filter((s) => s.source.kind === "record")
       .map((s) => linkView(s, base));
@@ -127,13 +128,16 @@ export async function POST(req: Request): Promise<Response> {
   }
   const serves = body.serves === "original" ? "original" : "stand-in";
   try {
-    const share = await createPublicShare({
+    const { publicShare, mainBaseUrl } = await createPublicShare({
       recordId: body.recordId,
       serves,
       title: body.title,
       lifetime: typeof body.lifetime === "string" ? body.lifetime : "30d",
     });
-    return Response.json({ link: linkView(share, cloudBaseUrl()) }, { status: 201 });
+    return Response.json(
+      { link: linkView(publicShare, linkBaseUrl(mainBaseUrl)) },
+      { status: 201 },
+    );
   } catch (err) {
     return errorResponse(err);
   }
@@ -151,8 +155,8 @@ export async function PATCH(req: Request, id: string): Promise<Response> {
   if (typeof body.lifetime === "string") change.lifetime = body.lifetime;
   if (body.rotateLink === true) change.rotateLink = true;
   try {
-    const share = await updatePublicShare(id, change);
-    return Response.json({ link: linkView(share, cloudBaseUrl()) });
+    const { publicShare, mainBaseUrl } = await updatePublicShare(id, change);
+    return Response.json({ link: linkView(publicShare, linkBaseUrl(mainBaseUrl)) });
   } catch (err) {
     return errorResponse(err);
   }

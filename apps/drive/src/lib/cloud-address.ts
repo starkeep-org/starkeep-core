@@ -23,3 +23,15 @@ export function cloudBaseUrl(
     return null;
   }
 }
+
+/**
+ * The address that a public link starts with: the main address that the cloud
+ * names with its links, else the address of this computer's own config. The
+ * config keeps the address that the computer joined at, so it can name the
+ * cloudfront.net address of a cloud with a custom domain.
+ */
+export function linkBaseUrl(mainBaseUrl: unknown): string | null {
+  return typeof mainBaseUrl === "string" && /^https:\/\//.test(mainBaseUrl)
+    ? mainBaseUrl.replace(/\/+$/, "")
+    : cloudBaseUrl();
+}
