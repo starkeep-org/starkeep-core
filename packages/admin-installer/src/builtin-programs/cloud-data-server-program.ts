@@ -111,7 +111,8 @@ const OAUTH_THROTTLED_ROUTE_KEYS = [
 ];
 // What a public link opens gets a limit of its own too. The gateway counts each
 // route alone, so one route takes every address of a link. The edge answers
-// repeated visits to a link, and only the first one a minute counts here.
+// repeated requests for one address, and only the first one a minute counts
+// here. Each 60 photos of an album have an address of their own.
 const PUBLIC_SHARE_THROTTLE_RATE_LIMIT = 5;
 const PUBLIC_SHARE_THROTTLE_BURST_LIMIT = 10;
 const PUBLIC_SHARE_ROUTE_KEY = "GET /public-shares/{path+}";

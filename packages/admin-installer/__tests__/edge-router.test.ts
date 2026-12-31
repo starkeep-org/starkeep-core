@@ -541,7 +541,14 @@ describe("the public-share pages", () => {
 
   it("pass on the main address and the cloudfront.net name", async () => {
     for (const host of [DOMAIN, CF_NAME]) {
-      for (const uri of ["/public-shares/x/items", "/public-shares/x/file/a%20b.pdf"]) {
+      // The last segments are titles as Drive writes them (`linkFileName`).
+      for (const uri of [
+        "/public-shares/AZaz09_-AZaz09_-AZaz09/items",
+        "/public-shares/x/file/a%20b.pdf",
+        "/public-shares/x/file/100%25%20(1)!~*'.txt",
+        "/public-shares/x/file/%F0%9F%8F%96%20a%3Fb%23c%26d",
+        "/public-shares/x/file/preview",
+      ]) {
         const r = cfRequest(uri, { host, query: { cursor: "c" } });
         expect(await mainOnly({ request: r }), host).toEqual(
           cfRequest(uri, { host, query: { cursor: "c" } }),
