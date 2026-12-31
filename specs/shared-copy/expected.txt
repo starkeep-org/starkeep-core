@@ -14,6 +14,7 @@ tables                        pass                        quick
 tables-cut                    pass                        quick
 access                        pass                        quick
 reinstall                     pass                        quick
+reinstall-two-syncs           pass                        quick
 update                        pass                        quick
 own-rows                      pass                        quick
 fast-clock                    pass                        quick

@@ -79,7 +79,7 @@ VARIABLES
   copy,   \* each computer's copy
   dclk,   \* each computer's clock
   slot,   \* each sync of each computer
-  due,    \* whether a sync of each computer starts soon, and not only with the next idle tick
+  due,    \* whether a sync of each computer starts soon, and not only when something else starts one
   late,   \* a request that its computer gave up, and that can still arrive
   cnt,    \* what is used up
   g       \* what the rules need to know, and no code knows
@@ -315,8 +315,8 @@ Follows(sl, cp, more, moved) ==
     THEN {Request(cp, 0, sl.goal, sl.gw)}
   ELSE {Idle}
 
-\* A sync starts soon after a write, a restart and a failed sync, and otherwise
-\* with an idle tick.
+\* A sync starts soon after a write, a restart and a failed sync. Otherwise the
+\* idle timer starts one, or a notice or the next renewal of the notice connection.
 StartSync(d, s) ==
   LET new == [Idle EXCEPT !.goal = [k \in Keys |-> cloud[k].at], !.gw = WaitingVals(copy[d])] IN
   /\ slot[d][s].st = "idle"
@@ -356,13 +356,14 @@ GiveUp(d, s) ==
   /\ job' = Orphaned(d, {s})
   /\ UNCHANGED <<now, cloud, cclk, tx, world, copy, dclk, g>>
 
-\* A request of the first phase fails, and the engine goes on with the next one.
+\* A request of the first phase fails, and the engine goes on. After the last
+\* one, the loop at the end asks for what the failed request did not bring.
 RoundFails(d, s) ==
   LET sl == slot[d][s] IN
-  /\ sl.st \in {"sent", "work", "done"} /\ sl.own > 1
+  /\ sl.st \in {"sent", "work", "done"} /\ sl.own > 0
   /\ cnt.fails < MaxFails
   /\ cnt' = [cnt EXCEPT !.fails = @ + 1]
-  /\ \E next \in Phase(sl, copy[d], sl.own - 1, TRUE) : slot' = [slot EXCEPT ![d][s] = next]
+  /\ \E next \in Follows(sl, copy[d], TRUE, FALSE) : slot' = [slot EXCEPT ![d][s] = next]
   /\ late' = IF sl.st = "sent" THEN [late EXCEPT ![d] = StillComes(sl)] ELSE late
   /\ job' = Orphaned(d, {s})
   /\ UNCHANGED <<now, cloud, cclk, tx, world, copy, dclk, due, g>>
@@ -675,7 +676,7 @@ LandNoTable(d, s) ==
 \* An answer to an earlier copy, and one that says nothing about the copy.
 LandNothing(d, s) ==
   LET sl == slot[d][s] IN
-  /\ \/ sl.ans.kind = "silent" /\ Mut # "silenceEnds"
+  /\ \/ sl.ans.kind = "silent" /\ Mut # "silenceEnds" /\ ~Overtaken(copy[d], sl)
      \/ sl.ans.kind \in {"ok", "noTable", "silent"} /\ sl.id # copy[d].id
   /\ Goes(d, s, copy[d], FALSE, FALSE, sl.ans.kind = "silent", LAMBDA next : g)
   /\ UNCHANGED <<copy, due>>
@@ -692,7 +693,6 @@ LandError(d, s) ==
 LandOvertaken(d, s) ==
   LET sl == slot[d][s] IN
   /\ sl.ans.kind \in {"noTable", "silent"}
-  /\ sl.ans.kind = "silent" => Mut = "silenceEnds"
   /\ sl.id = copy[d].id /\ Overtaken(copy[d], sl)
   /\ Goes(d, s, copy[d], TRUE, TRUE, FALSE, LAMBDA next : g)
   /\ UNCHANGED <<copy, due>>
@@ -808,7 +808,7 @@ LoopEndsWithItsStart ==
 
 \* A waiting change always has a sync to go with: one that starts soon, or the one
 \* under way that has met the change or still asks. Only a change that the cloud
-\* put off, or a cloud without an answer, waits for the next idle tick.
+\* put off, or a cloud without an answer, waits for a sync that something else starts.
 NoWriteForgotten ==
   \A d \in Comp : \A v \in WaitingVals(copy[d]) :
     \/ due[d] \/ g.put[d]
