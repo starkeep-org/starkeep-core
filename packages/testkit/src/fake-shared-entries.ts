@@ -89,9 +89,9 @@ export async function createFakeSharedEntries() {
       };
       type Entries = Awaited<ReturnType<typeof entries>>;
       return {
-        list: (table: string) =>
+        list: (table: string, query: Parameters<Entries["query"]>[1] = {}) =>
           oneByOne(async () => {
-            const result = await (await entries()).query(table, {});
+            const result = await (await entries()).query(table, query);
             return result.mode === "rows" ? result.rows : [];
           }),
         add: (...args: Parameters<Entries["insertRow"]>) =>
