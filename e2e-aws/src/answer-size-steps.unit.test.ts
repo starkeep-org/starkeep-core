@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clear, plant, writer, type Cloud } from "./answer-size-steps.js";
+import { clear, expectFunctionFailed, plant, writer, type Cloud } from "./answer-size-steps.js";
 import type { Sql } from "./cloud-database.js";
 
 /** What Aurora DSQL changes in one transaction. */
@@ -43,5 +43,15 @@ describe("the rows of the answer size steps", () => {
     expect(notes()).toBe(25);
     await clear(cloud);
     expect(notes()).toBe(0);
+  });
+});
+
+describe("the failure that the steps show before the update", () => {
+  it("is the function's own, and no refused sign-in or throttle", () => {
+    expect(() => expectFunctionFailed([{ status: 200 }, { status: 502 }])).not.toThrow();
+    for (const status of [200, 401, 403, 429, 503]) {
+      expect(() => expectFunctionFailed([{ status }])).toThrow(`status ${status}`);
+    }
+    expect(() => expectFunctionFailed([])).toThrow();
   });
 });
