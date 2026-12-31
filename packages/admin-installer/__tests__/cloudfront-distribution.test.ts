@@ -329,12 +329,8 @@ describe("/public-shares/* — anonymous public-share items pages", () => {
       .filter((r) => r.type.endsWith("apigatewayv2/route:Route"))
       .map((r) => r.inputs)
       .filter((r) => String(r.routeKey).includes("/public-shares/"));
-    expect(routes.map((r) => r.routeKey).sort()).toEqual([
-      "GET /public-shares/{linkToken}/file/{fileName}",
-      "GET /public-shares/{linkToken}/items",
-      "GET /public-shares/{linkToken}/preview",
-    ]);
-    expect(routes.every((r) => r.authorizerId === undefined)).toBe(true);
+    expect(routes.map((r) => r.routeKey)).toEqual(["GET /public-shares/{path+}"]);
+    expect(routes[0]!.authorizerId).toBeUndefined();
   });
 });
 
@@ -654,7 +650,7 @@ describe("the origin split between CloudFront and the execute-api hostname", () 
     }
   });
 
-  it("throttles the anonymous OAuth routes below the stage-wide limit", () => {
+  it("throttles the anonymous OAuth routes and the public links below the stage-wide limit", () => {
     const [stage] = byType("apigatewayv2/stage:Stage");
     expect(stage!.inputs.defaultRouteSettings).toMatchObject({
       throttlingRateLimit: 50,
@@ -667,6 +663,8 @@ describe("the origin split between CloudFront and the execute-api hostname", () 
         "POST /connect/authorize/approve",
         "POST /connect/token",
         "POST /connect/job/approve",
+        // One route for every address of a link, because the gateway counts each alone.
+        "GET /public-shares/{path+}",
       ].map((routeKey) => ({ routeKey, throttlingRateLimit: 5, throttlingBurstLimit: 10 })),
     );
   });
