@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { clear, expectFunctionFailed, plant, writer, type Cloud } from "./answer-size-steps.js";
+import { MAX_REQUEST_BYTES } from "../../packages/sync-engine/src/answer-size.js";
+import {
+  clear,
+  expectFunctionFailed,
+  expectSentWithinGoals,
+  expectTooLarge,
+  plant,
+  writer,
+  type Cloud,
+} from "./answer-size-steps.js";
 import type { Sql } from "./cloud-database.js";
 
 /** What Aurora DSQL changes in one transaction. */
@@ -53,5 +62,34 @@ describe("the failure that the steps show before the update", () => {
       expect(() => expectFunctionFailed([{ status }])).toThrow(`status ${status}`);
     }
     expect(() => expectFunctionFailed([])).toThrow();
+  });
+});
+
+describe("the requests of a computer that sends long rows", () => {
+  const request = {
+    status: 200,
+    ms: 1_000,
+    bytes: 200,
+    sent: 400,
+    sentBytes: MAX_REQUEST_BYTES - 100,
+  };
+
+  it("pass within the limit and the time, and fail above either", () => {
+    expect(() => expectSentWithinGoals([request])).not.toThrow();
+    for (const [broken, reason] of [
+      [{ sentBytes: MAX_REQUEST_BYTES + 100 }, "bytes of rows"],
+      [{ ms: 20_001 }, "took 20001 ms"],
+      [{ status: 413 }, "413"],
+      [{ sent: 0, sentBytes: 0 }, "no request carried a row"],
+    ] as const) {
+      expect(() => expectSentWithinGoals([{ ...request, ...broken }])).toThrow(reason);
+    }
+  });
+
+  it("count as too large only by the status 413", () => {
+    expect(() => expectTooLarge([{ status: 200 }, { status: 413 }])).not.toThrow();
+    for (const status of [200, 401, 403, 429, 500, 502, 503]) {
+      expect(() => expectTooLarge([{ status }])).toThrow();
+    }
   });
 });
