@@ -91,7 +91,7 @@ describe("a sync", () => {
     ];
     await one.sync(rounds(one, 2), running);
     expect(carried()).toEqual([true, false, true, true]);
-    expect(exchanges[2]).toMatchObject({ watermarks: position, limit: 0 });
+    expect(exchanges[2]).toMatchObject({ watermarks: {}, limit: 0 });
   });
 
   it("ends when a round moves nothing, so a change that the cloud puts off waits for the next sync", async () => {
