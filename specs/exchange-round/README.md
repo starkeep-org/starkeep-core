@@ -166,6 +166,19 @@ One limit remains:
 
 - A proxy that answers 413 for a while ends a repair, although the cloud never saw the request (`repair-limit-proxy`). The row waits for a later check. A 413 that counts as an outage keeps the repair (`repair-proxy-outage`), and then no check judges beside a large row.
 
+### 11. A file that goes up at once, beside the queue
+
+A person who makes a public link in Photos on the phone waits for the photo's small previews. The phone sends these files at once, on any network, and an ordinary sync sends the rows. The models found no fault in this step.
+
+The immediate sending reads a row, asks the cloud and sends the file later. `OutboundRepair.tla` lets everything else happen in between: a round, an upload of the same file, a loss and its repair, a stop, a change of the row, and its deletion (`repair-now`, `repair-now-ends`, `repair-now-change`, `repair-now-delete`). `repair-now-away` adds a cloud that goes away and a row that the cloud never takes, and `repair-now-large` a row that is too large. Four rules keep the step safe, and a model without each of them fails:
+
+- The queue keeps the file until the cloud says that it holds the file. Otherwise a sending that fails loses the file of a repaired row (`repair-mutant-now-drops`).
+- The uploader's cursor stays where it is. Otherwise a second reading for a repair skips the earlier files (`repair-mutant-now-passes`).
+- The rows go with an ordinary round, which sends the earlier rows too. A row that travels alone lifts the cloud's mark over the earlier ones (`repair-mutant-now-alone`).
+- Each version of a file has its own key, made from its content. Otherwise an old version that arrives late replaces the newer one (`repair-mutant-now-overwrites`).
+
+A photo can be deleted while its preview is on the way. The file then arrives after the deletion (`repair-witness-now-change`). The deletion stands, and `reaper.ts` removes the file after the time in the trash.
+
 ### Does anything heal these?
 
 Not automatically. `verify()` compares per-bucket row counts across records and labels, and on the right device it repairs findings 1, 2 and 6: on the writer for a label the cloud lacks, and on the reader for a label a second device lacks. However, it runs only when someone presses the button in the admin UI (`sync-supervisor.ts` says "on request only", with no timer), and no app calls it. Finding 3 is invisible to it, because both sides hold the same number of rows. In findings 1, 2 and 6, `sync()` returned `complete: true` and logs nothing.
@@ -327,6 +340,20 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | repair-large-refused             | a repair that the cloud never takes, beside a large row; the same stop      | pass                | 8,381           | 38    |
 | repair-mutant-still-end          | no row stands still: the repair without an end stays                        | RepairEnds          | 1,459           | -     |
 | repair-mutant-still-refused      | no row stands still: the repair that the cloud never takes stays            | RepairEnds          | 1,707           | -     |
+| repair-now                       | a file goes up at once, beside a repair and the queue; 1 stop               | pass                | 424,349         | 42    |
+| repair-now-ends                  | as above, one row per request, and every repair ends                        | pass                | 71,446          | 49    |
+| repair-now-change                | as repair-now, and the row changes meanwhile                                | pass                | 460,735         | 45    |
+| repair-now-change-files          | as above, a file for every row                                              | pass                | 2,872,934       | 51    |
+| repair-now-delete                | as repair-now, and the row is deleted meanwhile                             | pass                | 681,185         | 43    |
+| repair-now-away                  | as repair-now, an outage, and a row that the cloud never takes              | pass                | 374,531         | 54    |
+| repair-now-large                 | as repair-now, a row that is too large, and every repair ends               | pass                | 59,225          | 45    |
+| repair-mutant-now-drops          | the file leaves the queue before the cloud has it                           | NoFileForgotten     | about 150,000   | 20    |
+| repair-mutant-now-passes         | the uploader's cursor passes the file                                       | NoFileForgotten     | about 100,000   | 20    |
+| repair-mutant-now-alone          | the row goes with the file, without the earlier rows                        | RestStillGoes       | 71              | 6     |
+| repair-mutant-now-overwrites     | every version of a row has the same file key                                | NoFileReplaced      | 647             | 8     |
+| repair-witness-now-first         | a file is in the cloud before its row, and nobody queued it                 | reached             | 43              | 5     |
+| repair-witness-now-change        | a file is on its way after the cloud knows of the deletion                  | reached             | 273             | 8     |
+| repair-witness-now-repair        | a file is on its way while a repair sends its row                           | reached             | about 22,000    | 16    |
 | cloudrows-fields-writers         | `CloudRows`: an app row merged field by field, 2 writes                     | pass                | 10,279          | 17    |
 | cloudrows-fields-writes          | as above, 3 writes                                                          | pass                | 426,131         | 25    |
 | cloudrows-fields-rows            | as above, 2 rows                                                            | pass                | 38,845          | 17    |
@@ -397,6 +424,8 @@ The mutants show the model catches the rules the code's comments call load-beari
 - **NoRowForgotten** (`OutboundRepair.tla`). A lost row that a check has seen, or that its damaged spans cover, is in the cloud, or lies above the armed floor or the cloud's rows watermark, where a later round sends it.
 - **NoRowForgotten** (`BytesWatermark.tla`). A lost row that the armed repair covers is back on the device, or lies above the position that the device advertises. A row that the device loses behind the repair waits for the next check.
 - **NoFileForgotten** (`OutboundRepair.tla`). The file of a repaired row is in the cloud, or the upload queue, discovery or the cloud's own walk still leads to it.
+- **RestStillGoes** (`OutboundRepair.tla`). Every row that the cloud lacks and never lost lies above the cloud's rows mark, and something still leads to every missing file. The `repair-now` models check it.
+- **NoFileReplaced** (`OutboundRepair.tla`). A file that the cloud held is still there, unless the cloud lost the row. No older version replaces it.
 - **EqualAtRest** (`CloudRows.tla`). Once nobody owes a row, the cloud and every device hold the same rows.
 - **NoChangeLost** (`CloudRows.tla`). Then every field holds its last write, and a record lives when its last action was an addition or a restore. A refused deletion leaves the record live, and a slot that got a stand-in keeps one.
 - **OneInSlot** (`CloudRows.tla`). No side ever holds two live stand-ins for one slot.
@@ -453,6 +482,8 @@ The mutants show the model catches the rules the code's comments call load-beari
 | `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                                                             |
 | `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                                                                    |
 | `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                                                   |
+| `Ask(t)`, `Arrive`, `GiveUp`         | `sendNow` in `photos-mobile/src/node.ts` of starkeep-apps: `sendable` and `prepare`, the `send` that arrives, and a file that fails or that the cloud holds already             |
+| `Rows`, `Changes`                    | The rows that the device holds: a change or a deletion gives a row a new time, and the old version is gone                                                                      |
 | `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                                                        |
 
 `RepeatedRows.tla` has its own actions:
@@ -484,7 +515,7 @@ The mutants show the model catches the rules the code's comments call load-beari
   - Rows that fail on the device, a cloud that refuses a writer, and a device that writes between its own scans. The `answer-*` models take the device's scan and apply as one step.
   - A round that owes the device nothing. The model answers it at once.
   - A device's stop after rounds that bring nothing, while a table fails and the answer says each time that more waits.
-- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a new row that the cloud's own code refuses, a large row that gets shorter, the tries before a check judges beside a large row, the minute between two tries, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
+- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a new row that the cloud's own code refuses, a large row that gets shorter, the tries before a check judges beside a large row, the minute between two tries, files kept out of the cloud, a file lost without its row, and discovery in several pages. Beside an immediate sending, one row changes once, a restore stays out, and one file is on its way at a time. The rows of the photo go with an ordinary round, which `Start` stands for. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`. `RepeatedRows.tla` models the rows that wait (`refusedAuthors`) for one device. It leaves out repairs, single rounds, a version that is larger than an answer, the read rights of the caller, and the way that a scan shares its places among the writers. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots, a merged app row), in `ExchangeRound.tla`. `CloudRows.tla` models it with each side's scans as one step, a round that ships all that a side owes, two fields for each row, and at most three writes. No change in it holds two stand-ins for one slot: the responder reads the slot before the change's transaction, and every writer gives each record a time of its own.
 - A value that the database refuses. The responder then stores the rest of the change in one transaction, or in parts under the held-back mark, so no other device sees another order of steps. `whole-change.test.ts` in `storage-aurora-dsql` stops the cloud before each of these transactions.
