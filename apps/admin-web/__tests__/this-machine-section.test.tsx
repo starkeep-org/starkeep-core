@@ -124,6 +124,22 @@ describe("a machine whose first sign-in waits for an answer (ACCESS-884)", () =>
     });
   });
 
+  it("says that the files stay here for an account without common data (ACCESS-1132, ACCESS-1143)", async () => {
+    machine = { ...ASKS, library: { syncs: false, reason: "no-common-data" } };
+    const user = userEvent.setup();
+    render(<ThisMachineSection />);
+    const question = await screen.findByRole("group", { name: "Confirm the account" });
+    expect(question.textContent).toContain(
+      "This computer will belong to eve@example.com. Its files stay here, because this account has no common data.",
+    );
+    expect(question.textContent).not.toContain("Upload");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      await screen.findByText(/Local apps sync with .* as eve@example\.com, without a library\./),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("asks about the account of a later sign-in, when a yes comes too late for the first", async () => {
     machine = ASKS;
     newer = { ...ASKS, email: "sam@example.com", userId: "sam-id" };

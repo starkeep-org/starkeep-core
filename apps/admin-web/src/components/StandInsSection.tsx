@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { LibrarySync } from "@starkeep/protocol-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -61,6 +62,8 @@ interface FreeUpSpaceReport {
   eligibleBytes: number;
   dryRun: boolean;
   cloudReachable: boolean;
+  /** Present when the machine's account has no common data. */
+  library?: LibrarySync;
   error?: string;
 }
 
@@ -859,7 +862,9 @@ function ReportLine({ report }: { report: FreeUpSpaceReport }) {
   if (!report.cloudReachable) {
     return (
       <p className="text-sm text-muted-foreground" role="status">
-        This machine is not connected to a cloud, so nothing can be shown to be safe to remove.
+        {report.library?.syncs === false
+          ? "No space freed. This account has no common data, so no cloud copy is within reach."
+          : "This machine is not connected to a cloud, so nothing can be shown to be safe to remove."}
       </p>
     );
   }

@@ -18,7 +18,12 @@ const CLOUDFRONT = "https://d123.cloudfront.net";
 const CUSTOM_DOMAIN = "https://photos.example.com";
 
 /** What the stand-in data server answers, or null when it does not answer. */
-let sync: { cloudUrl: string | null; state: string; email: string | null } | null = null;
+let sync: {
+  cloudUrl: string | null;
+  state: string;
+  email: string | null;
+  library?: { syncs: boolean };
+} | null = null;
 let server: Server;
 let main: typeof import("../src/main").main;
 
@@ -91,6 +96,17 @@ describe("the CLOUD line of starkeep status", () => {
     const out = await status();
     expect(cloudLine(out)).toBe(`CLOUD     ${CUSTOM_DOMAIN}`);
     expect(out).toContain("SYNC      signed in as ana@example.com");
+  });
+
+  it("says that the computer syncs without a library (ACCESS-1133)", async () => {
+    writeConfig({ apiGatewayUrl: CUSTOM_DOMAIN });
+    const signedIn = { cloudUrl: CUSTOM_DOMAIN, state: "signed-in", email: "sam@example.com" };
+    sync = { ...signedIn, library: { syncs: false } };
+    expect(await status()).toContain(
+      "SYNC      signed in as sam@example.com, syncs without a library\n",
+    );
+    sync = { ...signedIn, library: { syncs: true } };
+    expect(await status()).toContain("SYNC      signed in as sam@example.com\n");
   });
 
   it("says not joined on a computer with no cloud", async () => {

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import type { LibrarySync } from "@starkeep/protocol-primitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -104,6 +105,17 @@ export function DashboardPage() {
 
   // Watch management modal
   const [foldersOpen, setFoldersOpen] = useState(false);
+  const [filesStayHere, setFilesStayHere] = useState(false);
+  // Asked as the dialog opens, because an admin can change it at any time.
+  useEffect(() => {
+    if (!foldersOpen) return;
+    fetch("/api/this-machine", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((machine: { library?: LibrarySync }) =>
+        setFilesStayHere(machine.library?.syncs === false),
+      )
+      .catch(() => setFilesStayHere(false));
+  }, [foldersOpen]);
 
   // Clearing local data. Only reachable while the data server is stopped: the
   // reset script deletes the object files, the SQLite database, and the watch
@@ -667,6 +679,7 @@ export function DashboardPage() {
           }
         }}
         watches={watches}
+        filesStayHere={filesStayHere}
         path={watchPath}
         onPathChange={(v) => {
           setWatchPath(v);

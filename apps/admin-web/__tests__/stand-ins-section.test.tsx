@@ -327,7 +327,14 @@ describe("the stand-in section", () => {
     ).toBe(true);
   });
 
-  it("says so when there is no cloud to prove anything against", async () => {
+  it.each([
+    ["there is no cloud to prove anything against", {}, "not connected to a cloud"],
+    [
+      "the account has no common data (RESIDENCY-1142)",
+      { library: { syncs: false, reason: "no-common-data" } },
+      "No space freed. This account has no common data",
+    ],
+  ])("says so when %s", async (_, more, text) => {
     vi.stubGlobal(
       "fetch",
       stubFetch({
@@ -341,6 +348,7 @@ describe("the stand-in section", () => {
             eligibleBytes: 0,
             dryRun: true,
             cloudReachable: false,
+            ...more,
           },
         }),
       }),
@@ -349,7 +357,7 @@ describe("the stand-in section", () => {
     render(<StandInsSection />);
     const panel = await freeUpSpacePanel();
     await user.click(panel.getByRole("button", { name: "Estimate" }));
-    expect((await panel.findByRole("status")).textContent).toMatch(/not connected to a cloud/);
+    expect((await panel.findByRole("status")).textContent).toContain(text);
   });
 
   it("explains an offline data server rather than failing", async () => {

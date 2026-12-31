@@ -52,11 +52,14 @@ let sync: {
   state: string;
   email: string | null;
   userId?: string;
+  library?: { syncs: boolean };
   message?: string;
 } | null = null;
 const syncCalls: string[] = [];
 /** Whether the data server's library belongs to nobody, so a sign-in waits for an answer. */
 let firstSignIn = false;
+/** What the data server says about the library of the account that signs in. */
+let library: { syncs: boolean } | undefined;
 const confirmed: unknown[] = [];
 let server: Server;
 let cloudBase = "";
@@ -115,7 +118,8 @@ beforeAll(async () => {
         }
         if (route === "/auth/confirm") confirmed.push(JSON.parse(body));
         if (route === "/auth/login") {
-          if (firstSignIn) sync = { state: "confirm-account", email: EVE, userId: "eve-id" };
+          if (firstSignIn)
+            sync = { state: "confirm-account", email: EVE, userId: "eve-id", library };
           res.end(JSON.stringify({ email: firstSignIn ? EVE : MEMBER }));
         } else {
           res.end(JSON.stringify(route === "/auth/status" ? sync : {}));
@@ -478,6 +482,21 @@ describe("starkeep login --sync", () => {
       expect(r.err).toContain(QUESTION);
       expect(confirmed).toEqual([{ userId: "eve-id" }]);
       expect(r.out).toContain(`This computer syncs as ${EVE}.`);
+    });
+
+    it("says that the files stay here for an account without common data (ACCESS-1143)", async () => {
+      library = { syncs: false };
+      try {
+        const r = await runWithBrowser(["login", "--sync"], MEMBER, ["y"]);
+        expect(r.code, r.err).toBe(0);
+        expect(r.err).toContain(
+          `This computer will belong to ${EVE}. Its files stay here, because this account has no common data.`,
+        );
+        expect(r.err).not.toContain("Upload");
+        expect(r.out).toContain(`This computer syncs as ${EVE}, without a library.`);
+      } finally {
+        library = undefined;
+      }
     });
 
     it.each(["n", ""])("signs the computer out after the answer %j", async (answer) => {

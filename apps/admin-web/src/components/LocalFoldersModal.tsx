@@ -1,3 +1,4 @@
+import { FILES_STAY_HERE_MESSAGE } from "@starkeep/protocol-primitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -46,6 +47,8 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   watches: Watch[] | null;
+  /** The account of this computer has no common data, so no watched file leaves it. */
+  filesStayHere?: boolean;
   path: string;
   onPathChange: (path: string) => void;
   onAdd: () => void;
@@ -63,6 +66,7 @@ export function LocalFoldersModal({
   open,
   onOpenChange,
   watches,
+  filesStayHere = false,
   path,
   onPathChange,
   onAdd,
@@ -79,7 +83,9 @@ export function LocalFoldersModal({
         <DialogHeader>
           <DialogTitle>Local folders</DialogTitle>
           <DialogDescription>
-            Every file under a watched folder is indexed and kept in sync.
+            {filesStayHere
+              ? FILES_STAY_HERE_MESSAGE
+              : "Every file under a watched folder is indexed and kept in sync."}
           </DialogDescription>
         </DialogHeader>
 

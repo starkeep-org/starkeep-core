@@ -16,6 +16,7 @@ import { recordWanted, wantedServices } from "@starkeep/operator/services";
 import { localDataServerUrlFromEnv } from "@starkeep/operator/urls";
 import { staleInCheckout, type FreshnessServiceId } from "@starkeep/operator/service-freshness";
 import { adminSessionStatus } from "@starkeep/operator/admin-session";
+import type { LibrarySync } from "@starkeep/protocol-primitives";
 import { flag, type Command } from "../command";
 import { adminStatusLine } from "./account";
 import { readUpdateRequired } from "./doctor";
@@ -191,6 +192,7 @@ interface SyncStatus {
   cloudUrl: string | null;
   state: string;
   email: string | null;
+  library?: LibrarySync;
 }
 
 async function syncStatus(): Promise<SyncStatus | null> {
@@ -274,8 +276,10 @@ export const statusCommand: Command = {
     io.print(`CLOUD     ${cloudUrl ?? "not joined"}`);
     if (!sync) io.print("SYNC      unknown (the data server is not answering)");
     else if (updateRequired) io.print(`SYNC      ${WAITING[updateRequired]}`);
-    else if (sync.state === "signed-in") io.print(`SYNC      signed in as ${sync.email}`);
-    else if (sync.state === "connecting") io.print(`SYNC      connecting as ${sync.email}`);
+    else if (sync.state === "signed-in") {
+      const without = sync.library?.syncs === false ? ", syncs without a library" : "";
+      io.print(`SYNC      signed in as ${sync.email}${without}`);
+    } else if (sync.state === "connecting") io.print(`SYNC      connecting as ${sync.email}`);
     else if (sync.state === "confirm-account")
       io.print(
         `SYNC      waits for your answer to the account ${sync.email}: starkeep login --sync`,

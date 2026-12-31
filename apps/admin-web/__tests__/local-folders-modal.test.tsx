@@ -49,6 +49,22 @@ function show(watches: Watch[], over: Record<string, unknown> = {}) {
   return { onAddBack };
 }
 
+describe("the line under the title", () => {
+  const STAYS = "This account has no common data. Files on this computer stay here.";
+
+  it("says that the files stay here for an account without common data (LDS-1146)", () => {
+    show([watch()], { filesStayHere: true });
+    expect(screen.getByText(STAYS)).toBeTruthy();
+    expect(screen.queryByText(/kept in sync/)).toBeNull();
+  });
+
+  it("says that the files sync for every other account", () => {
+    show([watch()]);
+    expect(screen.queryByText(STAYS)).toBeNull();
+    expect(screen.getByText(/kept in sync/)).toBeTruthy();
+  });
+});
+
 describe("a folder with nothing to report", () => {
   it("shows the counts and no explanation, which is the ordinary state", () => {
     show([watch({ totalFiles: 8, syncedFiles: 8 })]);

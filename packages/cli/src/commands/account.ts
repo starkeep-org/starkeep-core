@@ -26,7 +26,11 @@ import {
   waitForCallback,
 } from "@starkeep/operator/oauth";
 import { localDataServerUrlFromEnv } from "@starkeep/operator/urls";
-import { fetchDeviceAuthConfig, redeemAuthorizationCode } from "@starkeep/protocol-primitives";
+import {
+  fetchDeviceAuthConfig,
+  redeemAuthorizationCode,
+  type LibrarySync,
+} from "@starkeep/protocol-primitives";
 import { flag, type Command, type ParsedArgs } from "../command";
 import { CliError, EXIT_NEEDS_INPUT, usageError } from "../errors";
 import type { Io } from "../io";
@@ -169,7 +173,8 @@ async function syncs(io: Io, email: string | null): Promise<{ email: string | nu
     );
   }
   if (after.state === "confirm-account") return confirmAccount(io, after);
-  io.event({ type: "progress", message: `This computer syncs as ${email ?? "you"}.` });
+  const without = after.library?.syncs === false ? ", without a library" : "";
+  io.event({ type: "progress", message: `This computer syncs as ${email ?? "you"}${without}.` });
   return { email };
 }
 
@@ -186,9 +191,12 @@ async function confirmAccount(io: Io, account: SyncState): Promise<{ email: stri
       "NEEDS_INPUT",
     );
   }
-  const agreed = await io.confirm(`Upload this computer's files to the account ${account.email}?`, {
-    yes: false,
-  });
+  const agreed = await io.confirm(
+    account.library?.syncs === false
+      ? `This computer will belong to ${account.email}. Its files stay here, because this account has no common data. Continue?`
+      : `Upload this computer's files to the account ${account.email}?`,
+    { yes: false },
+  );
   const res = await fetch(
     `${localDataServerUrlFromEnv()}${agreed ? "/auth/confirm" : "/auth/sign-out"}`,
     {
@@ -212,6 +220,7 @@ interface SyncState {
   email: string | null;
   userId?: string | null;
   message?: string;
+  library?: LibrarySync;
 }
 
 /** The data server's sync state, or a refusal naming the fix when it does not answer. */

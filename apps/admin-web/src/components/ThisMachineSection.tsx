@@ -8,7 +8,9 @@
  * session. No page here ever handles a password.
  *
  * The first sign-in of a machine whose library belongs to nobody names the
- * account and asks, before the machine uploads anything (ACCESS-884).
+ * account and asks, before the machine uploads anything (ACCESS-884). An account
+ * without common data gets a question of its own, because no file of the library
+ * leaves the machine then (ACCESS-1143).
  *
  * A machine that does not run the cloud joins one first, by its address. The
  * owner's second computer joins this way too: only the machine that deployed
@@ -23,6 +25,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import type { LibrarySync } from "@starkeep/protocol-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -34,6 +37,8 @@ interface MachineView {
   email: string | null;
   userId?: string | null;
   message?: string;
+  /** Whether the library syncs, for a machine with an account. */
+  library?: LibrarySync;
 }
 
 type Load = { kind: "loading" } | { kind: "offline" } | { kind: "ready"; view: MachineView };
@@ -164,6 +169,7 @@ export function ThisMachineSection({
   // On the administering machine, "this cloud" names it; a joined machine names
   // the address it joined with, which is the one its admin sent.
   const cloudName = administering ? "this cloud" : v.cloudUrl;
+  const filesStayHere = v.library?.syncs === false;
 
   return (
     <section
@@ -198,11 +204,20 @@ export function ThisMachineSection({
       ) : v.state === "confirm-account" ? (
         <div className="space-y-2" role="group" aria-label="Confirm the account">
           <p className="text-sm">
-            Upload this computer&apos;s files to the account <strong>{v.email}</strong>?
+            {filesStayHere ? (
+              <>
+                This computer will belong to <strong>{v.email}</strong>. Its files stay here,
+                because this account has no common data.
+              </>
+            ) : (
+              <>
+                Upload this computer&apos;s files to the account <strong>{v.email}</strong>?
+              </>
+            )}
           </p>
           <div className="flex gap-2">
             <Button onClick={() => void agree()} disabled={busy}>
-              Upload
+              {filesStayHere ? "Continue" : "Upload"}
             </Button>
             <Button variant="outline" onClick={() => void signOut()} disabled={busy}>
               No, sign out
@@ -221,7 +236,7 @@ export function ThisMachineSection({
         <p className="text-sm">
           <span role="status">
             {v.state === "signed-in"
-              ? `Local apps sync with ${cloudName} as ${v.email ?? "you"}.`
+              ? `Local apps sync with ${cloudName} as ${v.email ?? "you"}${filesStayHere ? ", without a library" : ""}.`
               : `Signed in as ${v.email ?? "you"}. Connecting to ${cloudName}…`}
           </span>{" "}
           {signOutLink}
