@@ -567,17 +567,29 @@ async function oldAndNewComputer(cloud: Cloud, released: string): Promise<void> 
   });
 }
 
-/** Against a cloud of main: only the computer needs the update. */
+/** Against a cloud of main, which stores the rows and cannot answer another device with them. */
 export async function stepsSendBefore(cloud: Cloud, released: string): Promise<void> {
   await oldAndNewComputer(cloud, released);
   // The steps above pass on an updated cloud as well.
   await step("the cloud has no limit of answers, because an answer above 6 MB fails", async () => {
     // One writer alone, as in `before`: a second one would halve the rows of an answer.
     await clear(cloud);
-    await plant(cloud, writer("e2e-phone"), 1_000, LONG);
-    const desktop = await computer(cloud, "e2e-send-old-cloud", released);
-    await assert.rejects(desktop.engine.sync());
-    expectFunctionFailed(desktop.answers);
+    const phone = writer("e2e-phone");
+    await plant(cloud, phone, 500, LONG);
+    // About 4 MB arrive, so only the size can fail the answers below.
+    const tablet = await computer(cloud, "e2e-send-half", released);
+    await tablet.engine.sync();
+    assert.equal(holding(tablet, "e2e-phone", LONG), 500);
+    await plant(cloud, phone, 500, LONG);
+    // Twice, because any cloud can fail once.
+    const failures: Answer[] = [];
+    for (const nodeId of ["e2e-send-old-cloud", "e2e-send-old-cloud-again"]) {
+      const desktop = await computer(cloud, nodeId, released);
+      await assert.rejects(desktop.engine.sync());
+      expectFunctionFailed(desktop.answers);
+      failures.push(desktop.answers.at(-1)!);
+    }
+    return JSON.stringify(failures);
   });
 }
 
