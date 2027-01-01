@@ -33,7 +33,6 @@ import {
   buildSharedRequest,
   copyFor,
   countSharedCopies,
-  countSharedRefusals,
   endClosedCopies,
   getSharedNamespace,
   groupsInCopy,
@@ -43,6 +42,7 @@ import {
   newestSharedTime,
   readGroupsInCopy,
   removeSharedRefusal,
+  sharedRefusalIds,
   takeSharedAnswer,
   takeSharedRefusal,
   type SentSharedSets,
@@ -59,8 +59,8 @@ export interface SharedCopyOfBrowser {
   answer(request: OfflineRequest): Promise<OfflineAnswer | null>;
   /** How many entries have a change that the cloud has not judged. */
   waiting(): number;
-  /** How many changes the lists of refused changes hold. */
-  refusals(): number;
+  /** The IDs of the changes on the lists of refused changes. */
+  refusals(): readonly string[];
   /** Whether the entries of a first sync have arrived. */
   loaded(): boolean;
   /**
@@ -275,7 +275,7 @@ export function createSharedCopyOfBrowser(options: {
       return removalFailed;
     },
     waiting: () => countSharedCopies(db, appId).waiting,
-    refusals: () => countSharedRefusals(db, appId),
+    refusals: () => sharedRefusalIds(db, appId),
     loaded: isLoaded,
     close() {
       const shown = loadedGroups(db, person) !== null;

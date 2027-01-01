@@ -538,9 +538,9 @@ async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult
   let left: SessionEnd | null = null;
   let stay = () => {};
   let last: SyncOutcome | undefined;
-  const refusals = () => current.node.shared?.refusals() ?? 0;
+  const refusals = () => current.node.shared?.refusals() ?? [];
   try {
-    const known = refusals();
+    const known = new Set(refusals());
     const rounds = (async () => {
       last = await syncOnce();
       // A write that landed during the round, as from another tab, missed its
@@ -559,7 +559,7 @@ async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult
     }
     // A change that these rounds lost stands only on the copy's list, and the person has
     // not read it there. An address move asks nobody, so it counts the waiting changes alone.
-    const unread = leave ? Math.max(0, refusals() - known) : 0;
+    const unread = leave ? refusals().filter((id) => !known.has(id)).length : 0;
     if (waiting + unread > 0 && !discardPending) {
       return { wiped: false, pending: waiting + unread, ...(last ? { outcome: last } : {}) };
     }

@@ -2928,6 +2928,7 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > deletes the copy on sign-out, so the next open starts empty (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the changes that the cloud refuses, unless told to discard them (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is nothing while the person does not know of a change that the sign-out's own sync lost (ACCESS-243, APP-DATA-1276)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the groups of a person > stay at a sign-out whose own sync lost a change, also when a group with an older loss goes (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > takes no change from another tab while the session ends, so none counts as done and gets lost (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > ends the session also when the browser refuses the deletion, and deletes the copy at the next sign-out (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)"

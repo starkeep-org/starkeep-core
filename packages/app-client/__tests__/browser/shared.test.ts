@@ -559,6 +559,28 @@ describe("the groups of a person", () => {
     expect(await bytesOf(SAM)).not.toContain(TRIP_TASK);
   });
 
+  it("stay at a sign-out whose own sync lost a change, also when a group with an older loss goes (ACCESS-243)", async () => {
+    const copy = await readyPage();
+    await control("offline", { offline: true });
+    await rename(copy, trip, "Too late");
+    await kimShares("read");
+    await control("offline", { offline: false });
+    await copy.sync();
+    await inStep(copy);
+    const lost = await listRefusedChanges(APP, { copy, group: trip });
+    expect(lost.ok && lost.value).toHaveLength(1);
+
+    await control("offline", { offline: true });
+    await rename(copy, garden, "Buy bulbs");
+    await inCloud(SAM, "remove", "1", undefined, "tasks", garden);
+    await kimShares(null);
+    await control("offline", { offline: false });
+    expect(await copy.signOut()).toEqual({ wiped: false, pending: 1 });
+    const listed = await listRefusedChanges(APP, { copy, group: garden });
+    expect(listed.ok && listed.value).toHaveLength(1);
+    expect(await copy.signOut()).toMatchObject({ wiped: true, pending: 0 });
+  });
+
   it("cost one question for the session and one sync at an opening, however many there are", async () => {
     await control("groups", {
       groups: [trip, garden, newGroupId()].map((id) => ({ id, owner: SAM, people: [] })),
