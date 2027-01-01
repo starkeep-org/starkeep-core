@@ -5,12 +5,17 @@
  */
 import type { AppSyncableDeclaration, SyncableTableDeclaration } from "@starkeep/storage-sqlite";
 
+/** A table whose entries the users of the app keep together, as the manifest declares it. */
+export type OfflineSharedTable = NonNullable<AppSyncableDeclaration["shared"]>[number];
+
 export interface OfflineManifest {
   id: string;
   name?: string;
   infraRequirements?: {
     /** The app's tables. */
     appSpecificSyncable?: AppSyncableDeclaration;
+    /** The tables that the users of the app keep together. The copy holds those with `offline`. */
+    appSharedData?: { tables?: readonly OfflineSharedTable[] };
     /** Asks for an offline copy of the member's data in each browser. */
     offline?: { replica?: boolean };
   };
@@ -29,14 +34,23 @@ export function offlineApp(manifest: OfflineManifest): {
   if (infra?.offline?.replica !== true) {
     throw new Error(`${manifest.id}'s manifest does not set infraRequirements.offline.replica.`);
   }
-  if (!infra.appSpecificSyncable) {
-    throw new Error(`${manifest.id}'s manifest declares no appSpecificSyncable tables.`);
+  const shared = infra.appSharedData?.tables?.filter((table) => table.offline === true) ?? [];
+  if (!infra.appSpecificSyncable && shared.length === 0) {
+    throw new Error(
+      `${manifest.id}'s manifest declares no appSpecificSyncable tables and marks no table of appSharedData with "offline".`,
+    );
   }
-  return { appId: manifest.id, declaration: infra.appSpecificSyncable };
+  return {
+    appId: manifest.id,
+    declaration: {
+      ...(infra.appSpecificSyncable ?? { tables: [] }),
+      ...(shared.length > 0 ? { shared } : {}),
+    },
+  };
 }
 
 /** The names of a table's key fields, in one order. */
-const keyOf = (table: SyncableTableDeclaration) =>
+const keyOf = (table: Pick<SyncableTableDeclaration, "columns">) =>
   table.columns
     .filter(({ primaryKey }) => primaryKey)
     .map(({ name }) => name)
@@ -53,9 +67,26 @@ export function withTablesOf(
   held: AppSyncableDeclaration,
   other: AppSyncableDeclaration,
 ): AppSyncableDeclaration {
-  let adds = other.files === true && held.files !== true;
-  const tables = held.tables.map((table) => {
-    const theirs = other.tables.find(({ name }) => name === table.name);
+  const own = tablesOfBoth(held.tables, other.tables);
+  const shared = tablesOfBoth(held.shared ?? [], other.shared ?? []);
+  const files = other.files === true && held.files !== true;
+  if (!own && !shared && !files) return held;
+  return {
+    ...held,
+    tables: own ?? held.tables,
+    files: held.files === true || files,
+    ...(shared ? { shared } : {}),
+  };
+}
+
+/** One list of {@link withTablesOf}, or null when `other` adds nothing. */
+function tablesOfBoth<Table extends SyncableTableDeclaration>(
+  held: readonly Table[],
+  other: readonly Table[],
+): Table[] | null {
+  let adds = false;
+  const tables = held.map((table) => {
+    const theirs = other.find(({ name }) => name === table.name);
     if (!theirs || keyOf(theirs) !== keyOf(table)) return table;
     const names = new Set(table.columns.map(({ name }) => name));
     const columns = theirs.columns.filter(({ name }) => !names.has(name));
@@ -69,9 +100,8 @@ export function withTablesOf(
       indexes: [...(table.indexes ?? []), ...indexes],
     };
   });
-  const more = other.tables.filter(({ name }) => !held.tables.some((t) => t.name === name));
-  if (!adds && more.length === 0) return held;
-  return { tables: [...tables, ...more], files: held.files === true || other.files === true };
+  const more = other.filter(({ name }) => !held.some((t) => t.name === name));
+  return adds || more.length > 0 ? [...tables, ...more] : null;
 }
 
 /** The manifest's subset that the browser remembers, with nothing the copy does not read. */
@@ -82,6 +112,9 @@ export function offlineManifest(manifest: OfflineManifest): OfflineManifest {
     infraRequirements: {
       ...(manifest.infraRequirements?.appSpecificSyncable
         ? { appSpecificSyncable: manifest.infraRequirements.appSpecificSyncable }
+        : {}),
+      ...(manifest.infraRequirements?.appSharedData
+        ? { appSharedData: manifest.infraRequirements.appSharedData }
         : {}),
       offline: { replica: manifest.infraRequirements?.offline?.replica === true },
     },

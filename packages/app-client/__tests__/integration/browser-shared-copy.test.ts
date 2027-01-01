@@ -16,6 +16,15 @@ import {
   type FakeSharedEntries,
 } from "../../../testkit/src/fake-shared-entries.js";
 import { createBrowserNode, syncBothChannels, type BrowserNode } from "../../src/browser/node.js";
+import {
+  addSharedEntry,
+  changeSharedEntry,
+  deleteSharedEntry,
+  listPeople,
+  listRefusedChanges,
+  listSharedEntries,
+  removeRefusedChange,
+} from "../../src/shared-data.js";
 
 const SET = "app-data/sets/set-everyone";
 const games = {
@@ -210,6 +219,66 @@ describe("what the copy answers", () => {
     expect((await add(sam, { title: "No key" }))!.status).toBe(400);
     expect((await add(sam, { id: "g1", unknown: 1 }))!.status).toBe(400);
     expect(sam.shared!.waiting()).toBe(0);
+  });
+});
+
+describe("the functions of the app's page", () => {
+  /** What `openOfflineData` gives the page, with a data proxy that nobody answers. */
+  const copyOf = (n: BrowserNode) => ({
+    fetch: async (path: string, init: RequestInit = {}) => {
+      const [address, search = ""] = path.split("?");
+      const answer = await n.shared!.answer({
+        method: init.method ?? "GET",
+        path: address!.replace(/^\//, ""),
+        search,
+        body: String(init.body ?? ""),
+      });
+      if (!answer) throw new TypeError("no connection");
+      return new Response(JSON.stringify(answer.body), { status: answer.status });
+    },
+  });
+
+  it("read and change the copy, and tell apart why a change did not stand", async () => {
+    const sam = await browserOf("sam");
+    await sync(sam);
+    const caller = { copy: copyOf(sam) };
+    await addSharedEntry(app, "games", { id: "g1", title: "Final" }, caller);
+    const page = await listSharedEntries(app, "games", caller, {});
+    expect(page).toMatchObject({ ok: true, value: { entries: [{ id: "g1", created_by: "sam" }] } });
+    expect(await listPeople(app, caller, { ids: ["kim"] })).toEqual({
+      ok: true,
+      value: [{ id: "kim", name: "Kim" }],
+    });
+    expect(
+      await changeSharedEntry(app, "games", { id: "g1" }, { title: "x".repeat(17_000) }, caller),
+    ).toMatchObject({ ok: false, reason: "too-large" });
+    expect(await deleteSharedEntry(app, "games", { id: "none" }, caller)).toMatchObject({
+      ok: false,
+      reason: "missing",
+    });
+    const full = {
+      copy: { fetch: async () => Response.json({ code: "not-stored" }, { status: 507 }) },
+    };
+    expect(await addSharedEntry(app, "games", { id: "g2" }, full)).toMatchObject({
+      ok: false,
+      reason: "not-stored",
+    });
+    await expect(listSharedEntries(app, "messages", caller, {})).rejects.toThrow("no connection");
+  });
+
+  it("name the changes that the cloud did not take", async () => {
+    await inCloud("sam").add("games", { id: "g1", title: "Final" });
+    const kim = await browserOf("kim");
+    await sync(kim);
+    const caller = { copy: copyOf(kim) };
+    await inCloud("sam").remove("games", { id: "g1" });
+    await changeSharedEntry(app, "games", { id: "g1" }, { title: "Big final" }, caller);
+    await sync(kim);
+    const listed = await listRefusedChanges(app, caller);
+    expect(listed).toMatchObject({ ok: true, value: [{ code: AFTER_DELETION }] });
+    if (!listed.ok) return;
+    await removeRefusedChange(app, listed.value[0]!.id, caller);
+    expect(await listRefusedChanges(app, caller)).toEqual({ ok: true, value: [] });
   });
 });
 

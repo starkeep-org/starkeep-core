@@ -56,4 +56,11 @@ describe.skipIf(!existsSync(resolve(PKG_DIR, "dist")))("the built browser subpat
     expect(typeof page["registerShellWorker"]).toBe("function");
     expect(typeof page["newGroupId"]).toBe("function");
   });
+
+  it("gives the page the functions for shared entries without a key or a signature", () => {
+    const built = readFileSync(resolve(PKG_DIR, "dist/browser/shared-data.js"), "utf8");
+    expect(built).toContain("listRefusedChanges");
+    expect(built).not.toMatch(/from\s*["'](node:|@aws-sdk|@smithy)/);
+    expect(built).not.toContain("is not installed on this surface");
+  });
 });

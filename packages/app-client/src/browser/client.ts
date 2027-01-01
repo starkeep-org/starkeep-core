@@ -37,6 +37,12 @@
  * after a write, and every 60 seconds while a tab is visible and the copy
  * gets no change notices.
  *
+ * An app whose users keep entries together (`appSharedData`) also gets a round
+ * when a person comes back to any of its tabs, because no notice tells of these
+ * entries. An app that keeps such entries alone sends nothing at rest: it gets
+ * no timed round and no notice connection. After a round that did not complete,
+ * and while a change waits, it tries again every 60 seconds while a tab is visible.
+ *
  * ## Change notices
  *
  * While a tab of the app is visible, the leader's worker holds the copy's
@@ -62,14 +68,23 @@
  * again every fifteen minutes, before a round; a narrower answer refuses later
  * writes and leaves the ones already queued.
  *
- * ## Opening with no network
+ * ## Opening
  *
  * Each time the session probe names a member, the client remembers that
- * member for the app in this browser. When the probe cannot reach the network,
- * as on a page the shell worker loaded offline, the client opens the
- * remembered member's copy with the access the replica kept (SYNC-064,
- * ACCESS-252). Only that member's sign-out forgets the member. The copy stays
- * readable until then.
+ * member for the app in this browser. At the next opening, the client opens the
+ * remembered member's copy while the probe is under way. It shows the copy when
+ * the probe names the same member. When no answer comes within one second, or the
+ * probe cannot reach the network, as on a page the shell worker loaded offline,
+ * the client shows the copy with the access the replica kept (SYNC-064,
+ * ACCESS-252). A later answer that names nobody or another member closes the copy
+ * of this page again. Only that member's sign-out forgets the member. The copy
+ * stays readable until then.
+ *
+ * ## The end of a session
+ *
+ * The entries of other people leave the copy when the member's session ended or
+ * another member signed in: after a round that says so, and when any page's probe
+ * says so. The member's own rows and every entry with a waiting change stay.
  *
  * ## Fallback
  *
@@ -79,7 +94,7 @@
  * app sends the member to sign in, and `online-only` otherwise. A probe with
  * no network in a browser that remembers no member also leaves it
  * `online-only`. Every call then goes to the data proxy. Online, a signed-out
- * answer never opens a copy, so a browser left signed out shows nothing to the
+ * answer never shows a copy, so a browser left signed out shows nothing to the
  * next person who has the network.
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
@@ -171,6 +186,18 @@ export interface OfflineData {
   close(): void;
   /** Called when the status or the pending count changes. */
   onChange(listener: () => void): () => void;
+  /**
+   * Settles when the copy answers the page's calls, also those about entries that
+   * the app's users keep together, or when no copy answers them for now. Wait for
+   * it before the first call of an app that has no data proxy.
+   */
+  readonly ready: Promise<void>;
+  /**
+   * Called when an entry that the app's users keep together, a name or the list of
+   * refused changes differs from before, by a sync or by any tab of the app. Read
+   * the entries on the page again.
+   */
+  onEntries(listener: () => void): () => void;
 }
 
 const ROUND_EVERY_MS = 60_000;
@@ -186,6 +213,12 @@ const SIGN_OUT_ACK_MS = 2_000;
 /** How long a tab waits for the answer once acknowledged: the worker's 30-second deadline, plus five. */
 const SIGN_OUT_ANSWER_MS = 35_000;
 const ACCESS_EVERY_MS = 15 * 60_000;
+/** How long a page waits for the session's answer before it shows the remembered member's copy. */
+const SHOW_AFTER_MS = 1_000;
+/** How long the end of a session waits for the tab that holds the copy. */
+const END_WAIT_MS = 5_000;
+/** A browser reports one return to a page twice, as shown and as focused. */
+const ONE_RETURN_MS = 1_000;
 
 type Relay =
   | { kind: "request"; id: string; request: OfflineRequest }
@@ -193,6 +226,14 @@ type Relay =
   | { kind: "pending"; pending: number }
   | { kind: "status"; status: OfflineStatus }
   | { kind: "visible" }
+  /** The copy answers every call now, as {@link OfflineData.ready} says. */
+  | { kind: "ready" }
+  /** A person came back to a tab that does not lead. */
+  | { kind: "returned" }
+  /** The leader's worker reports changed entries. */
+  | { kind: "entries" }
+  /** A page's probe named nobody or another member. */
+  | { kind: "session-ended" }
   /**
    * A tab that just opened asks the leader for its pending count and status,
    * and names the tables that its version of the app declares. An app built
@@ -207,12 +248,13 @@ type Relay =
   | { kind: "wiped" };
 
 /**
- * The paths the copy may answer: the row API and the common-record API. The
+ * The paths the copy may answer: the row API, the entries that the app's users
+ * keep together, and the common-record API. The
  * worker still answers null for a path here that it does not serve. A call to
  * any other path, such as a file upload, goes to the data proxy with its body
  * unread.
  */
-const COPY_PATHS = /^\/*(app-data\/db\/[^/?#]+|data\/(records|labels))([/?#]|$)/;
+const COPY_PATHS = /^\/*(app-data\/db\/[^/?#]+|app-data\/sets|data\/(records|labels))([/?#]|$)/;
 
 function toResponse(answer: OfflineAnswer): Response {
   return new Response(JSON.stringify(answer.body), {
@@ -435,30 +477,82 @@ export async function drainRememberedCopy(
 }
 
 export async function openOfflineData(options: OpenOfflineDataOptions): Promise<OfflineData> {
-  const { appId, declaration } = offlineApp(options.manifest);
-  const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
+  // Refuses a manifest that asks for no copy, before the client touches any storage.
+  const { appId } = offlineApp(options.manifest);
+  const asking = probeSession(options.basePath, fetchOf(options));
+  const remembered = await rememberedMember(appId).catch(() => null);
+  const keepsCopies = typeof navigator !== "undefined" && !!navigator.locks;
+  const upstream = { origin: location.origin, sessionBase: `${options.basePath}/api/session` };
+  const remember = (userId: string) =>
+    rememberMember(appId, {
+      userId,
+      manifest: offlineManifest(options.manifest),
+      basePath: options.basePath,
+      proxyPath: options.proxyPath,
+      workerUrl: new URL(options.workerUrl, location.href).href,
+      upstream,
+    }).catch(() => {});
+
+  const copy = remembered && keepsCopies ? await openCopy(options, remembered) : null;
+  const first = copy ? await Promise.race([asking, later(SHOW_AFTER_MS)]) : await asking;
+  const own = (probe: Probe) => probe.kind === "member" && probe.userId === remembered?.userId;
+  if (copy && (!first || first.kind === "unreachable")) {
+    copy.show();
+    void asking.then(async (probe) => {
+      if (probe.kind === "unreachable") return;
+      if (probe.kind !== "member" || !own(probe)) return copy.end();
+      copy.show(probe.access);
+      await remember(probe.userId);
+    });
+    return copy.data;
+  }
+  if (!first || first.kind !== "member") {
+    void copy?.end();
+    return withoutCopy(options, first?.kind === "signed-out" && remembered !== null);
+  }
+  if (!keepsCopies) return withoutCopy(options, false);
+  const { userId, access } = first;
+  if (copy && own(first)) {
+    await remember(userId);
+    copy.show(access);
+    return copy.data;
+  }
+  // The browser forgets the other member only after the entries of other people
+  // left that member's copy.
+  await copy?.end();
+  await remember(userId);
+  const fresh = await openCopy(options, { userId, upstream, access });
+  fresh.show();
+  return fresh.data;
+}
+
+const later = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));
+
+const fetchOf = (options: OpenOfflineDataOptions) =>
+  options.fetch ?? globalThis.fetch.bind(globalThis);
+
+/** A call to the app's data proxy. */
+function onlineOf(options: OpenOfflineDataOptions) {
+  const fetchImpl = fetchOf(options);
   const proxyBase = `${options.basePath}/${options.proxyPath.replace(/^\/+|\/+$/g, "")}`;
-  const online = (path: string, init?: RequestInit) =>
+  return (path: string, init?: RequestInit) =>
     fetchImpl(`${proxyBase}/${path.replace(/^\/+/, "")}`, { credentials: "same-origin", ...init });
+}
 
+/** The client of a page that shows no copy: every call goes to the data proxy. */
+function withoutCopy(options: OpenOfflineDataOptions, signedOut: boolean): OfflineData {
+  const { appId, declaration } = offlineApp(options.manifest);
   const listeners = new Set<() => void>();
-  const changed = () => listeners.forEach((l) => l());
-  let status: OfflineStatus = "online-only";
-  let pending = 0;
-  let persisted = false;
-
-  const onlineOnly: OfflineData = {
-    fetch: online,
+  let status: OfflineStatus = signedOut ? "signed-out" : "online-only";
+  return {
+    fetch: onlineOf(options),
     get status() {
       return status;
     },
-    pendingChanges: () => pending,
-    get persisted() {
-      return persisted;
-    },
+    pendingChanges: () => 0,
+    persisted: false,
     sync: async () => "not-leader",
     async signOut(opts = {}) {
-      if (status === "storage-unavailable") return { wiped: true, pending: 0 };
       const remembered = await rememberedMember(appId).catch(() => null);
       if (!remembered || typeof navigator === "undefined" || !navigator.locks) {
         return { wiped: true, pending: 0 };
@@ -477,7 +571,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       );
       if (result.wiped && status !== "online-only") {
         status = "online-only";
-        changed();
+        listeners.forEach((listener) => listener());
       }
       return bare(result);
     },
@@ -486,34 +580,66 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    ready: Promise.resolve(),
+    onEntries: () => () => {},
   };
+}
 
-  const probe = await probeSession(options.basePath, fetchImpl);
-  if (probe.kind === "signed-out") {
-    if (await rememberedMember(appId).catch(() => null)) status = "signed-out";
-    return onlineOnly;
-  }
-  if (typeof navigator === "undefined" || !navigator.locks) return onlineOnly;
-  let userId: string;
+/** One member's copy in this tab. */
+interface OpenCopy {
+  readonly data: OfflineData;
+  /**
+   * The page shows the copy from now on, and its rounds begin. `access` is the
+   * answer of the session probe, which the copy checks common records against.
+   */
+  show(access?: unknown): void;
+  /**
+   * The session belongs to nobody or to another member. This tab shows nothing of
+   * the copy any more, and the entries of other people leave it.
+   */
+  end(): Promise<void>;
+}
+
+/** A promise that the code around it settles. A second call changes nothing. */
+function signal(): { readonly settled: Promise<void>; settle(): void } {
+  let settle = () => {};
+  const settled = new Promise<void>((resolve) => (settle = resolve));
+  return { settled, settle: () => settle() };
+}
+
+/** Open a member's copy, or follow the tab that holds it open. */
+async function openCopy(
+  options: OpenOfflineDataOptions,
+  { userId, upstream, access: first }: { userId: string; upstream: SyncUpstream; access?: unknown },
+): Promise<OpenCopy> {
+  const { appId, declaration } = offlineApp(options.manifest);
+  const fetchImpl = fetchOf(options);
+  const online = onlineOf(options);
+  const listeners = new Set<() => void>();
+  const changed = () => listeners.forEach((l) => l());
+  const entryListeners = new Set<() => void>();
+  const entriesChanged = () => entryListeners.forEach((l) => l());
+  let status: OfflineStatus = "online-only";
+  let pending = 0;
+  let persisted = false;
   /** The probe's latest answer, which a new worker opens with; none opens with the replica's. */
-  let access: unknown;
-  let upstream: SyncUpstream;
-  if (probe.kind === "member") {
-    ({ userId, access } = probe);
-    upstream = { origin: location.origin, sessionBase: `${options.basePath}/api/session` };
-    await rememberMember(appId, {
-      userId,
-      manifest: offlineManifest(options.manifest),
-      basePath: options.basePath,
-      proxyPath: options.proxyPath,
-      workerUrl: new URL(options.workerUrl, location.href).href,
-      upstream,
-    }).catch(() => {});
-  } else {
-    const remembered = await rememberedMember(appId).catch(() => null);
-    if (!remembered) return onlineOnly;
-    ({ userId, upstream } = remembered);
-  }
+  let access = first;
+  /** Whether the page shows the copy. Until then it makes no round. */
+  let shown = false;
+  /** Set when the session ended: the tab asks the copy nothing and never leads again. */
+  let ending = false;
+  let ended = false;
+  /** Settles when this tab knows whether a tab holds the copy open. */
+  const opened = signal();
+  const ready = signal();
+  /** Whether the app's users keep entries together, in the tables that this tab knows. */
+  const keepsShared = () => (tables.shared?.length ?? 0) > 0;
+  /** Whether the copy holds such entries and nothing else, as its worker says. */
+  let sharedAlone = false;
+  /** When a person last came back, or opened the page. */
+  let returnedAt = 0;
+  /** Whether this tab leads and has said that the copy answers every call. */
+  let answersAll = false;
   /** The tables of this tab's version of the app, and of each tab that opened after it. */
   let tables: AppSyncableDeclaration = declaration;
   let accessAskedAt = Date.now();
@@ -585,9 +711,11 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   /**
    * Ask the probe for the app's access again, at most every fifteen minutes,
-   * so a copy that stays open learns a changed install.
+   * so a copy that stays open learns a changed install. Shared entries alone
+   * need no such access.
    */
   async function refreshAccess(): Promise<void> {
+    if (sharedAlone) return;
     if (Date.now() - accessAskedAt < (options.accessRefreshMs ?? ACCESS_EVERY_MS)) return;
     accessAskedAt = Date.now();
     const fresh = await probeSession(options.basePath, fetchImpl);
@@ -598,7 +726,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   }
 
   async function round(): Promise<SyncOutcome | "not-leader"> {
-    if (!leader || !worker) return "not-leader";
+    if (!leader || !worker || !shown) return "not-leader";
     roundsRunning++;
     try {
       await refreshAccess();
@@ -612,6 +740,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       return outcome;
     } finally {
       roundsRunning--;
+      // An app that waits for entries learns that none came.
+      nowReady();
       if (roundsRunning === 0 && roundAgain) {
         // A notice arrived during the round, which may have missed its change.
         roundAgain = false;
@@ -642,7 +772,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   /** Ask the leader's worker to hold the notice connection, or to close it. */
   function wantNotices(on: boolean): void {
-    if (!leader || !worker || on === noticesOn) return;
+    if (!leader || !worker || !shown) return;
+    on &&= !sharedAlone;
+    if (on === noticesOn) return;
     noticesOn = on;
     if (!on) covered = false;
     worker.postMessage({ type: "notices", on } satisfies WorkerCommand);
@@ -674,10 +806,40 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     return typeof document === "undefined" || document.visibilityState === "visible";
   }
 
+  /**
+   * Asked in the background: Firefox asks the person before it answers, and
+   * the copy works either way.
+   */
+  function askToPersist(): void {
+    void Promise.resolve()
+      .then(() => navigator.storage?.persist?.())
+      .then(
+        (granted) => {
+          persisted = granted === true;
+          changed();
+        },
+        () => {},
+      );
+  }
+
+  /** The copy answers now, in this tab and in every other. */
+  function nowReady(): void {
+    ready.settle();
+    answersAll = true;
+    if (leader && !closed) channel.postMessage({ kind: "ready" } satisfies Relay);
+  }
+
   async function lead(): Promise<void> {
+    await openWorker();
+    opened.settle();
+    if (!leader) ready.settle();
+  }
+
+  async function openWorker(): Promise<void> {
     worker = new Worker(options.workerUrl, { type: "module" });
     const openedWith = tables;
-    const opened = new Promise<WorkerEvent>((resolve) => {
+    const openedAccess = access;
+    const opening = new Promise<WorkerEvent>((resolve) => {
       // A close() during the open ends the wait, or the lock stays held.
       abandonOpen = () => resolve({ type: "failed", error: "closed" });
       worker!.onmessage = (event: MessageEvent<WorkerEvent>) => {
@@ -691,6 +853,18 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
         } else if (data.type === "notice-coverage") {
           covered =
             noticesOn && data.channels.includes(appId) && data.channels.includes(DRIVE_CHANNEL);
+        } else if (data.type === "entries-changed") {
+          if (data.loaded) nowReady();
+          entriesChanged();
+          channel.postMessage({ kind: "entries" } satisfies Relay);
+        } else if (data.type === "shared-alone") {
+          sharedAlone = data.alone;
+          wantNotices(copyShown());
+        } else if (data.type === "removed") {
+          // The worker deleted the copy, so a new one loads what the cloud holds.
+          setPending(0);
+          channel.postMessage({ kind: "pending", pending: 0 } satisfies Relay);
+          void reopen();
         } else if (data.type === "pending") {
           setPending(data.pending);
           channel.postMessage({ kind: "pending", pending: data.pending } satisfies Relay);
@@ -719,7 +893,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
           }
         : {}),
     } satisfies WorkerCommand);
-    const result = await opened;
+    const result = await opening;
     abandonOpen = null;
     if (closed || result.type === "failed") {
       worker?.terminate();
@@ -737,21 +911,51 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       // A tab greeted while the worker opened.
       worker.postMessage({ type: "tables", declaration: tables } satisfies WorkerCommand);
     }
+    if (access !== openedAccess) tellAccess();
     leader = true;
     setStatus("offline-ready");
+    if (result.type === "opened") {
+      sharedAlone = result.sharedAlone;
+      if (result.loaded) nowReady();
+    }
+    if (shown) begin();
+  }
+
+  function tellAccess(): void {
+    worker?.postMessage({ type: "access", access } satisfies WorkerCommand);
+  }
+
+  /** The leader's rounds begin. */
+  function begin(): void {
+    returnedAt = Date.now();
     void round();
     wantNotices(copyShown());
+    if (tick) clearInterval(tick);
     tick = setInterval(() => {
       // A copy with no visible tab makes no exchange and holds no connection.
-      const shown = copyShown();
-      wantNotices(shown);
+      const inView = copyShown();
+      wantNotices(inView);
       // The cloud sends no second notice for a change that a failed round
       // missed, and none for a change this copy has not sent.
-      if (shown && (!covered || !settled || pending > 0)) void round();
+      if (inView && ((!covered && !sharedAlone) || !settled || pending > 0)) void round();
     }, roundEveryMs);
   }
 
+  /** A person came back to this page or to another tab of the app. */
+  function returned(): void {
+    if (!keepsShared() || Date.now() - returnedAt < ONE_RETURN_MS) return;
+    returnedAt = Date.now();
+    if (leader) void noticeRound();
+    else if (shown && !closed) channel.postMessage({ kind: "returned" } satisfies Relay);
+  }
+
+  /** The entries of other people leave the copy that this tab's worker holds. */
+  async function closeShared(): Promise<void> {
+    if (leader && worker) await ask({ type: "session-ended", id: nextId++ });
+  }
+
   async function localAnswer(request: OfflineRequest): Promise<OfflineAnswer | null> {
+    if (ending) return null;
     if (leader && worker) {
       const event = await ask({ type: "request", id: nextId++, request });
       const answer = event.type === "answer" ? event.answer : null;
@@ -777,6 +981,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   channel.onmessage = async (event: MessageEvent<Relay>) => {
     const msg = event.data;
+    const fromLeader = ["pending", "status", "ready"].includes(msg.kind);
+    if (!leader && fromLeader) opened.settle();
     if (msg.kind === "request" && leader) {
       const answer = await localAnswer(msg.request);
       // A close() while the worker held the call closed the channel, and a
@@ -789,11 +995,24 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     } else if (msg.kind === "pending") {
       setPending(msg.pending);
       // A follower that hears the leader knows the copy is open.
-      if (!leader && status === "online-only") setStatus("offline-ready");
+      if (!leader && status === "online-only" && !ending) setStatus("offline-ready");
+      // A leader of an earlier release says nothing else.
+      if (!leader && !keepsShared()) ready.settle();
     } else if (msg.kind === "status" && !leader) {
-      setStatus(msg.status);
+      if (!ending) setStatus(msg.status);
+    } else if (msg.kind === "ready") {
+      ready.settle();
+    } else if (msg.kind === "entries") {
+      entriesChanged();
+    } else if (msg.kind === "returned") {
+      if (leader) returned();
+    } else if (msg.kind === "session-ended") {
+      if (!leader || !keepsShared()) return;
+      await closeShared();
+      if (!closed) setStatus("signed-out");
     } else if (msg.kind === "wiped") {
       wiped = true;
+      ready.settle();
       setStatus("online-only");
     } else if (msg.kind === "visible") {
       lastVisible = Date.now();
@@ -803,6 +1022,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       if (!leader) return;
       channel.postMessage({ kind: "pending", pending } satisfies Relay);
       channel.postMessage({ kind: "status", status } satisfies Relay);
+      if (answersAll) channel.postMessage({ kind: "ready" } satisfies Relay);
     } else if (msg.kind === "sign-out" && leader) {
       channel.postMessage({ kind: "sign-out-ack", id: msg.id } satisfies Relay);
       const result = await wipe(msg.discardPending);
@@ -859,9 +1079,13 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       lastVisible = Date.now();
       wantNotices(true);
       channel.postMessage({ kind: "visible" } satisfies Relay);
+      returned();
     }
   };
-  if (typeof window !== "undefined") window.addEventListener("online", onOnline);
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", onOnline);
+    window.addEventListener("focus", returned);
+  }
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
   // A visible follower tells the leader so twice a round, so a leader whose
   // own tab is hidden keeps its rounds going. A tab that opens in front fires
@@ -873,36 +1097,27 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   // The lock's callback runs when this tab becomes the leader, now or after
   // the current leader closes, and holds the lock until close.
   void navigator.locks.request(name, async () => {
-    if (closed || wiped) return;
+    if (closed || wiped || ended) return;
     // A sign-out since this tab opened deleted the copy; the next page load
     // opens it again.
     const wipes = await wipeCount(appId, userId).catch(() => wipesAtOpen);
     if (wipes > wipesAtOpen) {
       wiped = true;
+      opened.settle();
+      ready.settle();
       setStatus("online-only");
       return;
     }
-    if (closed) return;
+    if (closed || ended) return;
+    const released = new Promise<void>((resolve) => (release = resolve));
     await lead();
-    if (!leader) return;
-    await new Promise<void>((resolve) => (release = resolve));
+    if (leader) await released;
   });
-  // Asked in the background: Firefox asks the person before it answers, and
-  // the copy works either way.
-  void Promise.resolve()
-    .then(() => navigator.storage?.persist?.())
-    .then(
-      (granted) => {
-        persisted = granted === true;
-        changed();
-      },
-      () => {},
-    );
   // A follower learns the copy is open from the leader's answer; until then
   // its calls go online.
   channel.postMessage({ kind: "hello", declaration } satisfies Relay);
 
-  return {
+  const data: OfflineData = {
     async fetch(path, init) {
       if (!COPY_PATHS.test(path)) return online(path, init);
       const request = await toOfflineRequest(path, init);
@@ -944,7 +1159,10 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       if (roundTimer) clearTimeout(roundTimer);
       if (tick) clearInterval(tick);
       clearInterval(beat);
-      if (typeof window !== "undefined") window.removeEventListener("online", onOnline);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", onOnline);
+        window.removeEventListener("focus", returned);
+      }
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisibility);
       }
@@ -952,12 +1170,58 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       abandonOpen?.();
       leader = false;
       status = "online-only";
+      opened.settle();
+      ready.settle();
       channel.close();
       release?.();
     },
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    ready: ready.settled,
+    onEntries(listener) {
+      entryListeners.add(listener);
+      return () => entryListeners.delete(listener);
+    },
+  };
+
+  return {
+    data,
+    show(answer) {
+      if (answer !== undefined) {
+        access = answer;
+        accessAskedAt = Date.now();
+        // A worker that is still opening hears of it after that.
+        if (leader) tellAccess();
+      }
+      if (shown || closed) return;
+      shown = true;
+      askToPersist();
+      if (leader) begin();
+    },
+    async end() {
+      if (ending || closed) return;
+      ending = true;
+      if (keepsShared()) {
+        channel.postMessage({ kind: "session-ended" } satisfies Relay);
+        await Promise.race([opened.settled, later(END_WAIT_MS)]);
+        await closeShared();
+      }
+      ended = true;
+      if (closed) return;
+      dropWorker("session ended");
+      abandonOpen?.();
+      leader = false;
+      if (roundTimer) clearTimeout(roundTimer);
+      if (tick) clearInterval(tick);
+      clearInterval(beat);
+      pending = 0;
+      setStatus("signed-out");
+      opened.settle();
+      ready.settle();
+      release?.();
+      entriesChanged();
     },
   };
 }

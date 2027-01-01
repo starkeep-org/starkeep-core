@@ -204,7 +204,7 @@ export interface ChannelsRound {
 }
 
 /** Whether the app's installed access, as far as the copy knows it, names any common data. */
-function mayUseCommonData(node: BrowserNode): boolean {
+export function mayUseCommonData(node: BrowserNode): boolean {
   const common = node.commonRecords;
   return !common || common.grants().readableTypes.size > 0 || common.declaredLabelKeys().size > 0;
 }

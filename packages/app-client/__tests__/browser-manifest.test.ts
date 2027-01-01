@@ -31,7 +31,23 @@ describe("offlineApp", () => {
   it("refuses a manifest with the flag and no tables", () => {
     expect(() =>
       offlineApp({ id: "dice", infraRequirements: { offline: { replica: true } } }),
-    ).toThrow("dice's manifest declares no appSpecificSyncable tables.");
+    ).toThrow("dice's manifest declares no appSpecificSyncable tables");
+  });
+
+  it("answers the marked shared tables, also for an app without tables of its own", () => {
+    const appSharedData = {
+      tables: [
+        { name: "games", changeBy: "everyone", offline: true, columns: [] },
+        { name: "messages", changeBy: "everyone", columns: [] },
+      ],
+    } as never;
+    const manifest = {
+      id: "league",
+      infraRequirements: { appSharedData, offline: { replica: true } },
+    };
+    const shared = [expect.objectContaining({ name: "games" })];
+    expect(offlineApp(manifest)).toEqual({ appId: "league", declaration: { tables: [], shared } });
+    expect(offlineApp(offlineManifest(manifest)).declaration.shared).toEqual(shared);
   });
 
   it("answers the app's id and tables for a manifest with the flag", () => {
@@ -55,6 +71,26 @@ describe("withTablesOf", () => {
     tables: [{ name: "tasks", columns: [id, title, due], indexes: [byDue] }, lists],
     files: true,
   };
+
+  it("adds the shared tables and fields of a newer version", () => {
+    const games = { name: "games", changeBy: "everyone", offline: true, columns: [id] } as const;
+    const held = { tables: [], shared: [games] } as never;
+    const other = {
+      tables: [],
+      shared: [
+        { ...games, columns: [id, title] },
+        { ...lists, changeBy: "author", offline: true },
+      ],
+    } as never;
+    expect(withTablesOf(older, other)).toEqual({
+      ...older,
+      ...(other as object),
+      tables: older.tables,
+      files: false,
+    });
+    expect(withTablesOf(held, other)).toMatchObject(other);
+    expect(withTablesOf(other, held)).toBe(other);
+  });
 
   it("adds the fields, indexes, tables and files of a newer version", () => {
     expect(withTablesOf(older, newer)).toEqual(newer);

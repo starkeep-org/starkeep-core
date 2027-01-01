@@ -56,6 +56,7 @@ export {
 } from "./vault";
 export {
   type Person,
+  type ServerCaller,
   type SharedDataCaller,
   type SharedDataRefusal,
   type SharedDataResult,
