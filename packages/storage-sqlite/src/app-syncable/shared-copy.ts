@@ -310,7 +310,8 @@ export function endClosedCopies(db: RawDatabase): string[] {
       if (!hasWaiting(db, appId, setId)) endSharedCopy(db, appId, setId);
     }
   });
-  // Also without a copy: the program may have ended between a removal and this step.
+  // Also without a copy: the program may have ended between a removal and this step,
+  // and a second instance of this module in the program keeps its own `emptyLogs`.
   emptyLogs.delete(db);
   emptyLog(db);
   return [...new Set(copies.map(({ appId }) => appId))];
