@@ -19,7 +19,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { appendFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, renameSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import {
   chmod,
   mkdtemp,
@@ -1134,6 +1134,39 @@ it("stays up when a store without links gives up on a watched file halfway", asy
     expect(await uncaughtDuring(async () => void (await n.restart()))).toEqual([]);
     expect(n.objects.putStream).toHaveBeenCalled();
   } finally {
+    await n.cleanup();
+  }
+});
+
+it("stays up when a watched file vanishes before a store without links reads it", async () => {
+  const n = await node();
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const path = join(n.dir, "vanishes.bin");
+    await writeFile(path, "bytes");
+    let opened = 0;
+    // The first read hashes the file, and the second sends it to the store.
+    disk.beforeHash = (file) => {
+      if (++opened === 2) unlinkSync(file);
+    };
+    Object.assign(n.objects, { putSymlink: undefined });
+    let failure: unknown;
+    vi.spyOn(n.objects, "putStream").mockImplementation(async (_key, body) => {
+      // A store may ask the network first, and read the file later.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await body
+        .getReader()
+        .read()
+        .catch((error: unknown) => {
+          failure = error;
+          throw error;
+        });
+    });
+    expect(await uncaughtDuring(async () => void (await n.restart()))).toEqual([]);
+    expect(failure).toMatchObject({ code: "ENOENT" });
+  } finally {
+    disk.beforeHash = undefined;
+    log.mockRestore();
     await n.cleanup();
   }
 });

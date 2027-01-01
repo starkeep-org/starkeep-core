@@ -346,6 +346,9 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       return;
     }
     const stream = createReadStream(filePath);
+    // `from` listens for an error only from the store's first read on. That read
+    // still fails with an earlier error, such as a file that vanished.
+    stream.on("error", () => {});
     try {
       // Not `Readable.toWeb`, whose cancel can end the process: see `getStream`
       // in packages/storage-fs/src/adapter.ts.
