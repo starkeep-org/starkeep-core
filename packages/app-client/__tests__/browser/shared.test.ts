@@ -158,6 +158,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await control("hold-session", { ms: 0 });
+  await control("hold-exchanges", { ms: 0 });
   await control("offline", { offline: false });
   await control("account-apps", { apps: "all" });
   await control("fail-exchanges", { count: 0 });
@@ -520,6 +521,42 @@ describe("an opening in a second tab", () => {
       const ready = copy.ready.then(() => true);
       expect(await Promise.race([ready, wait(10_000)])).toBe(true);
     } finally {
+      free();
+    }
+  });
+});
+
+describe("a sync that the app asks for", () => {
+  it("ends after a change of a second tab reached the cloud", async () => {
+    await inStep(await readyPage());
+    const second = await readyPage();
+    await add(second, "g1", "Final");
+    expect(await second.sync()).toBe("complete");
+    expect(await cloudTitles()).toEqual(["Final"]);
+  });
+
+  it("ends after a change that came during another sync reached the cloud", async () => {
+    const copy = await readyPage();
+    await copy.sync();
+    await control("hold-exchanges", { ms: 800 });
+    const first = copy.sync();
+    await wait(300);
+    await add(copy, "g1", "Final");
+    expect(await copy.sync()).toBe("complete");
+    expect(await cloudTitles()).toEqual(["Final"]);
+    await first;
+  });
+
+  it("ends without an answer when the tab that holds the copy is silent", async () => {
+    const free = await holdCopy();
+    const silent = new BroadcastChannel(`starkeep-offline:${APP}:${SAM}`);
+    try {
+      const copy = await page();
+      silent.postMessage({ kind: "status", status: "offline-ready" });
+      await until(() => copy.status === "offline-ready");
+      expect(await Promise.race([copy.sync(), wait(10_000)])).toBe("not-leader");
+    } finally {
+      silent.close();
       free();
     }
   });

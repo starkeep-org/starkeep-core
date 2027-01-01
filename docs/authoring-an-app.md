@@ -2015,12 +2015,13 @@ data.onEntries(() => render());
 - A copy syncs at the opening, two seconds after a change and when the person returns
   to a tab. An app that keeps shared entries alone sends nothing else, so an open page
   shows another person's change at the next return. `data.sync()` runs a sync for a
-  refresh button.
+  refresh button, also from a second tab.
 - The entries leave the browser when the person may no longer use the app, signs out,
   or when another person signs in.
 - Files and everything about groups need your app's server and a connection. Call
   `data.sync()` before a route of your server that reads an entry which the person may
-  just have changed, and again after a route that changes one.
+  just have changed, and again after a route that changes one. Go on when the answer is
+  `complete`. With any other answer, the cloud may not have the change yet.
 
 `test-apps/league` is the worked example.
 
