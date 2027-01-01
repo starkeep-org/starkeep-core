@@ -13,9 +13,12 @@ import {
   type SharedEntry,
   type SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createAppSpecificFactory } from "@starkeep/common-data-api";
 import type { RawDatabase } from "@starkeep/storage-adapter";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   SqliteSharedEntryApplier,
   buildSharedRequest,
@@ -24,6 +27,7 @@ import {
   dropSharedCopies,
   endClosedCopies,
   getSharedNamespace,
+  removeSharedCopies,
   listSharedRefusals,
   sharedCopyAccess,
   sharedCopyTableName,
@@ -726,6 +730,60 @@ describe("two sets of one app", () => {
     expect(all(TEAM)).toEqual([[], [], null, []]);
     expect(all(ANNA).slice(0, 2)).toEqual([[], []]);
     expect(refusals()).toEqual([]);
+  });
+});
+
+describe("the database file after the end of a copy", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "starkeep-copy-"));
+    db = openStore(join(dir, "data.db"));
+    installShared(db, TABLES);
+    anna = entriesOf(db, { personId: "anna", mayDeleteAny: false }, clock);
+    const news = Array.from({ length: 150 }, (_, n) => cloudEntry(`z${n}`, `Zucchini ${n}`));
+    const people = { users: [{ id: "ben", name: "Ben Quist" }], authors: [] };
+    take(answerWith({ news, people, data: { todos: "a", results: "a" } }));
+    expect(left()).toEqual(["Quist", "Zucchini"]);
+  });
+  afterEach(() => {
+    (db as unknown as { close(): void }).close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Which words of other people the file and the log beside it hold. */
+  const left = () => {
+    const bytes = ["data.db", "data.db-wal"].map((name) => readFileSync(join(dir, name), "latin1"));
+    return ["Quist", "Zucchini"].filter((word) => bytes.join().includes(word));
+  };
+
+  it("holds nothing of other people when the cloud refuses the app", () => {
+    takeSharedRefusal(db, ANNA);
+    expect(left()).toEqual([]);
+  });
+
+  it("holds nothing of other people when the person lost the set", () => {
+    take({ member: [], sets: [] });
+    expect(left()).toEqual([]);
+  });
+
+  it("holds no entry of deleted data, also beside a waiting change", async () => {
+    await anna.insertRow("todos", { id: "9", title: "Eggs" });
+    take(answerWith({ data: { todos: "b", results: "b" } }));
+    expect(left()).toEqual(["Quist"]);
+    expect(storedRow(db, "todos", "9")).toMatchObject({ title: "Eggs" });
+  });
+
+  it("holds nothing after the next start when the program ended right after the removal", () => {
+    removeSharedCopies(db, APP);
+    expect(left()).not.toEqual([]);
+    endClosedCopies(db);
+    expect(left()).toEqual([]);
+  });
+
+  it("holds nothing after a sign-out when an update of the app took the last mark away", () => {
+    installShared(db, [sharedTable("todos", "everyone")]);
+    expect(endClosedCopies(db)).toEqual([APP]);
+    expect(left()).toEqual([]);
   });
 });
 

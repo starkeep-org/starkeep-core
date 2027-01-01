@@ -50,6 +50,7 @@ import { noteAuthors, peopleToAsk, takePeople } from "./shared-people.js";
 import {
   addSharedRefusal,
   copiedTables,
+  emptyLog,
   endDeletedEntries,
   endSharedCopy,
   keepOnlyTables,
@@ -207,7 +208,8 @@ export function takeSharedAnswer(
 ): SharedAnswerOutcome {
   const { appId, setId, personId } = owner;
   if ("error" in answer) return NOTHING;
-  return whole(db, () => {
+  let ended = false;
+  const outcome = whole(db, (): SharedAnswerOutcome => {
     const copy = readSharedCopy(db, appId, setId);
     if (copy?.copyId !== sent.copyId || copy.personId !== personId) return NOTHING;
     if (getAppSyncableNamespace(db, appId) === null) return NOTHING;
@@ -218,6 +220,7 @@ export function takeSharedAnswer(
     const member = answer.member.find(({ id }) => id === setId);
     if (member === undefined) {
       endSharedCopy(db, appId, setId);
+      ended = true;
       return { changed: true, moved: false, more: false };
     }
     const mayDeleteAny = member.mayDeleteAny === true;
@@ -238,6 +241,7 @@ export function takeSharedAnswer(
       (name) => (data[name] ?? FIRST_DATA_ID) !== (copy.data[name] ?? FIRST_DATA_ID),
     );
     for (const name of deleted) endDeletedEntries(db, appId, setId, name);
+    ended = deleted.length > 0;
     const take = new AnswerTaker(db, owner, sent, clock, copy.lastGivenTime);
     for (const one of part.answers) {
       const table = tables.get(one.table);
@@ -273,6 +277,8 @@ export function takeSharedAnswer(
       more: part.more || sent.rest || take.putOff || (newAuthor && !sent.people),
     };
   });
+  if (ended) emptyLog(db);
+  return outcome;
 }
 
 /** The cloud refused the app to the person, so the copies of all its sets leave the computer. */
@@ -280,6 +286,7 @@ export function takeSharedRefusal(db: RawDatabase, owner: SharedCopyOwner): bool
   if (copiedTables(db, owner.appId).length === 0) return false;
   if (readSharedCopy(db, owner.appId, owner.setId)?.notAllowed) return false;
   removeSharedCopies(db, owner.appId, owner);
+  emptyLog(db);
   return true;
 }
 
