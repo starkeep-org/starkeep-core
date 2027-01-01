@@ -3,7 +3,7 @@
  * (STA-675). The worker's own code runs in this process over Node's SQLite driver, and
  * the key, which needs a browser's storage, is a stand-in.
  */
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
 import {
@@ -163,4 +163,40 @@ it("keeps the entries while the app's server cannot tell (ACCESS-1248)", async (
   says = { registration: 503, exchange: 401 };
   expect(await sync()).toBe("offline");
   expect(await titles()).toEqual(["Final"]);
+});
+
+it("lets the person give a waiting change up at a sign-out in an outage of the sign-in service (ACCESS-1247)", async () => {
+  await ask("POST", "db/games", { row: { id: "g3", title: "Too late" } });
+  says = { registration: 503, exchange: 401, code: "SESSION_UNKNOWN" };
+  const answer = await signOut();
+  expect(answer).toMatchObject({ wiped: false, pending: 1, outcome: "failed" });
+  expect(answer).not.toHaveProperty("refused");
+  expect(await signOut(true)).toMatchObject({ wiped: true, pending: 1 });
+});
+
+describe("a sign-out after an earlier sync lost a change", () => {
+  beforeEach(async () => {
+    const kim = entries.as(APP, { personId: "kim", mayDeleteAny: false });
+    await kim.add("games", { id: `g-${(ids += 1)}`, title: "Semi-final" });
+    await sync();
+    const { rows } = (await ask("GET", "db/games"))!.body;
+    const where = {
+      id: (rows!.find(({ title }) => title === "Semi-final") as { id?: string }).id!,
+    };
+    await ask("PATCH", "db/games", { where, patch: { title: "Third place" } });
+    await kim.remove("games", where);
+    await sync();
+  });
+
+  it("names the change until the person gives it up (ACCESS-243)", async () => {
+    expect(await signOut()).toMatchObject({ wiped: false, pending: 1 });
+    expect(await signOut()).toMatchObject({ wiped: false, pending: 1 });
+    expect(await signOut(true)).toMatchObject({ wiped: true, pending: 1 });
+  });
+
+  it("asks nothing after the person closed the line (ACCESS-243)", async () => {
+    const { refused } = (await ask("GET", "refused"))!.body;
+    await ask("DELETE", `refused/${(refused![0] as { id?: string }).id}`);
+    expect(await signOut()).toMatchObject({ wiped: true, pending: 0 });
+  });
 });

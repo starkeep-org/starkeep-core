@@ -26,6 +26,7 @@ import {
   unsafeNamedPerson,
 } from "./session.js";
 import { readAppAccess, registerBrowserKey } from "../browser-keys.js";
+import { SESSION_UNKNOWN } from "../session-unknown.js";
 
 export interface SessionRouteOptions {
   appId: string;
@@ -242,15 +243,17 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
     const result = await registerBrowserKey(appId, { userToken: minted.token, publicKey });
     if (result.ok) return json({ keyId: result.keyId }, 200, cookies);
     // The session is good, so a 401 of the platform names a fault between the two servers.
-    const status = result.status === 401 ? 503 : result.status;
-    return json({ error: result.error }, status, cookies);
+    return result.status === 401
+      ? json({ error: result.error, code: SESSION_UNKNOWN }, 503, cookies)
+      : json({ error: result.error }, result.status, cookies);
   }
 
   /** A 503 without a cookie when the user pool is silent. The page tries again. */
   async function answering(answer: Promise<Response>): Promise<Response> {
     return answer.catch((error: unknown) => {
       if (!(error instanceof SessionUnknownError)) throw error;
-      return json({ error: "The sign-in service did not answer. Try again." }, 503);
+      const body = { error: "The sign-in service did not answer. Try again." };
+      return json({ ...body, code: SESSION_UNKNOWN }, 503);
     });
   }
 

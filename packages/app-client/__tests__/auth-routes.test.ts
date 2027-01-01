@@ -380,6 +380,7 @@ describe.each(SILENT)("while the user pool %s (ACCESS-1248)", (_, answer) => {
       ),
     ];
     expect(answers.map(({ status }) => status)).toEqual([503, 503, 503, 503]);
+    expect(await answers[3]!.json()).toMatchObject({ code: "SESSION_UNKNOWN" });
     expect(answers.flatMap(cookiesOf)).toEqual([]);
   });
 

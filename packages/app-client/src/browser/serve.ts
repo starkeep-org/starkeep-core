@@ -40,6 +40,7 @@ import {
   REGISTER_TIMEOUT_MS,
   registerKey,
   saveKeyId,
+  type Registration,
   type StoredBrowserKey,
 } from "./key.js";
 import {
@@ -330,7 +331,7 @@ function outcomeOf(err: unknown): SyncOutcome {
 }
 
 /** The key registration under way, which a round and a ticket request share. */
-let registering: Promise<"registered" | "signed-out" | "offline"> | null = null;
+let registering: Promise<Registration["status"]> | null = null;
 
 /**
  * Register the key, and remember its id. A signed-out member's registration
@@ -338,7 +339,7 @@ let registering: Promise<"registered" | "signed-out" | "offline"> | null = null;
  * hung registration never reads as a sign-out. A round and a ticket request
  * that need the key at the same time share one registration.
  */
-function register(current: Open): Promise<"registered" | "signed-out" | "offline"> {
+function register(current: Open): Promise<Registration["status"]> {
   registering ??= (async () => {
     try {
       const result = await registerKey(
@@ -545,13 +546,12 @@ type WipeResult = Omit<Extract<WorkerEvent, { type: "wiped" }>, "type" | "id">;
 async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult> {
   const current = open;
   if (!current) return { wiped: true, pending: 0 };
-  let waiting = 0;
+  /** What the person would lose with the copy. */
+  let lost = 0;
   let left: SessionEnd | null = null;
   let stay = () => {};
   let last: SyncOutcome | undefined;
-  const refusals = () => current.node.shared?.refusals() ?? [];
   try {
-    const known = new Set(refusals());
     const rounds = (async () => {
       last = await syncOnce();
       // A write that landed during the round, as from another tab, missed its
@@ -564,14 +564,13 @@ async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult
     // because the cloud holds everything in it.
     await Promise.race([rounds, new Promise((r) => (timer = setTimeout(r, wipeDeadlineMs)))]);
     clearTimeout(timer);
-    waiting = pending(current.node);
-    // A change that these rounds lost stands only on the copy's list, and the person has
-    // not read it there. An address move asks nobody, so it counts the waiting changes alone.
-    const unread = leave ? refusals().filter((id) => !known.has(id)).length : 0;
-    if (waiting + unread > 0 && !discardPending) {
+    // A refused change stands only on the copy's list, until the person closes its line.
+    // An address move asks nobody, so it counts the waiting changes alone.
+    lost = pending(current.node) + (leave ? (current.node.shared?.refusals() ?? 0) : 0);
+    if (lost > 0 && !discardPending) {
       return {
         wiped: false,
-        pending: waiting + unread,
+        pending: lost,
         ...(leave && last === "offline" ? { refused: "no-connection" as const } : {}),
         ...(last ? { outcome: last } : {}),
       };
@@ -585,7 +584,7 @@ async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult
       if (!left) {
         return {
           wiped: false,
-          pending: waiting,
+          pending: lost,
           refused: "no-connection",
           ...(last ? { outcome: last } : {}),
         };
@@ -594,14 +593,14 @@ async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult
     await removeCopy(current);
     await deleteKey(current.appId, current.userId);
     await markWiped(current.appId, current.userId);
-    return { wiped: true, pending: waiting, ...(left ? { left } : {}) };
+    return { wiped: true, pending: lost, ...(left ? { left } : {}) };
   } catch (err) {
     // Answer, or the page's sign-out never returns.
     dropNotices();
     open = null;
     return {
       wiped: false,
-      pending: waiting,
+      pending: lost,
       failed: err instanceof Error ? err.message : String(err),
       ...(left ? { left } : {}),
     };

@@ -19,6 +19,7 @@ import {
   listPeople,
   listRefusedChanges,
   listSharedEntries,
+  removeRefusedChange,
   setGroupMember,
 } from "../../src/browser/shared-data.js";
 import { newGroupId } from "../../src/group-id.js";
@@ -390,7 +391,7 @@ describe("what leaves the browser", () => {
     expect(await bytesOf(SAM)).not.toContain(run);
   });
 
-  it("is nothing while the person does not know of a change that the sign-out's own sync lost (ACCESS-243, APP-DATA-1276)", async () => {
+  it("is nothing while a change that the cloud refused stands on the list (ACCESS-243, APP-DATA-1276)", async () => {
     for (const name of ["g1", "g2"]) await inCloud(SAM, "add", name, { title: "Final" });
     const leader = await readyPage();
     const follower = await readyPage();
@@ -404,9 +405,12 @@ describe("what leaves the browser", () => {
       await control("offline", { offline: false });
       expect(await tab.signOut()).toEqual({ wiped: false, pending: 1 });
       const listed = await listRefusedChanges(APP, { copy: tab });
-      expect(listed.ok && listed.value.map(({ key }) => key["id"])).toContain(id(name));
+      if (!listed.ok) throw new Error(JSON.stringify(listed));
+      expect(listed.value.map(({ key }) => key["id"])).toEqual([id(name)]);
+      // The count stays until the person closes the line.
+      expect(await tab.signOut()).toEqual({ wiped: false, pending: 1 });
+      await removeRefusedChange(APP, listed.value[0]!.id, { copy: tab });
     }
-    // The page has heard of both losses, so the next sign-out goes on.
     expect(await leader.signOut()).toMatchObject({ wiped: true, pending: 0 });
     await expect(titles(follower)).rejects.toThrow("no entries");
   });
@@ -417,7 +421,10 @@ describe("what leaves the browser", () => {
     await inStep(copy);
     await control("sign-in-silent", { silent: true });
     await change(copy, "g1", "Big final");
-    expect(await copy.signOut()).toMatchObject({ wiped: false, pending: 1 });
+    // The app's server answers, so the app can ask the person about the change.
+    const answer = await copy.signOut();
+    expect(answer).toMatchObject({ wiped: false, pending: 1 });
+    expect(answer.refused).toBeUndefined();
     expect(await titles(copy)).toEqual(["Big final"]);
     await control("sign-in-silent", { silent: false });
     await copy.sync();
@@ -596,7 +603,7 @@ describe("the groups of a person", () => {
     expect(await copy.signOut()).toEqual({ wiped: false, pending: 1 });
     const listed = await listRefusedChanges(APP, { copy, group: garden });
     expect(listed.ok && listed.value).toHaveLength(1);
-    expect(await copy.signOut()).toMatchObject({ wiped: true, pending: 0 });
+    expect(await copy.signOut({ discardPending: true })).toMatchObject({ wiped: true, pending: 1 });
   });
 
   it("cost one question for the session and one sync at an opening, however many there are", async () => {

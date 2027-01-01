@@ -73,6 +73,11 @@ describe("registerKey", () => {
     },
   );
 
+  it("answers failed when the app's server itself says that nobody can check the session", async () => {
+    const answer = answering(503, { error: "x", code: "SESSION_UNKNOWN" });
+    expect(await registerKey("/s", "user-1", key, answer)).toEqual({ status: "failed" });
+  });
+
   it("throws for another failure, naming the status", async () => {
     await expect(
       registerKey("/s", "user-1", key, answering(400, { error: "boom" })),

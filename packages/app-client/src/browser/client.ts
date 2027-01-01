@@ -221,9 +221,8 @@ export interface OfflineData {
 export interface SignOutAnswer {
   wiped: boolean;
   /**
-   * The changes that the cloud does not have. The number includes the changes that the
-   * cloud refused during this sign-out. They stand on the list of refused changes, and
-   * the next sign-out does not count them.
+   * The changes that the cloud does not have: the waiting ones, and the ones on the list
+   * of refused changes. A sign-out deletes both.
    */
   pending: number;
   /** The app's server did not answer, so nobody was signed out. */

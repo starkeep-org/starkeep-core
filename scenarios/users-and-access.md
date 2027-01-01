@@ -2927,8 +2927,9 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > deletes the copy on sign-out, so the next open starts empty (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the changes that the cloud refuses, unless told to discard them (ACCESS-243)"
-  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is nothing while the person does not know of a change that the sign-out's own sync lost (ACCESS-243, APP-DATA-1276)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is nothing while a change that the cloud refused stands on the list (ACCESS-243, APP-DATA-1276)"
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "the groups of a person > stay at a sign-out whose own sync lost a change, also when a group with an older loss goes (ACCESS-243)"
+  # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "a sign-out after an earlier sync lost a change > names the change until the person gives it up (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > takes no change from another tab while the session ends, so none counts as done and gets lost (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > ends the session also when the browser refuses the deletion, and deletes the copy at the next sign-out (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)"
@@ -3131,6 +3132,7 @@ Scenario: [ACCESS-1245] A member whose session ended leaves no other member's en
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of other people once nobody is signed in (ACCESS-1245)"
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "an opening in a second tab > shows the entries again after a new sign-in, also in the first tab (ACCESS-1245)"
+  # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "takes the entries away at the next sync when the session ended after a registration (ACCESS-1245)"
   Given a member's session ended, and the browser holds the shared entries of an app
   And one entry has a change of the member that the cloud does not have
   When the app reaches the cloud
@@ -3143,6 +3145,8 @@ Scenario: [ACCESS-1245] A member whose session ended leaves no other member's en
 Scenario: [ACCESS-1246] A member who signs in after another person in one browser sees nothing of this person's copy
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of the first person's copy when a second person opens the app (ACCESS-1246)"
+  # Test: packages/app-client/__tests__/auth-routes.test.ts › "a sign-out while the user pool's keys cannot be read > leaves the session of another member, whom the token names (ACCESS-1246)"
+  # Note: A sign-out in the other person's tab leaves the member's session.
   Given another person left an app open in a tab of a browser, and the browser holds the shared entries that this person could read
   When the member signs in to the app in the same browser
   Then the member sees the entries that the member's own account may read
@@ -3156,6 +3160,7 @@ Scenario: [ACCESS-1247] A member who signs out of an app leaves no shared entry 
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out, after the waiting changes reached the cloud (ACCESS-1247)"
   # Test: packages/app-client/__tests__/shell/league.spec.ts › "signs out with a connection alone, and keeps a waiting change until then (ACCESS-1278, ACCESS-1247)"
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out while the sign-in service is silent, unless a change waits (ACCESS-1247, ACCESS-1248)"
+  # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "lets the person give a waiting change up at a sign-out in an outage of the sign-in service (ACCESS-1247)"
   # Note: ACCESS-243 states the same for the member's own rows, and ACCESS-1278 what happens without a connection. A sign-in service that does not answer stops no sign-out, because the app's server alone ends the session.
   Given a member uses an app with a connection, and a change of a shared entry has not reached the cloud yet
   When the member signs out of the app
@@ -3175,6 +3180,7 @@ Scenario Outline: [ACCESS-1248] A member keeps every project and every waiting c
   # Test: packages/app-client/__tests__/auth-routes.test.ts › "while the user pool cannot be reached (ACCESS-1248) > no route says that the session ended, or clears a cookie"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > calls a platform that does not know the member's good token a fault, not the end of the session (ACCESS-1248)"
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out while the sign-in service is silent, unless a change waits (ACCESS-1247, ACCESS-1248)"
+  # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "keeps the entries when the cloud cannot check a session that the app's server confirms (ACCESS-1248)"
   # Note: A sign-in service that does not answer counts as such a failure too. The app's server says that it does not know, because the browser removes other people's entries at the word that a session ended (ACCESS-1245).
   Given a member's browser holds the copies of two projects, and a renamed task waits for the cloud
   And <failure>

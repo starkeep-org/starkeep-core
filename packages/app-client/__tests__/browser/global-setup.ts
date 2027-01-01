@@ -541,7 +541,8 @@ export default async function setup() {
       return json(200, { exchanges: cloud.exchangeLog, seen });
     }
     if (signInSilent && /\/api\/session(\/browser-key)?$/.test(url.pathname)) {
-      return json(503, { error: "The sign-in service did not answer. Try again." });
+      const error = "The sign-in service did not answer. Try again.";
+      return json(503, { error, code: "SESSION_UNKNOWN" });
     }
     if (signInSilent && /\/(sync\/exchange|push\/ticket)$/.test(url.pathname)) {
       return json(401, { error: "Not signed in" });

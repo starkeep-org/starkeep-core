@@ -31,6 +31,7 @@ export { registerAppSyncableNamespace } from "./app-syncable/register.js";
 export { SqliteAppSyncableApplier } from "./app-syncable/apply.js";
 export {
   countSharedCopies,
+  countSharedRefusals,
   createSharedCopyTables,
   dropSharedCopies,
   emptyLog,
@@ -41,7 +42,6 @@ export {
   newestSharedTime,
   removeSharedCopies,
   removeSharedRefusal,
-  sharedRefusalIds,
   sharedCopyTableName,
   copiedTables,
   copyFor,

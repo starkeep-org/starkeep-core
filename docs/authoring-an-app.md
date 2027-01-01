@@ -2092,9 +2092,9 @@ find the app signed in. When only the server's answer got lost, the next sync or
 page finds the session ended, and the status becomes `signed-out`. `test-apps/league`
 shows a sign-out button that handles each answer.
 
-`pending` also counts each change that the cloud refused while this sign-out sent it, as
-after the deletion of the entry. `listRefusedChanges` names these changes, and the next
-`signOut()` counts them no more. The list goes with the copy.
+`pending` also counts each change on the list of `listRefusedChanges`, because the list
+goes with the copy. `removeRefusedChange` takes a change off the list. An app that never
+shows the list asks the member at the sign-out, and `discardPending` then ends the session.
 
 An app that calls `POST /api/session/sign-out` itself after `signOut()` checks `wiped`
 first. Without `wiped`, the call would end the session beside a copy that stays.

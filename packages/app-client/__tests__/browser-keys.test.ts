@@ -137,13 +137,15 @@ describe("POST /api/session/browser-key", () => {
 
   it("calls a platform that does not know the member's good token a fault, not the end of the session (ACCESS-1248)", async () => {
     const cookie = `${TOKEN_COOKIE}=${idToken}`;
-    for (const [answer, status] of [
-      [401, 503],
-      [403, 403],
-      [503, 503],
+    for (const [answer, status, code] of [
+      [401, 503, "SESSION_UNKNOWN"],
+      [403, 403, undefined],
+      [503, 503, undefined],
     ] as const) {
       platformAnswer = () => Response.json({ error: "no" }, { status: answer });
-      expect((await routes.POST(req({ cookie }), ctx)).status, String(answer)).toBe(status);
+      const res = await routes.POST(req({ cookie }), ctx);
+      expect(res.status, String(answer)).toBe(status);
+      expect(((await res.json()) as { code?: string }).code).toBe(code);
     }
   });
 
