@@ -8,6 +8,7 @@
  * One change that fails holds back no other one.
  */
 import {
+  AFTER_DELETION,
   AUTHOR_COLUMN,
   FIELD_HLCS_COLUMN,
   INVALID_SHARED_CHANGE,
@@ -34,6 +35,7 @@ import {
   NotTheAuthor,
   appRowFields,
   buildStoredRowRead,
+  hlcOfEachField,
   mayWriteAnyEntry,
   mergeAppRows,
   requireEntryFits,
@@ -384,6 +386,18 @@ async function judgeStored(
     (field) => mayWriteAnyEntry(table, deletes(field) ? "delete" : "update", writer) || mine,
   );
   let code = taken.length < all.length ? new NotTheAuthor().code : undefined;
+  const times = held ? hlcOfEachField(storedVersionOf(held), table, name) : null;
+  // Somebody adds the entry again, with the same key, after its deletion.
+  const returns = (field: string) =>
+    field === "deleted_at" && !deletes(field) && values.get(field)!.at > times!.get(field)!;
+  // The person hears that any other change came too late for a deleted entry. A
+  // field with the stored time arrives again: the cloud had taken it before the
+  // deletion, and its answer got lost.
+  if (held && times && held["deleted_at"] !== null && !all.some((f) => deletes(f) || returns(f))) {
+    const repeated = taken.filter((field) => values.get(field)!.at === times.get(field));
+    if (repeated.length < taken.length) code ??= AFTER_DELETION;
+    taken = repeated;
+  }
 
   /** The merged entry with these fields, or null when it holds them already. */
   const mergedWith = (fields: readonly string[]) => {
