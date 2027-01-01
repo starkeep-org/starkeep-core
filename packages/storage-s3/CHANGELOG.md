@@ -1,5 +1,21 @@
 # @starkeep/storage-s3
 
+## 0.6.0
+
+### Minor Changes
+
+- 6255e02: A signed link can bind more. `getSignedPutUrl` takes `contentLength`, the exact number of bytes that the link stores. `getSignedUrl` takes `responseContentType` and `responseContentDisposition`, the headers of the answer. Links without the new options stay as they were.
+
+### Patch Changes
+
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [7ba2a46]
+- Updated dependencies [948a89b]
+- Updated dependencies [6255e02]
+- Updated dependencies [8f85778]
+- Updated dependencies [934cd4b]
+  - @starkeep/storage-adapter@0.16.0
+
 ## 0.5.16
 
 ### Patch Changes

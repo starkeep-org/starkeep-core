@@ -1,5 +1,35 @@
 # @starkeep/storage-sqlite
 
+## 0.15.0
+
+### Minor Changes
+
+- 7ba2a46: An app gets an error when it saves an entry of its own data that is too large for the cloud. One text holds at most 1 MB, and one entry at most 2 MB. A larger save answers 400 with the code `entry-too-large` on a computer, in a browser's offline copy and in the cloud, and stores nothing. Before, a computer or a browser stored the entry, and the app's later entries never reached the cloud. An app shows the sentence in `error` and keeps the typed text. An entry that is too large already can still get shorter, and the app can delete it. `requireOwnEntryFits` holds the rule for both stores, and `rowRequestRefusal` makes the answer.
+- 948a89b: The functions for shared entries answer the new `reason` `not-allowed` for an account that may not use the app. Before, such an account got `other`. `SyncRefusedError` names the code of the cloud's answer as `cloudCode`, and `answerRowRequest` of `@starkeep/common-data-api` answers a request for an app's rows alike in the cloud and on a computer.
+
+  The packages hold the parts of a later copy of shared entries in the browser. No part of Starkeep uses them yet, and their functions may still change. The migration `0005_app_shared_copies` adds two empty tables for the copies. A manifest with `"offline": true` on a shared table does not install.
+
+### Patch Changes
+
+- 9f5f8c3: `SharedEntryWriter` has the new required field `mayWrite`, and a write of a person who may only read throws `ReadOnly`. `loadGroupNamespace` answers the tables of an app whose entries belong to groups, and `readGroups` reads one of them over several groups.
+- Updated dependencies [4a58345]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [7ba2a46]
+- Updated dependencies [948a89b]
+- Updated dependencies [568309a]
+- Updated dependencies [6255e02]
+- Updated dependencies [c960c13]
+- Updated dependencies [89079e0]
+- Updated dependencies [0b18f9f]
+- Updated dependencies [8f85778]
+- Updated dependencies [934cd4b]
+- Updated dependencies [ff93e65]
+- Updated dependencies [54e3f08]
+  - @starkeep/protocol-primitives@0.20.0
+  - @starkeep/common-data-api@0.15.0
+  - @starkeep/storage-adapter@0.16.0
+
 ## 0.14.0
 
 ### Minor Changes

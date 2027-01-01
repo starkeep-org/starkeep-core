@@ -1,5 +1,58 @@
 # @starkeep/sync-engine
 
+## 0.19.0
+
+### Minor Changes
+
+- 9f5f8c3: An app's manifest can put the entries of a shared table into groups with `"in": "groups"`. Each group has one owner, who lets other users of the app read, or read and write, and the cloud checks the list at every request. The table lives in the cloud alone, and `protocolMinVersion` must be 1.9.0 or later. `PROTOCOL_VERSION` is now 1.9.0.
+
+  The consent to a cloud install names the tables with groups, and an update that adds one asks again.
+
+- 948a89b: The functions for shared entries answer the new `reason` `not-allowed` for an account that may not use the app. Before, such an account got `other`. `SyncRefusedError` names the code of the cloud's answer as `cloudCode`, and `answerRowRequest` of `@starkeep/common-data-api` answers a request for an app's rows alike in the cloud and on a computer.
+
+  The packages hold the parts of a later copy of shared entries in the browser. No part of Starkeep uses them yet, and their functions may still change. The migration `0005_app_shared_copies` adds two empty tables for the copies. A manifest with `"offline": true` on a shared table does not install.
+
+- 8f85778: A sync engine can compare its rows with the peer by itself. With the new option `selfCheck`, `sync()` runs the comparison of `checkNow()` at its end when a check is due: every 7 days, or every 30 days for a channel above 50,000 rows, plus up to 20 random hours. The next sync repairs what is missing on either side. The option is off by default, and only the local data server sets it.
+  - A check never repairs before it judged, and a failed check never fails its sync.
+  - `sync()` returns after its check, which adds two requests to the peer. A `signal` that aborts ends the check before the second one.
+  - A peer can refuse a repair that a check started. The syncs then return `repairError` until the repair ends at the third refusal, and new rows still go out.
+  - A check that nobody asked for repairs the same span at most once in 30 days. `checkNow()` repairs every span at once, as before.
+  - These repairs send at most as many rows again in 30 days as the channel holds, or two pages in a small channel. A repair towards the peer offers only the files of the rows that it sends. `RepairFloor` marks it with the new optional field `ownFiles`. `checkNow()` has neither limit.
+  - `SyncStateStore` has two new optional methods, `getCheckRecord` and `replaceCheckRecord`. A store without them gets no check of its own. The two SQLite stores implement them under the key `check` of the table `sync_state`, and `createCheckRecordStore` gives them to a store of your own.
+  - With `selfCheck`, the tries of a change that does not get across survive a restart. A process that lives for two minutes can then name a loss beside such a change.
+
+- 934cd4b: An app's long entries reach every device. An answer of the cloud now holds at most 3,000,000 bytes of rows, and the device asks again for the rest. Before, the cloud read up to 1,000 whole rows for one answer. When they passed 6 MB, the answer failed, and the app stopped syncing on that device in both directions. The cloud's update alone fixes this, and no device needs a new version.
+
+  A store can offer two new methods, `measureSince` and `readThrough`, and then loads only the rows that an answer takes. A store without them needs no change: its answers keep the same limit, and it still loads up to 1,000 whole rows for each table.
+
+- eeae2bf: An app's long entries leave every device. A sync request now holds at most 2,500,000 bytes of rows, and the rest follows in further requests of the same sync. Before, a device sent up to 1,000 rows at once. From about 6 KB for each row, the cloud refused the request at every sync, and the rows stayed on the device. Photos with long metadata and labels follow the same limit.
+
+  Every device that sends needs this version: a computer with the Starkeep update, a phone with a new build of its app, and a browser that keeps an offline copy with a new release of the app. Until its update, a device keeps the rows and loses none.
+
+  Update the cloud first, with the version that limits its answers. An earlier cloud takes the smaller requests, but it cannot answer a device for which more than 6 MB of entries wait. The app then stops syncing on that device in both directions until the cloud's update, and no entry gets lost.
+
+  One entry that the cloud cannot store still never reaches it: the cloud's database takes at most 1 MiB in one text and 2 MiB in one entry. The later changes of the same app on this device wait behind the entry until it gets shorter. A deletion of the entry does not end the wait. A sync beside an entry above 6 MB now throws `SyncRefusedError` for the status 413, so `checkNow()` counts the waiting changes as missing at the peer and repairs other losses.
+
+### Patch Changes
+
+- 7ba2a46: An app gets an error when it saves an entry of its own data that is too large for the cloud. One text holds at most 1 MB, and one entry at most 2 MB. A larger save answers 400 with the code `entry-too-large` on a computer, in a browser's offline copy and in the cloud, and stores nothing. Before, a computer or a browser stored the entry, and the app's later entries never reached the cloud. An app shows the sentence in `error` and keeps the typed text. An entry that is too large already can still get shorter, and the app can delete it. `requireOwnEntryFits` holds the rule for both stores, and `rowRequestRefusal` makes the answer.
+- 19f4389: A file that the cloud lacks no longer makes every sync request read up to 1,000 rows again. The cloud's bytes watermark rests below the first missing file of each author, and each exchange read a whole page of rows above it before it looked at the file. The exchange now looks at the first file alone, and reads on only when the file is there. The watermark moves as before, except that one exchange reads on for at most 64 pages, so a library with more authors than that can take more exchanges. The authors whose files wait longest get these pages first.
+- Updated dependencies [4a58345]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [7ba2a46]
+- Updated dependencies [948a89b]
+- Updated dependencies [6255e02]
+- Updated dependencies [c960c13]
+- Updated dependencies [89079e0]
+- Updated dependencies [0b18f9f]
+- Updated dependencies [8f85778]
+- Updated dependencies [934cd4b]
+- Updated dependencies [ff93e65]
+- Updated dependencies [54e3f08]
+  - @starkeep/protocol-primitives@0.20.0
+  - @starkeep/storage-adapter@0.16.0
+
 ## 0.18.0
 
 ### Minor Changes
