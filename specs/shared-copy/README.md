@@ -4,6 +4,8 @@ The protocol lets a device keep a copy of a table that all users of an app keep 
 
 `SharedSets.tla` models several sets of one app on one computer, such as all users and a group. It asks what an answer about one set does to the others.
 
+`BrowserTicket.tla` and `BrowserCopy.tla` model one browser with its tabs and the people who use it. They ask who opens a copy, who sees it, and under whose name its changes reach the cloud. They differ in one point: how a sign-out without a connection ends the session (section "A sign-out without a connection").
+
 The protocol shares only its requests with the exchange round of `../exchange-round`, so the model stands alone.
 
 ## Findings
@@ -43,6 +45,28 @@ Data from before there were IDs has the ID "first" on both sides, so no computer
 
 A person can change a second field of a deleted entry while the cloud refuses the first. The entry then shows both values until the answer to the second one.
 
+## A deleted entry and a closed copy
+
+The cloud refuses a change of an entry that somebody deleted, and the person finds the change in the list of refused changes. Two cases count as kept:
+
+- The change deletes the entry too.
+- The entry holds the field with the same time. The cloud took the change before the deletion, and the answer got lost.
+
+`mutant-deleted-kept` takes the refusal away and breaks `NoSilentDeletion`. `mutant-deleted-all` refuses the repeated change too and breaks `ToldOnlyOfLoss`. A change can be reported as lost although the cloud once had it, when its answer got lost, another change replaced it, and somebody then deleted the entry.
+
+A closed copy keeps the entries with a waiting change, and the IDs of their data. Its other entries, its position and its list of refused changes go. `mutant-closed-keeps-all` and `mutant-closed-keeps-mark` keep the entries or the position.
+
+## A sign-out without a connection
+
+The page cannot delete the session cookie, because no script can read it. The models compare two ways to end the session.
+
+- **The note** (`BrowserCopy.tla`, `browser-*`). The browser stores who signed out. Each page obeys the note, visits the sign-out page with the next connection, and then removes the note.
+- **The ticket** (`BrowserTicket.tla`, `ticket-*`). A sign-in sets a second cookie, which names the person and which a page can read and write. The server takes the session only with the ticket of the same person. The sign-out writes "out" into the ticket, and the next sign-in then asks for the password.
+
+The ticket keeps every rule in all its models. The note breaks `SignOutHolds` in `browser-finding-two-outs`: a page that comes back from an earlier sign-out removes the note of a later one. The ticket also keeps `OpensTheOwn`, which the note cannot: a page never opens with the copy of another person while it waits for the network.
+
+Both need two rules in the browser. A page closes the copy before it shows the sign-in, and the ticket or the note changes before the copy closes.
+
 ## The rule about when a sync asks
 
 Each request of a sync that pushes no own rows carries the shared part. The loop at the end of a sync goes on only while the last answer says "more". A change that the cloud put off in this sync goes behind the others, and the sync goes on until each change had one try. Without this order, changes with a field that the cloud does not know yet would hold back every later one (`mutant-later-first`, `mutant-later-ends`). A later write starts a sync of its own. The loop ends for an app that changes a few entries, and finding 5 names the exceptions. Two models hold a simpler rule, in which the first request alone carries the shared part and the loop goes on until nothing waits. Both fail:
@@ -72,7 +96,19 @@ Each request of a sync that pushes no own rows carries the shared part. The loop
 - **NoDeletedEntryShown.** After an answer about the new data, the copy shows no deleted value, apart from an entry with a change that waits.
 - **NoDeletedEntryReturns.** A deleted entry comes back only from a computer on which it still waits as a new one. The protocol breaks this rule (finding 6).
 - **ReloadsOnce.** A copy loads its entries again only after somebody deleted the data, and only once.
-- **ClosedCopyIsEmpty.** Without a sign-in, a copy in which nothing waits holds nothing.
+- **ClosedHoldsOwnChanges.** Without a sign-in, a copy holds the entries with a waiting change alone, and no list of refused changes.
+- **NoSilentDeletion.** A change of an entry that somebody deleted counts as kept only when the cloud had taken it before the deletion.
+- **ToldOnlyOfLoss.** The cloud's entry holds no value that the list of refused changes names.
+- In the browser models:
+  - **OneWriter.** At most one worker has a person's copy open.
+  - **AnsweredIsStored.** A change that a page showed as done waits in a copy, or the cloud has it, or the person gave it up at a sign-out.
+  - **RepeatIsOneChange.** A change that a page sends again counts once.
+  - **OwnNameAlone.** No change goes out under another name.
+  - **ShowsOnePerson.** A tab shows the copy of the remembered person until it hears of an end.
+  - **SignOutHolds.** After a sign-out, no tab shows the copy until the person types the password, and the server takes no session of the person.
+  - **AskClosesCopy** and **NoteClosesCopy.** A page that opens after a sign-out closes the copy before it shows the sign-in.
+  - **OpensTheOwn**, for the ticket alone. A page never opens with the copy of somebody else than the ticket names.
+  - **EndsOwnSession** and **NoteGoes**, for the note alone. No sign-out ends the app's session of another person, and a note goes in the end.
 - **NoWriteForgotten.** Every waiting change has a sync that starts soon, or a sync under way that has met the change or will still ask. This holds after a restart as well. After a change that the cloud put off, and after a cloud that says nothing about the app, nothing plans a sync at once. The idle timer then starts the next one. A computer with a notice connection has no idle timer, so the next notice, the next renewal of the connection or the next start of the data server does it.
 - **OtherSetStays** and **LostSetLeaves**, in `SharedSets.tla`. An answer without a set ends the copy of this set, and of no other one.
 - **Settles**, a liveness property. Once nobody writes, every copy equals the cloud, and a computer whose person lost the app holds nothing.
@@ -183,8 +219,8 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | mutant-random-id              | data without an ID gets a random one in each answer                                                        | ReloadsOnce           |                 |       |
 | mutant-drop-first             | the tables go before the ID changes                                                                        | ShowsTheTruth         |                 |       |
 | mutant-sign-out-drops-waiting | the end of a sign-in deletes waiting changes                                                               | NoWaitingLost         |                 |       |
-| mutant-sign-out-leaves        | the end of a sign-in deletes nothing                                                                       | ClosedCopyIsEmpty     |                 |       |
-| mutant-late-fills             | an answer fills a closed copy                                                                              | ClosedCopyIsEmpty     |                 |       |
+| mutant-sign-out-leaves        | the end of a sign-in deletes nothing                                                                       | ClosedHoldsOwnChanges |                 |       |
+| mutant-late-fills             | an answer fills a closed copy                                                                              | ClosedHoldsOwnChanges |                 |       |
 | mutant-later-first            | a change that was put off stays in front                                                                   | SyncBringsAll         |                 |       |
 | mutant-later-ends             | the sync ends before each change had one try                                                               | SyncBringsAll         |                 |       |
 | sets-leave                    | 2 sets, 2 syncs, the person leaves and joins                                                               | pass                  | 308,444         | 36    |
@@ -218,7 +254,7 @@ Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app whil
 
 ## What is not modelled
 
-- Deletions of single entries, and the right of an admin to delete. A deletion is one more value of a field here.
+- The right of an admin to delete an entry of somebody else. `Del` names the field that a deletion sets, and the other models delete nothing.
 - Sizes. An answer has room for a number of changes and entries, and an own row takes one place. The limit in bytes of a request is a number of changes.
 - An entry that is too large after a merge. `BadWrites` refuses the change whole, as the cloud does.
 - The 120 seconds in which a container remembers that a person may use the app. The model reads the right with each request. `mutant-stale-refusal` shows why a remembered refusal needs a second read.
@@ -226,7 +262,7 @@ Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app whil
 - An update on the computer that takes a mark away. The computer then removes the entries without asking the cloud.
 - A field that an app's update adds. The model loads every entry again and does not look at new columns.
 - An older cloud or an older computer, and a cloud restored from a backup. An older cloud names no data, and the computer then compares nothing. `NewWrites` covers a field that the cloud does not know yet.
-- A second person on one computer, and "Delete data" on the computer. The end of the sign-in is one action, by the person or by a refused renewal. In the code, a full disk can hold the removal of the entries up. The copy is closed meanwhile, and a sign-in before the removal opens it again.
+- A second person in `SharedCopy.tla`, which the browser models add, and "Delete data" on the device. The end of the sign-in is one action, by the person or by a refused renewal. In the code, a full disk can hold the removal of the entries up. The copy is closed meanwhile, and a sign-in before the removal opens it again.
 - A change that the cloud refuses in `SharedSets.tla`, where the later change wins.
 - An uninstall on the computer that lasts. The model lets the app write in each state in which the copy is open.
 - A first phase that pushes own rows for ever. `EntriesTravel` assumes that such requests end.

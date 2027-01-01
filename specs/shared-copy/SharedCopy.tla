@@ -44,6 +44,7 @@ CONSTANTS
   MaxDeletes,    \* deletions of the app's cloud data, each within a reinstall
   MaxSignOuts,   \* ends of a sign-in, by the person or by a refused renewal
   NewWrites,     \* the numbers of the writes with a field that the cloud knows only after its update
+  Del,           \* the field that a deletion of an entry sets, or 0 when nobody deletes one
   Mut            \* the rule that a failing model takes out, or "none"
 
 Cont   == 1..NumContainers
@@ -71,6 +72,11 @@ KeysOf(t)  == {k \in Keys : TableOf(k) = t}
 Val(w, f)  == (w - 1) * NumFields + f
 FieldOf(v) == ((v - 1) % NumFields) + 1
 WriteOf(v) == ((v - 1) \div NumFields) + 1
+
+\* A new entry sets every field but the one of a deletion.
+NewSets    == Fields \ {Del}
+\* Whether somebody deleted the entry with these fields. It stays deleted.
+IsDeleted(fs) == Del # 0 /\ fs[IF Del = 0 THEN 1 ELSE Del].at # 0
 
 VARIABLES
   now,    \* the real clock
@@ -160,7 +166,8 @@ Init ==
           del  |-> {},                               \* the values that left with deleted data
           back |-> FALSE,                            \* one of them came back, and no computer had it as a new entry that waits
           gen  |-> [d \in Comp |-> [t \in Tables |-> 0]], \* the data that the copy's entries really come from
-          reloads |-> FALSE]                         \* a copy loads entries again, and nobody deleted data
+          reloads |-> FALSE,                         \* a copy loads entries again, and nobody deleted data
+          silent |-> FALSE]                          \* the cloud called a change "kept" that a deletion had made void
 
 -----------------------------------------------------------------------------
 (* Time and the outside world *)
@@ -255,13 +262,13 @@ WriteHere(d, k, f) ==
       seen == MaxOf({e.base} \cup {e.f[x].at : x \in Fields})
       l    == Max(Max(dclk[d], L(seen)) + 1, CompWall(d) * W)
       w    == cnt.w + 1
-      set  == IF e.has THEN {f} ELSE Fields
+      set  == IF e.has THEN {f} ELSE NewSets
       new(x) == IF x \in set THEN [v |-> Val(w, x), at |-> T(l, CompNode(d))] ELSE e.f[x]
   IN /\ cnt.w - cnt.browser < MaxWrites - MaxBrowser
      /\ cnt.w < MaxWrites
      /\ TableOf(k) \in copy[d].open
      /\ ~copy[d].no /\ world.signed[d]
-     /\ IF e.has THEN Rule = "everyone" \/ e.by = d ELSE f = 1
+     /\ IF e.has THEN (Rule = "everyone" \/ e.by = d) /\ ~IsDeleted(e.f) ELSE f = 1
      /\ copy' = [copy EXCEPT ![d].e[k] =
           [has |-> TRUE, base |-> e.base, by |-> IF e.has THEN e.by ELSE d,
            added |-> IF e.has THEN e.added ELSE TRUE,
@@ -284,13 +291,14 @@ WaitsAsNew(v) ==
 
 \* What a commit does to the cloud. `sets` holds the fields that change, and
 \* `judged` the values that the cloud has decided about.
-Committed(k, new, sets, judged) ==
+Committed(k, new, sets, judged, silent) ==
   /\ cloud' = [cloud EXCEPT ![k] = new]
   /\ g' = [g EXCEPT
        !.top[k] = [f \in Fields |-> IF f \in sets /\ new.f[f].at >= @[f].at THEN new.f[f] ELSE @[f]],
        !.dup = @ \/ \E f \in sets : g.res[new.f[f].v] = "kept" /\ new.f[f].v \notin g.del,
        !.back = @ \/ \E v \in judged \cap g.del : ~WaitsAsNew(v),
        !.del = @ \ judged,
+       !.silent = @ \/ silent,
        !.res = [v \in Vals |-> IF v \in judged THEN "kept" ELSE @[v]]]
 
 \* A write in the browser: the container reads the entry and takes a time.
@@ -298,11 +306,11 @@ BrowserBegins(c, k, f) ==
   LET e == cloud[k]
       l == Max(Max(cclk[c], L(e.at)) + 1, ContWall(c) * W)
       w == cnt.w + 1
-      set == IF e.at = 0 THEN Fields ELSE {f}
+      set == IF e.at = 0 THEN NewSets ELSE {f}
   IN /\ cnt.browser < MaxBrowser
      /\ cnt.w < MaxWrites
      /\ ~tx[c].on /\ ~job[c].on
-     /\ IF e.at = 0 THEN f = 1 ELSE Rule = "everyone" \/ e.by = 0
+     /\ IF e.at = 0 THEN f = 1 ELSE (Rule = "everyone" \/ e.by = 0) /\ ~IsDeleted(e.f)
      /\ cclk' = [cclk EXCEPT ![c] = l]
      /\ tx' = [tx EXCEPT ![c] =
           [on |-> TRUE, k |-> k, read |-> e.at, sets |-> set, start |-> now, judges |-> FALSE,
@@ -321,7 +329,7 @@ Commit(c) ==
       ok == cloud[t.k].at = t.read \/ Mut = "noCondition"
   IN /\ t.on
      /\ tx' = [tx EXCEPT ![c] = NoTx]
-     /\ IF ok THEN Committed(t.k, t.new, t.sets, t.judged) ELSE UNCHANGED <<cloud, g>>
+     /\ IF ok THEN Committed(t.k, t.new, t.sets, t.judged, FALSE) ELSE UNCHANGED <<cloud, g>>
      /\ job' = IF ok /\ t.judges
                THEN [job EXCEPT ![c].i = @ + 1, ![c].room = @ - 1,
                                 ![c].acc = Append(@, [res |-> "kept", e |-> t.new])]
@@ -476,12 +484,17 @@ Arrive(c, d, s) ==
 TooFar(t, c) == L(t) > (ContWall(c) + Ahead) * W + W \div 2
 
 \* The judgment about one change by the entry as it stands. `write` says whether
-\* the cloud has something to store.
+\* the cloud has something to store. `no` holds the refused fields.
+\*
+\* A change of a deleted entry is void, and the person hears of it, unless the
+\* change deletes the entry too. A field with the time that the entry holds is a
+\* repeated one, which the cloud took before the deletion.
 Judgment(c, ch, tabs, d) ==
   LET e     == cloud[ch.k]
       sent  == {f \in Fields : ch.f[f].at # 0}
       last  == MaxOf({ch.f[f].at : f \in sent})
       newer == {f \in sent : ch.f[f].at > e.f[f].at}
+      void  == IF Mut = "deletedAll" THEN sent ELSE {f \in sent : ch.f[f].at # e.f[f].at}
       l     == Max(Max(cclk[c], Max(L(e.at), L(last))) + 1, ContWall(c) * W)
       at    == T(l, c)
       field(f) == IF f \notin newer THEN e.f[f]
@@ -491,19 +504,21 @@ Judgment(c, ch, tabs, d) ==
                 new |-> [at |-> at, by |-> IF e.at = 0 THEN d ELSE e.by,
                          f |-> [f \in Fields |-> field(f)]]]
   IN IF TableOf(ch.k) \notin tabs
-       THEN nothing @@ [res |-> "refused", code |-> "noCopy", e |-> NoEntry]
+       THEN nothing @@ [res |-> "refused", code |-> "noCopy", no |-> sent, e |-> NoEntry]
      ELSE IF ~world.knows /\ \E f \in sent : WriteOf(ch.f[f].v) \in NewWrites
        THEN nothing @@ [res |-> "later"]
      ELSE IF \E f \in sent : WriteOf(ch.f[f].v) \in BadWrites
-       THEN nothing @@ [res |-> "refused", code |-> "invalid", e |-> e]
+       THEN nothing @@ [res |-> "refused", code |-> "invalid", no |-> sent, e |-> e]
      ELSE IF \E f \in sent : TooFar(ch.f[f].at, c)
        THEN nothing @@ [res |-> "clock", e |-> NoEntry,
                         now |-> IF Mut = "clockNow" THEN ContWall(c) * W
                                 ELSE Max(ContWall(c) * W, L(e.at) + 1)]
      ELSE IF e.at = 0 /\ ~ch.added
-       THEN nothing @@ [res |-> "refused", code |-> "missing", e |-> NoEntry]
+       THEN nothing @@ [res |-> "refused", code |-> "missing", no |-> sent, e |-> NoEntry]
      ELSE IF e.at # 0 /\ Rule = "author" /\ e.by # d
-       THEN nothing @@ [res |-> "refused", code |-> "author", e |-> e]
+       THEN nothing @@ [res |-> "refused", code |-> "author", no |-> sent, e |-> e]
+     ELSE IF IsDeleted(e.f) /\ Del \notin sent /\ void # {} /\ Mut # "deletedKept"
+       THEN nothing @@ [res |-> "refused", code |-> "deleted", no |-> void, e |-> e]
      ELSE IF Mut = "arrivalTime"
        THEN [keeps EXCEPT !.sets = sent,
                !.new.f = [f \in Fields |-> IF f \in sent THEN [v |-> ch.f[f].v, at |-> at] ELSE e.f[f]]]
@@ -514,11 +529,18 @@ Judge(c) ==
   LET j  == job[c]
       ch == j.chg[j.i]
       r  == Judgment(c, ch, j.tabs, j.d)
-      vs == {ch.f[f].v : f \in {x \in Fields : ch.f[x].at # 0}}
+      sent == {f \in Fields : ch.f[f].at # 0}
+      vs == {ch.f[f].v : f \in sent}
+      no == IF r.res = "refused" THEN {ch.f[f].v : f \in r.no} ELSE {}
+      silent == /\ r.res = "kept" /\ IsDeleted(cloud[ch.k].f) /\ Del \notin sent
+                /\ \E v \in vs : g.res[v] = "none"
       moves(res, ans) ==
         /\ job' = [job EXCEPT ![c].i = @ + 1, ![c].room = @ - 1, ![c].acc = Append(@, ans)]
         /\ g' = IF res \in {"kept", "refused"}
-                THEN [g EXCEPT !.res = [v \in Vals |-> IF v \in vs /\ (@[v] = "none" \/ res = "kept") THEN res ELSE @[v]]]
+                THEN [g EXCEPT !.silent = @ \/ silent,
+                               !.res = [v \in Vals |->
+                                 IF v \in no THEN (IF @[v] = "none" THEN "refused" ELSE @[v])
+                                 ELSE IF v \in vs THEN "kept" ELSE @[v]]]
                 ELSE g
   IN /\ j.on /\ ~tx[c].on
      /\ j.i <= Len(j.chg) /\ j.room > 0
@@ -529,8 +551,9 @@ Judge(c) ==
           THEN /\ tx' = [tx EXCEPT ![c] = [on |-> TRUE, k |-> ch.k, read |-> cloud[ch.k].at,
                                            sets |-> r.sets, start |-> now, judges |-> TRUE,
                                            judged |-> vs, new |-> r.new]]
-               /\ UNCHANGED <<cloud, job, g>>
-        ELSE /\ Committed(ch.k, r.new, r.sets, vs)
+               /\ g' = [g EXCEPT !.silent = @ \/ silent]
+               /\ UNCHANGED <<cloud, job>>
+        ELSE /\ Committed(ch.k, r.new, r.sets, vs, silent)
              /\ job' = [job EXCEPT ![c].i = @ + 1, ![c].room = @ - 1,
                                    ![c].acc = Append(@, [res |-> "kept", e |-> r.new])]
              /\ UNCHANGED tx
@@ -647,7 +670,7 @@ TakeAnswer(d, st, ch, a) ==
       far  == {t \in theirs : L(t) > a.now + Ahead * W + W \div 2}
       ats  == IF far # {} THEN far ELSE {t \in theirs : L(t) > a.now}
       gave == GiveTimes(d, held, ats, a.now, st.last)
-      told == IF a.res = "refused" THEN {ch.f[f].v : f \in (sent \cap held.w) \ after} ELSE {}
+      told == IF a.res = "refused" THEN {ch.f[f].v : f \in (a.no \cap held.w) \ after} ELSE {}
       ended == [st EXCEPT !.moved = TRUE, !.refs = @ \cup told]
   IN IF sent \cap held.w = {} \/ a.res = "later" THEN st
      ELSE IF a.res = "clock"
@@ -807,9 +830,18 @@ Land(d, s) ==
 -----------------------------------------------------------------------------
 (* The sign-in *)
 
+\* What a closed copy holds: the entries with a waiting change, and no position,
+\* so the next sign-in of the same person loads every entry again. The copy keeps
+\* its ID, and the IDs of the data, which tell whether a waiting change is new.
+Closed(cp) ==
+  [cp EXCEPT !.mark = IF Mut = "closedKeepsMark" THEN @ ELSE NoMark,
+             !.open = {}, !.refs = {},
+             !.e = [k \in Keys |-> IF @[k].w # {} THEN @[k] ELSE NotHeld]]
+
 \* The person signs out, or the cloud refuses to renew the sign-in. A copy in
-\* which nothing waits goes at once, with the list of refused changes. Another
-\* one stays closed until the same person signs in. A sync under way owes nothing.
+\* which nothing waits goes at once. Another one closes until the same person
+\* signs in. The list of refused changes goes in both cases. A sync under way
+\* owes nothing.
 EndSignIn(d) ==
   LET goes == Waiting(copy[d]) = {} \/ Mut = "signOutDropsWaiting" IN
   /\ world.signed[d]
@@ -819,7 +851,9 @@ EndSignIn(d) ==
   /\ IF goes /\ Mut # "signOutLeaves"
        THEN /\ Removed(d, FALSE)
             /\ g' = [g EXCEPT !.gone = @ \cup copy[d].refs, !.gen[d] = [t \in Tables |-> 0]]
-       ELSE UNCHANGED <<copy, g>>
+     ELSE IF Mut \in {"closedKeepsAll", "signOutLeaves"} THEN UNCHANGED <<copy, g>>
+     ELSE /\ copy' = [copy EXCEPT ![d] = Closed(@)]
+          /\ g' = [g EXCEPT !.gone = @ \cup copy[d].refs]
   /\ slot' = [slot EXCEPT ![d] = [s \in Sess |->
        [@[s] EXCEPT !.goal = [k \in Keys |-> 0], !.gw = {}]]]
   /\ UNCHANGED <<now, cloud, cclk, tx, job, dclk, due, late>>
@@ -931,10 +965,20 @@ NoDeletedEntryReturns == ~g.back
 \* A copy loads its entries again only after somebody deleted the data.
 ReloadsOnce == ~g.reloads
 
-\* Without a sign-in, a copy in which nothing waits holds nothing.
-ClosedCopyIsEmpty ==
-  \A d \in Comp : ~world.signed[d] /\ Waiting(copy[d]) = {} =>
-    copy[d].refs = {} /\ \A k \in Keys : ~copy[d].e[k].has
+\* Without a sign-in, a copy holds the entries with a waiting change alone, and
+\* no list of refused changes.
+ClosedHoldsOwnChanges ==
+  \A d \in Comp : ~world.signed[d] =>
+    copy[d].refs = {} /\ \A k \in Keys : copy[d].e[k].has => copy[d].e[k].w # {}
+
+\* A change of an entry that somebody deleted counts as kept only when the cloud
+\* had taken it before the deletion. Any other one goes on the person's list, by
+\* `RefusalTold`.
+NoSilentDeletion == ~g.silent
+
+\* The cloud's entry holds no value that the list of refused changes names.
+ToldOnlyOfLoss ==
+  \A d \in Comp : \A v \in copy[d].refs : cloud[g.who[v][2]].f[FieldOf(v)].v # v
 
 \* A sync that ends brings everything that the cloud held, and sends everything
 \* that waited, at its start. A change that the cloud could not judge is left out.
@@ -1001,5 +1045,13 @@ NeverGivenTime == \A d \in Comp : copy[d].last = 0
 NeverRepeated ==
   \A c \in Cont : ~(job[c].on /\ job[c].i <= Len(job[c].chg) /\
     \E f \in Fields : job[c].chg[job[c].i].f[f].at # 0 /\ g.res[job[c].chg[job[c].i].f[f].v] = "kept")
+NeverToldOfDeletion ==
+  \A d \in Comp : \A v \in copy[d].refs : ~IsDeleted(cloud[g.who[v][2]].f)
+NeverDeletedRepeat ==
+  \A c \in Cont : ~(job[c].on /\ job[c].i <= Len(job[c].chg) /\ LET ch == job[c].chg[job[c].i] IN
+    /\ IsDeleted(cloud[ch.k].f) /\ (Del = 0 \/ ch.f[Del].at = 0)
+    /\ \E f \in Fields : ch.f[f].at # 0 /\ ch.f[f].at = cloud[ch.k].f[f].at)
+NeverClosedWithOthers ==
+  \A d \in Comp : ~(~world.signed[d] /\ Waiting(copy[d]) # {} /\ \E k \in Keys : cloud[k].at # 0 /\ ~copy[d].e[k].has)
 NeverConflict == \A c \in Cont : ~(tx[c].on /\ cloud[tx[c].k].at # tx[c].read)
 =============================================================================
