@@ -27,11 +27,7 @@ import {
   type SharedExchangeAnswer,
   type SharedPeople,
 } from "@starkeep/protocol-primitives";
-import {
-  RESERVED_COLUMN_NAMES,
-  checkValue,
-  type AppSyncableTableInfo,
-} from "@starkeep/common-data-api";
+import { checkValue, type AppSyncableTableInfo } from "@starkeep/common-data-api";
 import {
   EntryTooLarge,
   NotTheAuthor,

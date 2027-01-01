@@ -87,12 +87,18 @@ const closed = (access: keyof typeof CLOSED) => {
   return refusal(status, error, code);
 };
 
+/** The people address answers a bare list, as the cloud does. */
+interface PeopleResponse {
+  readonly status: number;
+  readonly body: ReturnType<typeof listSharedPeople>;
+}
+
 /** The answer to a request below `/app-data/sets`, or null for an address of the cloud. */
 export async function answerSharedDataRequest(
   appId: string,
   request: SharedDataRequest,
   { db, personId, clock, changeNotifier }: SharedDataOptions,
-): Promise<RowWriteResponse | null> {
+): Promise<RowWriteResponse | PeopleResponse | null> {
   const { method, path } = request;
   if (copiedTables(db, appId).length === 0) return null;
   const table = path.startsWith(`${SET}/db/`) ? path.slice(`${SET}/db/`.length) : "";

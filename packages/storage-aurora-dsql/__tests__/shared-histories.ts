@@ -85,6 +85,7 @@ interface State {
   readonly rule: "author" | "everyone";
   readonly access: readonly boolean[];
   readonly data: number;
+  readonly older: boolean;
   readonly cloud: { readonly entries: Row[]; readonly marks: Row[] };
   readonly clocks: readonly (ClockState | undefined)[];
   readonly copies: readonly (readonly Row[][])[];
@@ -147,6 +148,8 @@ export class World {
   private access: boolean[] = [true, true, true];
   /** Which data the cloud holds. Each deletion begins another one. */
   private data = 1;
+  /** Whether the cloud's version of the app does not know the field `y` yet. */
+  private older = false;
   private clocks: HLCClock[] = [];
   private clockStates: (ClockState | undefined)[] = [];
   private inFlight: (Flight | null)[] = [null, null, null];
@@ -221,6 +224,7 @@ export class World {
       rule: this.rule,
       access: [...this.access],
       data: this.data,
+      older: this.older,
       cloud: {
         entries: await rows("app_data.league___starkeep_set_todos"),
         marks: await rows("app_data.league___starkeep_node_watermarks"),
@@ -241,7 +245,8 @@ export class World {
     this.inFlight = [...state.inFlight];
     this.truth = state.truth;
     this.useClocks(state.clocks);
-    if (this.rule !== state.rule || this.data !== state.data) {
+    if (this.rule !== state.rule || this.data !== state.data || this.older !== state.older) {
+      this.older = state.older;
       await this.register(state.rule, state.data);
     }
     const text = (value: unknown) =>
@@ -274,7 +279,19 @@ export class World {
   private async register(rule: World["rule"], data: number): Promise<void> {
     [this.rule, this.data] = [rule, data];
     // The first data has no ID, as on a cloud from before the IDs.
-    await registerSharedTables(this.pg, APP, [table(rule)], data === 1 ? undefined : `${data}`);
+    const { columns, ...rest } = table(rule);
+    const known = columns.filter(({ name }) => !this.older || name !== "y");
+    await registerSharedTables(
+      this.pg,
+      APP,
+      [{ ...rest, columns: known }],
+      data === 1 ? undefined : `${data}`,
+    );
+  }
+
+  private async setOlder(older: boolean): Promise<void> {
+    this.older = older;
+    await this.register(this.rule, this.data);
   }
 
   /** An uninstall in the cloud, "Delete data" and a new install. */
@@ -341,7 +358,9 @@ export class World {
         now: () => START + this.minute * MINUTE,
       },
     );
-    const landed = answer.sets[0]!.answers.filter(({ result }) => result !== "clock");
+    const landed = answer.sets[0]!.answers.filter(
+      ({ result }) => result !== "clock" && result !== "later",
+    );
     const keys = landed.map(({ key }) => KEYS.indexOf(key["id"] as never));
     const arriving = offered.filter(({ key }) => keys.includes(key));
     const added = changes.filter((one) => one.added).map(({ key }) => key["id"]);
@@ -513,6 +532,8 @@ export class World {
 
   /** Let everybody sync until nothing moves, and compare. Null when all is right. */
   async settle(loose: boolean): Promise<string | null> {
+    // A change with a field that the cloud lacks waits for the cloud's update.
+    if (this.older) await this.setOlder(false);
     let moved = 0;
     for (let round = 0; round < 3; round += 1) {
       moved = 0;
@@ -619,6 +640,11 @@ export class World {
       may: (world) => world.rule !== rule,
       run: (world) => world.register(rule, world.data),
     }),
+    version: (older: boolean): Step => ({
+      name: `the cloud gets the ${older ? "older" : "newer"} version`,
+      may: (world) => world.older !== older,
+      run: (world) => world.setOlder(older),
+    }),
     deletion: (): Step => ({
       name: "the data is deleted",
       may: async (world) => (await world.cloudView()).some((row) => row !== null),
@@ -672,7 +698,7 @@ async function write(
 
 // ---- The sets of actions ------------------------------------------------------------
 
-const { computer, browser, sync, syncOne, send, answer, rule, access, deletion, signOut } =
+const { computer, browser, sync, syncOne, send, answer, rule, access, version, deletion, signOut } =
   World.steps;
 const FAR = 1440;
 
@@ -741,6 +767,19 @@ export const SETS: Record<
       deletion(),
       signOut(A),
       signOut(B),
+      ...[sync(A), sync(B), syncOne(A), send(A), answer(A)],
+    ],
+  },
+  "a field that the cloud lacks": {
+    rule: "everyone",
+    steps: [
+      ...(["x", "y", "del", "add"] as const).map((kind) => computer(A, 0, kind)),
+      ...(["y", "x"] as const).map((kind) => computer(A, 1, kind)),
+      ...(["x", "y", "del"] as const).map((kind) => computer(B, 0, kind)),
+      browser(C, 0, "x"),
+      version(true),
+      version(false),
+      signOut(A),
       ...[sync(A), sync(B), syncOne(A), send(A), answer(A)],
     ],
   },
