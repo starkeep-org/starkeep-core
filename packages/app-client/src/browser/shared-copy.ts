@@ -252,9 +252,20 @@ export function createSharedCopyOfBrowser(options: {
         const loses =
           !("error" in answer) &&
           [...sent.sets.keys()].some((setId) => !answer.member.some(({ id }) => id === setId));
-        const outcome = loses ? removing(lay) : lay();
-        if (outcome.changed) onChange();
-        return outcome;
+        try {
+          const outcome = lay();
+          if (outcome.changed) onChange();
+          return outcome;
+        } catch (error) {
+          if (loses) {
+            // The list of the person's sets alone, so that the lost ones leave in every case
+            // and the waiting changes of the others stay.
+            const list = { ...answer, sets: [] };
+            removing(() => takeSharedAnswer(db, person, sent, list, clock));
+            onChange();
+          }
+          throw error;
+        }
       },
       refused() {
         if (removing(() => takeSharedRefusal(db, person))) onChange();

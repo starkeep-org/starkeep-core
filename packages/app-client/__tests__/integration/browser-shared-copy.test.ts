@@ -39,6 +39,7 @@ const games = {
   ],
 } as const;
 const messages = { ...games, name: "messages", offline: undefined } as const;
+const tasks = { ...games, name: "tasks", in: "groups" } as const;
 
 let app = "";
 let apps = 0;
@@ -64,7 +65,7 @@ beforeEach(async () => {
     { id: "sam", name: "Sam", mayUseApp: true },
     { id: "kim", name: "Kim", mayUseApp: true },
   ];
-  await entries.install(app, [games, messages] as never);
+  await entries.install(app, [games, messages, tasks] as never);
   for (const cloud of Object.values(clouds)) {
     cloud.installApp({
       id: app,
@@ -86,13 +87,17 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function browserOf(person: "sam" | "kim", path = ":memory:"): Promise<BrowserNode> {
+async function browserOf(
+  person: "sam" | "kim",
+  path = ":memory:",
+  shared: readonly object[] = [games, messages],
+): Promise<BrowserNode> {
   const seen = { changes: 0 };
   const n = await createBrowserNode({
     driver: nodeSqliteDriver,
     path,
     appId: app,
-    declaration: { tables: [], shared: [games, messages] } as never,
+    declaration: { tables: [], shared } as never,
     userId: person,
     cloudOrigin: clouds[person]!.url,
     sign: async (channel) => (channel === app ? {} : { "X-Starkeep-Sync-Channel": channel }),
@@ -379,6 +384,31 @@ describe("the end of a copy", () => {
 });
 
 describe("a failure of the shared part", () => {
+  it("takes a lost group and no waiting change when the browser cannot read the rest of an answer", async () => {
+    entries.groups.set(app, [
+      { id: "set-trip", owner: "sam", people: [{ id: "kim", can: "write" }] },
+    ] as never);
+    await inCloud("sam").add("games", { id: "g1", title: "Final" });
+    const kim = await browserOf("kim", ":memory:", [games, tasks]);
+    await sync(kim);
+    const groups = async () =>
+      ((await ask(kim, "GET", "app-data/sets/groups"))?.body as { groups: object[] }).groups;
+    expect(await groups()).toHaveLength(1);
+    await change(kim, "g1", { title: "Big final" });
+
+    entries.groups.set(app, []);
+    const { part } = kim.shared!;
+    const { request, sent } = part.request(true)!;
+    const writer = { personId: "kim", mayDeleteAny: false };
+    const answer = await entries.exchange(app, writer, request, 1_000_000);
+    if ("error" in answer) throw new Error(answer.error);
+    const sets = answer.sets.map((one) => ({ ...one, news: [null] }));
+    expect(() => part.take(sent, { ...answer, sets } as never)).toThrow();
+    expect(kim.shared!.removalFailed).toBe(false);
+    expect(await groups()).toEqual([]);
+    expect(kim.shared!.waiting()).toBe(1);
+  });
+
   it("is named beside the sync of the own rows, and the next sync sends the change", async () => {
     const sam = await browserOf("sam");
     await sync(sam);
