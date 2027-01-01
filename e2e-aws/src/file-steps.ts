@@ -14,7 +14,8 @@
  *   IAM).
  * - The deletion of a group with {@link MANY_FILES} files fits into the request, and
  *   one transaction of Aurora DSQL marks 1,000 of them.
- * - The first links of a group take a new session, and the next ones do not.
+ * - The first request about the files of a group takes a new session, and the next ones
+ *   do not.
  *
  * With the IDs of a group and of a file, the command opens this file alone, which
  * shows that it came back with a new install.
@@ -149,15 +150,17 @@ async function steps(
     }
   });
 
-  await step("the first links of a group take longer than the next ones", async () => {
+  await step("the first upload of a group takes longer than the next ones", async () => {
     const times: Record<"first" | "next", number[]> = { first: [], next: [] };
     for (let i = 0; i < 10; i += 1) {
       const caller = { ...sam, group: await newGroup() };
-      const file = await attach(caller, randomBytes(16));
-      // The upload took a session already, perhaps in another container.
+      // Each start needs the session of the group, and the first one takes it. Another
+      // container may answer a later one and take its own.
       for (const which of ["first", "next", "next"] as const) {
+        const contentHash = createHash("sha256").update(randomBytes(16)).digest("hex");
+        const file = { mimeType: "image/png", sizeBytes: 16, contentHash };
         const at = performance.now();
-        await linkOf(caller, file);
+        valueOf(await startSharedFile(APP, file, caller));
         times[which].push(performance.now() - at);
       }
       valueOf(await deleteGroup(APP, caller.group, sam));
