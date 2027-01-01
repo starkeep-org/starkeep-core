@@ -347,11 +347,15 @@ describe("the files of the member's deleted groups", () => {
     expect(cloud.statements).not.toContain(MARK);
   });
 
-  it("end the run with an error when the mark fails, before the library's files go", async () => {
-    cloud.groupFiles = new Error("no connection");
+  it.each([
+    ["the connection ends", new Error("no connection")],
+    // Not a cloud from before the groups, so the files of other apps are still unmarked.
+    ["one app's table is gone", Object.assign(new Error("no table"), { code: "42P01" })],
+  ])("end the run with an error when %s, before the library's files go", async (_, failure) => {
+    cloud.groupFiles = failure;
     const { out, status } = await run();
     expect(status).toBe(1);
-    expect(out).toContain("no connection");
+    expect(out).toContain(failure.message);
     expect(cloud.deleted).toEqual([]);
   });
 });
