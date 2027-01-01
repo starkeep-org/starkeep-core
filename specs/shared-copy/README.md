@@ -77,6 +77,8 @@ No script can read or delete the session cookie, so the app's server alone ends 
 
 Between steps 2 and 3, the worker stores no change. Otherwise a page shows a change as done, and the change goes with the copy (`browser-mutant-stores-on`).
 
+The cloud can refuse a waiting change in step 1. The sign-out then stops once and counts the change, because the list of refused changes would go with the copy before the person reads it. The model knows no refusals, so a test in `shared.test.ts` of `packages/app-client/__tests__/browser/` holds this rule.
+
 Without an answer, the page says that the sign-out needs a connection, and the copy stays. Two rare cases end the session and leave the copy: the answer gets lost, or the tab ends before step 3 (`browser-witness-halfway`). The next sync or the next page then closes the copy, as after any other end of a session.
 
 ## The rule about when a sync asks
