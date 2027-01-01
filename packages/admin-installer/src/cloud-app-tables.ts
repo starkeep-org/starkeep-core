@@ -185,7 +185,7 @@ export function tablesOfApp(
 }
 
 /**
- * Why the cloud cannot hold the app's tables, or null when it can (R54):
+ * Why the cloud cannot hold the app's tables, or null when it can:
  * another app has a table's name or the whole app's, a name or the ID is too
  * long, or the database has too little room. An app with shared tables also
  * waits for the upgrades that they need.
