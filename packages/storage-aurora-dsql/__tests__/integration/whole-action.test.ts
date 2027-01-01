@@ -412,6 +412,6 @@ describe("the code that stores one entry", () => {
         readFileSync(join(folder, file), "utf8"),
       ),
     );
-    expect(callers.sort()).toEqual(["shared-exchange.ts", "whole-action.ts"]);
+    expect(callers.sort()).toEqual(["whole-action.ts"]);
   });
 });

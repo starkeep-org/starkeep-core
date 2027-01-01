@@ -44,7 +44,7 @@ import { runAppQuery } from "./run-query.js";
 import { sharedTableName } from "./store-entry.js";
 import { PARTS_LEFT, storeWholeAction } from "./whole-action.js";
 
-export { sharedTableName, storeSharedEntry } from "./store-entry.js";
+export { sharedTableName } from "./store-entry.js";
 
 export {
   EntryTooLarge,

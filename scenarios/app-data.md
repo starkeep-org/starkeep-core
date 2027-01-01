@@ -1708,6 +1708,7 @@ Scenario: [APP-DATA-1280] A member who deletes a task also deletes the comments 
 @cloud
 Scenario: [APP-DATA-1281] A member learns that a comment came too late for a deleted task
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-action-exchange.test.ts › "a sync > refuses a comment that came too late, and brings no entry back (APP-DATA-1281)"
   Given a member wrote a comment on a task in a browser without a connection
   And another person in the project deleted the task
   When the member's browser connects
@@ -1718,6 +1719,7 @@ Scenario: [APP-DATA-1281] A member learns that a comment came too late for a del
 @cloud
 Scenario: [APP-DATA-1282] Tasks that two people add without a connection get different numbers
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-action-exchange.test.ts › "a sync > answers a new task with its number (APP-DATA-1282)"
   Given two people each added a task to one project in a browser without a connection
   When both browsers have connected once
   Then each of the two tasks has a number, and the numbers differ
@@ -1746,6 +1748,7 @@ Scenario Outline: [APP-DATA-1283] An app developer's app gets a refusal for a co
 @cloud
 Scenario: [APP-DATA-1284] An app developer's app keeps a comment that reaches the cloud before its task
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-action-exchange.test.ts › "a sync > keeps a comment that arrives before its task (APP-DATA-1284)"
   # Note: A browser sends waiting changes by the time of their last edit, so a task that the person edited again can arrive after its comment.
   Given a person added a task without a connection, wrote a comment on it, and then changed the task's title
   When the browser connects, and the comment arrives before the task
