@@ -3690,7 +3690,7 @@ Scenario: [ACCESS-779] A cloud operator who deletes a member's account leaves th
 Scenario: [ACCESS-1273] A member's computer syncs the member's own rows of an app and receives no entry of other people
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/shared-data-cloud-required.test.ts › "shared entries on a computer > stay in the cloud while the app's personal rows sync (ACCESS-1273)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers a sync that asks for shared entries without any, at every door (ACCESS-1273)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers shared entries in a sync to a browser's copy alone (ACCESS-994, ACCESS-1273)"
   # Note: The owner decided on 2027-01-01 that app shared data stays off a computer's connection to the cloud. APP-DATA-637 states what the app on the computer learns.
   Given an app keeps the member's own drafts and a list of todos that all its users share
   And the app runs on the member's computer, which is signed in to the account

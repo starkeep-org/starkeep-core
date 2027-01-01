@@ -121,6 +121,8 @@ import {
   isSyncClientRequest,
   fileUrlLifetime,
   FILE_URL_MAX_LIFETIME_SECONDS,
+  EVERYONE_SET_ID,
+  type SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
 import { issueTicket, pushConfig, pushSettings, requestedChannels } from "./push-ticket.js";
 import {
@@ -149,6 +151,7 @@ import {
   createInProcessSyncTransport,
   createLibrarySettings,
   reapDeleted,
+  roomBeside,
   sanitizeExchangeRequest,
   shortKey,
   InvalidExchangeRequest,
@@ -388,7 +391,7 @@ import {
   setSessionPolicy,
   viewSessionPolicy,
 } from "./view-session.js";
-import { sharedDataOf } from "./app-shared-data.js";
+import { answerSharedPart, sharedDataOf, sharedPartCounts } from "./app-shared-data.js";
 import { answerSharedDataRequest } from "./group-routes.js";
 import {
   admit,
@@ -3816,6 +3819,7 @@ async function verifyBrowserKey(req: {
       commonData: holdsCommonData(claims.groups),
       asks: asksFor(channel, req.subPath),
       app: appOfKey,
+      admin: claims.groups.includes(ADMINS_GROUP),
     },
     openClient,
     channel,
@@ -4757,7 +4761,8 @@ async function handleEvent(
     if (proven) {
       const { caller, openClient, onAdmitted } = proven;
       const admission = openClient
-        ? await admit(caller, openClient)
+        ? // A refusal ends a browser's copy of shared entries with its waiting changes.
+          await admit(caller, openClient, { confirmRefusal: keyHolder === "browser" })
         : await askAsPlatform(accountId, toClose, (open) => admit(caller, open));
       if (!admission.ok) return clientErr(admission.message, admission.status, admission.code);
       scope = admission.scope;
@@ -7596,8 +7601,11 @@ async function handleEvent(
       // otherwise come back as a 500 out of the query layer. Clamped where the
       // caller is asking for too much, refused where it cannot be read at all.
       let body;
+      let sharedRequest: unknown;
       try {
-        body = sanitizeExchangeRequest(JSON.parse(rawBody));
+        const request = JSON.parse(rawBody) as { shared?: unknown } | null;
+        body = sanitizeExchangeRequest(request);
+        sharedRequest = request?.shared;
       } catch (err) {
         if (err instanceof InvalidExchangeRequest) return clientErr(err.message, 400);
         if (err instanceof SyntaxError) return clientErr("Body is not valid JSON", 400);
@@ -7769,6 +7777,26 @@ async function handleEvent(
       }
       const exchangeStartedAt = Date.now();
       const response = await transport.exchange(body);
+      // The entries that the users of the app keep together (STA-675). The door of a
+      // browser's copy alone opens them here, after the personal part, so no failure
+      // of theirs touches it. The right to use the app decides, and common data does not.
+      let shared: SharedExchangeAnswer | undefined;
+      if (sharedRequest !== undefined && keyHolder === "browser" && proven && !isDriveChannel) {
+        const caller: Caller = {
+          ...proven.caller,
+          asks: "app",
+          // The key has named the app, and its signature holds.
+          app: scope.appId,
+          reaches: { kind: "set", id: EVERYONE_SET_ID },
+        };
+        const { client } = await getAppSyncableSource();
+        shared = await answerSharedPart(sharedRequest, roomBeside(response.appSyncableRows ?? []), {
+          decide: () => askAsPlatform(accountId, toClose, (open) => decide(caller, open)),
+          clock: (set) => makeSetClock(client, set),
+          client,
+          openPlatform: () => platformClient(accountId, toClose),
+        });
+      }
       // One structured line per exchange. Without it the cloud leg of a sync
       // would be invisible: S3 `LastModified` dates a blob, but nothing else
       // dates a row's arrival or says which node sent it. CloudWatch stamps the
@@ -7804,10 +7832,11 @@ async function handleEvent(
           // on. Absent when the walk did not run.
           bytes: walkSummary(walk),
           haltedAuthors: response.haltedAuthors ?? [],
+          ...(shared ? { shared: sharedPartCounts(shared) } : {}),
           durationMs: Date.now() - exchangeStartedAt,
         }),
       );
-      return ok(response);
+      return ok(shared ? { ...response, shared } : response);
     }
 
     return clientErr("Not found", 404);

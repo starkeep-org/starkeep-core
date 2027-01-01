@@ -1637,7 +1637,7 @@ describe("a route of an app, below the address of the set of all users", () => {
     }
   });
 
-  it("answers a sync that asks for shared entries without any, at every door (ACCESS-1273)", async () => {
+  it("answers shared entries in a sync to a browser's copy alone (ACCESS-994, ACCESS-1273)", async () => {
     const body = JSON.stringify({
       watermarks: {},
       appSyncableWatermarks: {},
@@ -1650,8 +1650,9 @@ describe("a route of an app, below the address of the set of all users", () => {
       db.on(/^(?!.*"(browser_keys|jobs|grants)")/s, []);
       const res = await door.send({ method: "POST", subPath: "/sync/exchange", body });
       expect(res.statusCode, `${name}: ${res.body}`).toBe(200);
-      expect("shared" in (JSON.parse(res.body) as object), name).toBe(false);
-      expect(db.calls(SET_READ), name).toEqual([]);
+      const opens = name === "a browser copy on its own channel";
+      expect("shared" in (JSON.parse(res.body) as object), name).toBe(opens);
+      expect(db.calls(SET_READ).length > 0, name).toBe(opens);
     }
   });
 
