@@ -36,12 +36,14 @@ export {
   removeSharedCopies,
   sharedCopyTableName,
   copiedTables,
+  copyFor,
   sharedCopyAccess,
   type SharedCopyAccess,
   type SharedCopyCounts,
   type SharedCopyOwner,
   type SharedRefusal,
 } from "./app-syncable/shared-copy.js";
+export { listSharedPeople } from "./app-syncable/shared-people.js";
 export { SharedCopyClosedError, SqliteSharedEntryApplier } from "./app-syncable/apply-shared.js";
 export {
   buildSharedRequest,

@@ -45,6 +45,8 @@ export interface SharedCopy {
   readonly mayDeleteAny: boolean;
   /** The last time that a change with a clock too far ahead got, or null. */
   readonly lastGivenTime: string | null;
+  /** When the names of the people came, in ISO 8601 and UTC, or null without them. */
+  readonly peopleAt: string | null;
 }
 
 export function runAll(db: RawDatabase, query: CompiledQuery): Record<string, unknown>[] {
@@ -137,6 +139,7 @@ export function readSharedCopy(db: RawDatabase, appId: string, setId: string): S
     notAllowed: row["not_allowed"] === 1,
     mayDeleteAny: row["may_delete_any"] === 1,
     lastGivenTime: row["last_given_time"] as string | null,
+    peopleAt: row["people_at"] as string | null,
   };
 }
 
@@ -158,6 +161,7 @@ export function startSharedCopy(
       not_allowed: notAllowed ? 1 : 0,
       may_delete_any: 0,
       last_given_time: null,
+      people_at: null,
     })
     .compile();
   run(db, query);
@@ -169,7 +173,7 @@ export function updateSharedCopy(
   setId: string,
   change: Partial<Omit<SharedCopy, "personId" | "copyId">>,
 ): void {
-  const { mark, loaded, notAllowed, mayDeleteAny, lastGivenTime } = change;
+  const { mark, loaded, notAllowed, mayDeleteAny, lastGivenTime, peopleAt } = change;
   const query = qb
     .updateTable(LOCAL_TABLES.appSharedCopies)
     .set({
@@ -178,12 +182,20 @@ export function updateSharedCopy(
       ...(notAllowed === undefined ? {} : { not_allowed: notAllowed ? 1 : 0 }),
       ...(mayDeleteAny === undefined ? {} : { may_delete_any: mayDeleteAny ? 1 : 0 }),
       ...(lastGivenTime === undefined ? {} : { last_given_time: lastGivenTime }),
+      ...(peopleAt === undefined ? {} : { people_at: peopleAt }),
     })
     .where("app_id", "=", appId)
     .where("set_id", "=", setId)
     .compile();
   run(db, query);
 }
+
+/** What the computer keeps about a copy beside the entries. */
+const RECORD_TABLES = [
+  LOCAL_TABLES.appSharedCopies,
+  LOCAL_TABLES.appSharedRefusals,
+  LOCAL_TABLES.appSharedPeople,
+];
 
 /**
  * Remove the copies of all sets of one app with their waiting and their refused changes.
@@ -197,7 +209,7 @@ export function removeSharedCopies(
 ): void {
   whole(db, () => {
     for (const table of storedCopyTables(db, appId)) run(db, qb.deleteFrom(table).compile());
-    for (const table of [LOCAL_TABLES.appSharedCopies, LOCAL_TABLES.appSharedRefusals]) {
+    for (const table of RECORD_TABLES) {
       run(db, qb.deleteFrom(table).where("app_id", "=", appId).compile());
     }
     if (refusedTo) startSharedCopy(db, refusedTo, true);
@@ -205,13 +217,13 @@ export function removeSharedCopies(
 }
 
 /**
- * End the copy of one set: its entries, its waiting and refused changes, and its
- * record. The app's other sets stay as they are.
+ * End the copy of one set: its entries, its waiting and refused changes, its
+ * names and its record. The app's other sets stay as they are.
  */
 export function endSharedCopy(db: RawDatabase, appId: string, setId: string): void {
   whole(db, () => {
     keepOnlyTables(db, appId, setId, []);
-    for (const table of [LOCAL_TABLES.appSharedCopies, LOCAL_TABLES.appSharedRefusals]) {
+    for (const table of RECORD_TABLES) {
       const query = qb.deleteFrom(table).where("app_id", "=", appId).where("set_id", "=", setId);
       run(db, query.compile());
     }
@@ -295,17 +307,28 @@ export function keepOnlyTables(
  */
 export type SharedCopyAccess = "open" | "cloud-required" | "sign-in" | "not-allowed" | "not-loaded";
 
-export function sharedCopyAccess(
+type MaybeOwner = Omit<SharedCopyOwner, "personId"> & { readonly personId: string | null };
+
+/** Why the whole copy is closed to the person, or the copy. */
+export function copyFor(
   db: RawDatabase,
-  owner: Omit<SharedCopyOwner, "personId"> & { readonly personId: string | null },
-  table: string,
-): SharedCopyAccess {
-  if (!copiedTables(db, owner.appId).some(({ name }) => name === table)) return "cloud-required";
+  owner: MaybeOwner,
+): SharedCopy | Exclude<SharedCopyAccess, "open" | "cloud-required"> {
   if (owner.personId === null) return "sign-in";
   const copy = readSharedCopy(db, owner.appId, owner.setId);
   if (copy === null) return "not-loaded";
   if (copy.personId !== owner.personId) return "sign-in";
-  if (copy.notAllowed) return "not-allowed";
+  return copy.notAllowed ? "not-allowed" : copy;
+}
+
+export function sharedCopyAccess(
+  db: RawDatabase,
+  owner: MaybeOwner,
+  table: string,
+): SharedCopyAccess {
+  if (!copiedTables(db, owner.appId).some(({ name }) => name === table)) return "cloud-required";
+  const copy = copyFor(db, owner);
+  if (typeof copy === "string") return copy;
   return copy.loaded.includes(table) ? "open" : "not-loaded";
 }
 

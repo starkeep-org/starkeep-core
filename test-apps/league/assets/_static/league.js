@@ -31,8 +31,7 @@
     el.textContent = text;
     return el;
   }
-  const nameOf = (id) =>
-    onComputer ? (id === me ? "you" : "another member") : isolated(names[id] ?? "No name");
+  const nameOf = (id) => isolated(names[id] ?? (id === me ? "you" : "another member"));
 
   // Why a computer shows no entries.
   const CLOSED = {
@@ -57,7 +56,7 @@
   // What the page says about a refusal. `entry` is the one that the member
   // tried to change, and null for a list or a new entry.
   function sayRefusal(result, entry) {
-    if (result.reason === "not-author" && entry && !onComputer) {
+    if (result.reason === "not-author" && entry && names[entry.created_by]) {
       status.replaceChildren("Only ", nameOf(entry.created_by), " can change this result.");
       return;
     }

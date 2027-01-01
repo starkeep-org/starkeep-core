@@ -13,6 +13,7 @@ import {
   INVALID_SHARED_CHANGE,
   SHARED_ENTRY_MISSING,
   SHARED_EXCHANGE_MAX_CHANGES,
+  authorsOfAnswer,
   deserializeHLC,
   isTooFarAhead,
   serializeHLC,
@@ -44,6 +45,7 @@ import {
   type HeldEntry,
   type WaitingChanges,
 } from "./apply-shared.js";
+import { noteAuthors, peopleToAsk, takePeople } from "./shared-people.js";
 import {
   addSharedRefusal,
   copiedTables,
@@ -76,6 +78,8 @@ export interface SentSharedRequest {
   readonly changes: readonly SharedChange[];
   /** Whether more changes waited than the request holds. */
   readonly rest: boolean;
+  /** Whether the request asked for the names of the people. */
+  readonly people: boolean;
 }
 
 /**
@@ -85,6 +89,7 @@ export interface SentSharedRequest {
 export function buildSharedRequest(
   db: RawDatabase,
   owner: SharedCopyOwner,
+  now = Date.now(),
 ): { readonly request: SharedExchangeRequest; readonly sent: SentSharedRequest } | null {
   const { appId, setId, personId } = owner;
   let copy = readSharedCopy(db, appId, setId);
@@ -104,9 +109,10 @@ export function buildSharedRequest(
   if (copy.personId !== personId) return null;
   const { mark, copyId } = copy;
   const { changes, rest } = waitingChanges(db, owner, tables);
+  const people = peopleToAsk(db, owner, copy, now);
   return {
-    request: { sets: [{ id: setId, mark, changes }] },
-    sent: { copyId, mark, changes, rest },
+    request: { sets: [{ id: setId, mark, changes, ...(people ? { people } : {}) }] },
+    sent: { copyId, mark, changes, rest, people: people !== null },
   };
 }
 
@@ -184,6 +190,7 @@ export function takeSharedAnswer(
   sent: SentSharedRequest,
   answer: SharedExchangeAnswer,
   clock: HLCClock,
+  now = Date.now(),
 ): SharedAnswerOutcome {
   const { appId, setId, personId } = owner;
   if ("error" in answer) return NOTHING;
@@ -220,6 +227,8 @@ export function takeSharedAnswer(
       const table = tables.get(entry.table);
       if (table) take.news(table, entry);
     }
+    const newAuthor = noteAuthors(db, owner, authorsOfAnswer(part));
+    const named = part.people !== undefined && takePeople(db, owner, part.people, now);
     const names = [...tables.keys()];
     updateSharedCopy(db, appId, setId, {
       // An update of the app since the request asks for every entry again.
@@ -230,9 +239,10 @@ export function takeSharedAnswer(
       loaded: names,
     });
     return {
-      changed: take.changed || names.length !== copy.loaded.length || copy.notAllowed,
+      changed: take.changed || named || names.length !== copy.loaded.length || copy.notAllowed,
       moved: take.moved || part.news.length > 0,
-      more: part.more || sent.rest || take.putOff,
+      // A new author's name comes in the same sync, unless the cloud could not send it.
+      more: part.more || sent.rest || take.putOff || (newAuthor && !sent.people),
     };
   });
 }

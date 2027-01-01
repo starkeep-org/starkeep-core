@@ -4,6 +4,8 @@
  *
  * - `GET /app-data/sets` lists the sets, and names the signed-in person.
  * - `/app-data/sets/<set>/db/<table>` reads and changes the entries of a table.
+ * - `GET /app-data/sets/<set>/people` names the people who use the app, and with
+ *   `?ids=` the authors of entries.
  * - `GET /app-data/sets/<set>/refused` lists the changes that the cloud refused.
  *
  * Every other address of a set needs the cloud, so it answers 404 here.
@@ -15,9 +17,11 @@ import {
 } from "@starkeep/common-data-api";
 import {
   APP_NOT_ALLOWED,
+  ASKED_PEOPLE_WRONG,
   EVERYONE_SET_ID,
   SHARED_NOT_LOADED,
   SHARED_SIGN_IN,
+  askedPeople,
   type HLCClock,
 } from "@starkeep/protocol-primitives";
 import {
@@ -30,7 +34,9 @@ import {
   SharedCopyClosedError,
   SqliteSharedEntryApplier,
   copiedTables,
+  copyFor,
   getSharedNamespace,
+  listSharedPeople,
   listSharedRefusals,
 } from "@starkeep/storage-sqlite";
 import type { ChangeNotifier } from "@starkeep/sync-engine";
@@ -56,7 +62,11 @@ export interface SharedDataRequest {
 
 /** The answer for a closed copy. An app tells its person what to do by the code. */
 const CLOSED = {
-  "cloud-required": [501, "cloud-required", "The app keeps these entries in the cloud alone"],
+  "cloud-required": [
+    501,
+    "cloud-required",
+    "This computer does not hold this, so the app needs the cloud",
+  ],
   "sign-in": [401, SHARED_SIGN_IN, "Sign this computer in to see the app's shared entries"],
   "not-allowed": [403, APP_NOT_ALLOWED, "Your account may not use this app"],
   "not-loaded": [
@@ -84,16 +94,26 @@ export async function answerSharedDataRequest(
   const { method, path } = request;
   if (copiedTables(db, appId).length === 0) return null;
   const table = path.startsWith(`${SET}/db/`) ? path.slice(`${SET}/db/`.length) : "";
-  const reads = method === "GET" && (path === SETS || path === `${SET}/refused`);
+  const reads = method === "GET" && [SETS, `${SET}/people`, `${SET}/refused`].includes(path);
   if (!reads && !/^[A-Za-z0-9_-]+$/.test(table)) return null;
 
   const person = personId();
   if (reads) {
     if (person === null) return closed("sign-in");
+    const owner = { appId, setId: EVERYONE_SET_ID, personId: person };
+    if (path === `${SET}/people`) {
+      const copy = copyFor(db, owner);
+      if (typeof copy === "string") return closed(copy);
+      // An older cloud sends no names.
+      if (copy.peopleAt === null) return closed("cloud-required");
+      const ids = askedPeople(request.query.get("ids") ?? undefined);
+      if (ids === null) return refusal(400, ASKED_PEOPLE_WRONG);
+      return { status: 200, body: listSharedPeople(db, owner, ids) };
+    }
     const body =
       path === SETS
         ? { sets: [{ id: EVERYONE_SET_ID, kind: "everyone" }], personId: person }
-        : { refused: listSharedRefusals(db, { appId, setId: EVERYONE_SET_ID, personId: person }) };
+        : { refused: listSharedRefusals(db, owner) };
     return { status: 200, body };
   }
 
