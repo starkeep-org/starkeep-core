@@ -821,6 +821,31 @@ describe("the library of an account that gets and loses common data (STA-634)", 
     // The library's place is this computer alone, so a whole sync waits for nothing.
     expect((await supervisor!.exchangeAll()).complete).toBe(true);
   });
+
+  it("counts a library that comes back during a sync as not synced", async () => {
+    await start(false);
+    supervisor!.start();
+    await waitFor(() => expect(supervisor!.status().perApp[0]?.lastExchangeAt).not.toBeNull());
+    cloud.held.add(DRIVE_APP_ID);
+    /** Ask for a sync. Its own request to the cloud brings the new answer. */
+    const asked = async (options: { rowsFor?: string }) => {
+      setCommonData(false);
+      cloud.held.add(APP);
+      const before = cloud.requests(APP);
+      const answer = supervisor!.exchangeAll(options);
+      await waitFor(() => expect(cloud.requests(APP)).toBeGreaterThan(before));
+      setCommonData(true);
+      cloud.release(APP);
+      return answer;
+    };
+    expect(await asked({ rowsFor: APP })).toMatchObject({
+      perApp: [
+        { appId: DRIVE_APP_ID, rowsComplete: false },
+        { appId: APP, rowsComplete: true },
+      ],
+    });
+    expect((await asked({})).complete).toBe(false);
+  });
 });
 
 describe("the credential on outbound sync", () => {

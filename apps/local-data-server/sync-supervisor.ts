@@ -1094,6 +1094,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     );
     for (const appId of desired) {
       if (engines.has(appId)) continue;
+      // An app that comes back during its last round gets its engine beside that
+      // round, and the round can end a repair of the new engine (STA-663).
       try {
         startEngineFor(appId);
       } catch (err) {
@@ -1288,16 +1290,17 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       let shipped = 0;
       let complete = true;
       const rowsDone = new Set<string>();
+      const libraryAsked = !started || entries.some(({ appId }) => appId === DRIVE_APP_ID);
       const answer = (): ExchangeAllResult => {
-        const libraryRuns = !started || engines.has(DRIVE_APP_ID);
         // Without common data, the library's place is this computer alone, so its
-        // files owe nothing. An engine that is about to start does.
+        // files owe nothing. An engine that is about to start does, and so does
+        // one that started during this sync, which took no part in it.
         if (!rowsOnly) {
-          return { applied, shipped, complete: complete && (libraryRuns || !librarySyncs()) };
+          return { applied, shipped, complete: complete && (libraryAsked || !librarySyncs()) };
         }
         const perApp = entries.map(({ appId }) => ({ appId, rowsComplete: rowsDone.has(appId) }));
         // An app that asks for the newest rows must not take a missing entry as a yes.
-        if (!libraryRuns && !entries.some(({ appId }) => appId === DRIVE_APP_ID)) {
+        if (!libraryAsked) {
           perApp.unshift({ appId: DRIVE_APP_ID, rowsComplete: false });
         }
         return { applied, shipped, perApp };
