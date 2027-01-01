@@ -488,7 +488,7 @@ Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app whil
 - An uninstall on the computer that lasts. The model lets the app write in each state in which the copy is open.
 - A first phase that pushes own rows for ever. `EntriesTravel` assumes that such requests end.
 - The two reads that find the news of a table, first the keys and then the entries. Both belong to one transaction, and Aurora DSQL answers a whole transaction from one moment, so one step stands for both. The code refuses an answer whose two reads differ.
-- In `OneAction.tla`, a comment that moves from one task to another, a comment whose author is not the sender, files, an entry that is too large, and an app's server that adds a comment to a task that the cloud never had. Such a comment can land in the same moment as its task, which arrives already deleted, and no lock helps because no task exists yet.
+- In `OneAction.tla`, a comment that moves from one task to another, an entry that names one task in two fields, a comment whose author is not the sender, files, an entry that is too large, and an app's server that adds a comment to a task that the cloud never had. Such a comment can land in the same moment as its task, which arrives already deleted, and no lock helps because no task exists yet.
 - In `OneAction.tla`, a cut in the middle of the news. Entries that go along together therefore share one version there. In the code each needs a time of its own.
 - Real durations. One tick stands for the limit of five minutes, for a transaction, or for the floor of the position, as the constants say. The models show an order of steps, and not how likely the order is.
 - More than two computers and one browser, three entries, two tables, two fields and three writes.

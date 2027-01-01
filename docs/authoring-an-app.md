@@ -773,10 +773,13 @@ other table needs it too.
 - **Leave the number to Starkeep.** A number in a call counts for nothing. A number never
   changes, and no other entry gets it later, also after a deletion. Gaps are possible, so
   show a number as a name and not as a count. A task from before the declaration gets its
-  number with its next change.
+  number with its next change. In a browser's copy, the number arrives with the sync. Your
+  app's server reads the entry again to learn it, because the answer of a call names none.
 - **Store the attachment after `keepSharedFile`,** with the file's ID as its key. Delete
   the attachment to remove the file. `removeSharedFile` stays for a file that no entry
   names, such as one whose attachment was refused.
+- **Give each file one entry.** The file goes with the first entry that holds it, also when
+  an entry of another table names the same file. Upload the file again for a second entry.
 
 In a browser's copy, a deleted task hides its comments at once. When the cloud refuses
 the deletion, the task and its comments show again. A new task has `null` in its number
