@@ -22,6 +22,7 @@ import { PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { __resetAccountAppsForTests } from "../src/account-apps.js";
 import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
+import { standInSecret } from "./parameter-store.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
 
@@ -62,9 +63,7 @@ beforeEach(() => {
 });
 
 function scriptSecret(appId: string, hmacSecret: string) {
-  ssmMock
-    .on(GetParameterCommand, { Name: `/teststack/app-creds/${appId}`, WithDecryption: true })
-    .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret }) } });
+  standInSecret(ssmMock, `/teststack/app-creds/${appId}`, { hmacSecret });
 }
 
 function scriptAssumeRole() {

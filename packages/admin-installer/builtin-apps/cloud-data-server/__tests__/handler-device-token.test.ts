@@ -24,6 +24,7 @@ import {
   TEST_POOL_ID,
   TEST_REGION,
 } from "./user-token.js";
+import { standInSecret } from "./parameter-store.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
 import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 
@@ -86,9 +87,7 @@ beforeEach(() => {
     .on(GetParameterCommand)
     .rejects(new ParameterNotFound({ message: "not found", $metadata: {} }));
   for (const appId of ["starkeep-drive", "photos", "planner"]) {
-    ssmMock
-      .on(GetParameterCommand, { Name: `/teststack/app-creds/${appId}`, WithDecryption: true })
-      .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret: `${appId}-secret` }) } });
+    standInSecret(ssmMock, `/teststack/app-creds/${appId}`, { hmacSecret: `${appId}-secret` });
   }
 });
 

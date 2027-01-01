@@ -806,6 +806,25 @@ describe("through the broker's handler", () => {
     );
   });
 
+  it("decrypts no secret of the app to learn whether it is installed", async () => {
+    const { handler } = await import("../src/api-handler.js");
+    const start = (app: string) =>
+      handler(
+        {
+          rawPath: "/auth/start",
+          requestContext: { http: { method: "GET" } },
+          queryStringParameters: { app, return: `/apps/${app}/` },
+        },
+        context,
+      );
+    expect((await start("photos")).statusCode).toBe(302);
+    expect((await start("ghost")).statusCode).toBe(404);
+    const reads = ssmMock.commandCalls(GetParameterCommand).map((call) => call.args[0].input);
+    const ofApps = reads.filter((read) => /app-creds\/(photos|ghost)$/.test(read.Name ?? ""));
+    expect(ofApps).toHaveLength(2);
+    expect(ofApps.filter((read) => read.WithDecryption)).toEqual([]);
+  });
+
   it("reads the callback's cookie from the v2 payload's cookies array", async () => {
     const { handler } = await import("../src/api-handler.js");
     const start = (await handler(

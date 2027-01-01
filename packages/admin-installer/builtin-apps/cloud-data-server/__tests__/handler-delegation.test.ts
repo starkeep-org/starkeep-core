@@ -31,6 +31,7 @@ import {
 } from "./fake-dsql.js";
 import { NS_SELECT, PUSH_ENV, notesNamespace, recordPublishes } from "./notice-harness.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
+import { standInSecret } from "./parameter-store.js";
 import { installUserTokenFixture, mintTestUserToken, TEST_USER_ID } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
 import { signTestToken, type TestToken } from "./test-scope.js";
@@ -176,9 +177,7 @@ beforeEach(() => {
   ssmMock
     .on(GetParameterCommand)
     .rejects(new ParameterNotFound({ message: "not found", $metadata: {} }));
-  ssmMock
-    .on(GetParameterCommand, { Name: `/teststack/app-creds/${APP}`, WithDecryption: true })
-    .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret: SECRET }) } });
+  standInSecret(ssmMock, `/teststack/app-creds/${APP}`, { hmacSecret: SECRET });
 
   setKey(key);
   resetUserCheckCache();

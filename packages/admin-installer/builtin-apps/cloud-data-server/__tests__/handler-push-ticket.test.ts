@@ -168,7 +168,10 @@ describe("a computer's notice ticket (ACCESS-411)", () => {
   });
 
   it("leaves out an app the cloud does not hold, and an id no topic can carry, without refusing", async () => {
-    const res = await ticketFor([DRIVE_CHANNEL_ID, "not-installed", "a/b", "#", 7, "photos"]);
+    // The platform's own keys lie beside the apps' secrets, under names that no app id can have.
+    installed.push("_cloudfront-signing");
+    const asked = ["not-installed", "_cloudfront-signing", "a/b", "#", 7, "photos"];
+    const res = await ticketFor([DRIVE_CHANNEL_ID, ...asked]);
     expect(res.statusCode, res.body).toBe(200);
     expect((JSON.parse(res.body) as PushTicketResponse).channels).toEqual([
       DRIVE_CHANNEL_ID,
@@ -195,6 +198,13 @@ describe("a computer's notice ticket (ACCESS-411)", () => {
       .filter((call) => String(call.args[0].input.Name).startsWith("/teststack/app-creds/"));
     // The gate's own check of the path's app, then one per checked channel.
     expect(credentialReads.length).toBeLessThanOrEqual(1 + MAX_TICKET_CHANNELS);
+  });
+
+  it("decrypts no stored secret", async () => {
+    await ticketFor([DRIVE_CHANNEL_ID, "photos", "notes-mobile"]);
+    const reads = ssmMock.commandCalls(GetParameterCommand).map((call) => call.args[0].input);
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.filter((read) => read.WithDecryption)).toEqual([]);
   });
 
   it("refuses a body without a channel list", async () => {

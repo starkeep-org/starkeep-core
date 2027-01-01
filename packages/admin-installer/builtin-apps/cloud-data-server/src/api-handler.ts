@@ -259,6 +259,7 @@ import {
 } from "./connect-address.js";
 import { message, type ConnectDeps } from "./connect-pages.js";
 import { readSignInHost, signInHosts } from "./sign-in-address.js";
+import { StoredSecrets } from "./stored-secrets.js";
 import { handleOAuthMetadata, isOAuthMetadataPath } from "./oauth-metadata.js";
 import { delegatedMayCall, isDelegatedWrite, jobMayCall } from "./delegation-policy.js";
 import { findEnrollment, leaseIsLive, stopEnrollment, type JobRow } from "./job-store.js";
@@ -470,19 +471,16 @@ const SET_FILES_REFRESH_BUFFER_MS = SHARED_FILE_LINK_SECONDS * 1000 + CRED_REFRE
 // ---------------------------------------------------------------------------
 //
 // Every /apps/{appId}/* request is HMAC-signed (see packages/app-client/src/
-// sign.ts). The verifier below fetches the secret from
-// /${stackPrefix}/app-creds/${appId} once per warm Lambda instance and caches
-// it. The installer creates the SecureString once, at cloud install
-// (admin-installer/src/app-creds.ts), and the app's own Lambdas sign with it.
-// Its existence also marks the app installed for the device branches below.
+// sign.ts). The verifier below reads the secret from
+// /${stackPrefix}/app-creds/${appId} and keeps it per warm Lambda instance
+// (stored-secrets.ts). The installer creates the SecureString once, at cloud
+// install (admin-installer/src/app-creds.ts), and the app's own Lambdas sign
+// with it. Its existence also marks the app installed for the device branches
+// below, which decrypt nothing.
 
-interface CachedHmacSecret {
-  hmacSecret: string;
-  fetchedAt: number;
-}
-
-// Per-app secret cache lifetime. Defaults to 5 min (trading SSM call volume
-// for up to a 5-min lag on credential rotation/revocation). Overridable via
+// How long a stored secret, or "installed", holds without another look at
+// Parameter Store. Defaults to 5 min (trading SSM call volume for up to a
+// 5-min lag on credential rotation/revocation). Overridable via
 // the HMAC_CACHE_TTL_MS Lambda env var — the Tier-3 e2e suite sets it low so
 // installs/uninstalls take effect promptly without waiting out the cache; left
 // unset in real deployments, which keep the 5-min default.
@@ -494,7 +492,7 @@ function resolveHmacCacheTtlMs(): number {
 }
 
 const HMAC_CACHE_TTL_MS = resolveHmacCacheTtlMs();
-const hmacSecretCache = new Map<string, CachedHmacSecret>();
+const storedSecrets = new StoredSecrets(getSsmClient, HMAC_CACHE_TTL_MS);
 
 let ssmClientSingleton: SSMClient | null = null;
 function getSsmClient(): SSMClient {
@@ -900,31 +898,32 @@ export const ADMINS_GROUP = "starkeep-admins";
 /** Shared with the devices, which check it at sign-in. */
 export { DATA_GROUP };
 
-async function loadAppHmacSecret(appId: string): Promise<string | null> {
-  const cached = hmacSecretCache.get(appId);
-  if (cached && Date.now() - cached.fetchedAt < HMAC_CACHE_TTL_MS) {
-    return cached.hmacSecret;
-  }
+function appCredentialName(appId: string): string {
   const stackPrefix = process.env.STACK_PREFIX;
   if (!stackPrefix) throw new Error("STACK_PREFIX env var is required");
-  const name = `/${stackPrefix}/app-creds/${appId}`;
+  return `/${stackPrefix}/app-creds/${appId}`;
+}
+
+async function loadAppHmacSecret(appId: string): Promise<string | null> {
   try {
-    const result = await getSsmClient().send(
-      new GetParameterCommand({ Name: name, WithDecryption: true }),
-    );
-    const raw = result.Parameter?.Value;
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { hmacSecret?: string };
-    if (!parsed.hmacSecret) return null;
-    hmacSecretCache.set(appId, {
-      hmacSecret: parsed.hmacSecret,
-      fetchedAt: Date.now(),
+    return await storedSecrets.read(appCredentialName(appId), (raw) => {
+      if (!raw) return null;
+      return (JSON.parse(raw) as { hmacSecret?: string }).hmacSecret || null;
     });
-    return parsed.hmacSecret;
   } catch (err) {
     if (err instanceof ParameterNotFound) return null;
     throw err;
   }
+}
+
+/**
+ * Whether the cloud holds the app: the installer writes the app's credential
+ * as a whole, and an uninstall deletes it. An entry that somebody damaged by
+ * hand counts as installed too, though it refuses the app's own signed
+ * requests.
+ */
+function isAppInstalled(appId: string): Promise<boolean> {
+  return storedSecrets.exists(appCredentialName(appId));
 }
 
 /**
@@ -943,7 +942,7 @@ async function deviceChannelRefusal(
   appId: string,
 ): Promise<string | null> {
   void claims;
-  return (await loadAppHmacSecret(appId)) ? null : `Unknown app: ${appId}`;
+  return (await isAppInstalled(appId)) ? null : `Unknown app: ${appId}`;
 }
 
 /** Whether an AWS error is a throttle, which a caller may retry. */
@@ -2090,31 +2089,21 @@ export function ownAddressOfRequest(
   return { appId, host };
 }
 
-let cloudFrontConfigCache: { config: CloudFrontSigningConfig; fetchedAt: number } | null = null;
-
-let delegationKeyCache: { key: DelegationSigningKey; fetchedAt: number } | null = null;
+let delegationKeyForTests: DelegationSigningKey | null = null;
 
 /**
  * The delegation signing key, from the SecureString the installer writes.
  * Null when the deployment has none yet, which turns delegated access off.
  */
 async function loadDelegationSigningKey(): Promise<DelegationSigningKey | null> {
-  if (delegationKeyCache && Date.now() - delegationKeyCache.fetchedAt < HMAC_CACHE_TTL_MS) {
-    return delegationKeyCache.key;
-  }
+  if (delegationKeyForTests) return delegationKeyForTests;
   const name = process.env.DELEGATION_SIGNING_PARAM;
   if (!name) return null;
   try {
-    const result = await getSsmClient().send(
-      new GetParameterCommand({ Name: name, WithDecryption: true }),
-    );
-    const parsed = JSON.parse(result.Parameter?.Value ?? "{}") as { privateKeyPem?: unknown };
-    if (typeof parsed.privateKeyPem !== "string") return null;
-    delegationKeyCache = {
-      key: delegationSigningKeyFromPem(parsed.privateKeyPem),
-      fetchedAt: Date.now(),
-    };
-    return delegationKeyCache.key;
+    return await storedSecrets.read(name, (raw) => {
+      const { privateKeyPem } = JSON.parse(raw ?? "{}") as { privateKeyPem?: unknown };
+      return typeof privateKeyPem === "string" ? delegationSigningKeyFromPem(privateKeyPem) : null;
+    });
   } catch (err) {
     if (err instanceof ParameterNotFound) return null;
     throw err;
@@ -2123,7 +2112,7 @@ async function loadDelegationSigningKey(): Promise<DelegationSigningKey | null> 
 
 /** Test seam. */
 export function __setDelegationSigningKeyForTests(key: DelegationSigningKey | null): void {
-  delegationKeyCache = key ? { key, fetchedAt: Number.MAX_SAFE_INTEGER / 2 } : null;
+  delegationKeyForTests = key;
   delegationRowCache.clear();
   jobRowCache.clear();
 }
@@ -2338,25 +2327,16 @@ async function signInPageFor(
 }
 
 async function loadCloudFrontSigningConfig(): Promise<CloudFrontSigningConfig> {
-  if (cloudFrontConfigCache && Date.now() - cloudFrontConfigCache.fetchedAt < HMAC_CACHE_TTL_MS) {
-    return cloudFrontConfigCache.config;
-  }
   const name = process.env.CLOUDFRONT_SIGNING_PARAM;
   if (!name) throw new Error("CLOUDFRONT_SIGNING_PARAM env var is required");
-  const result = await getSsmClient().send(
-    new GetParameterCommand({ Name: name, WithDecryption: true }),
-  );
-  const raw = result.Parameter?.Value;
-  if (!raw) throw new Error("CloudFront signing parameter is empty");
-  const parsed = JSON.parse(raw) as Partial<CloudFrontSigningConfig>;
-  if (!parsed.keyPairId || !parsed.domain || !parsed.privateKey) {
-    throw new Error("CloudFront signing parameter is malformed");
-  }
-  cloudFrontConfigCache = {
-    config: parsed as CloudFrontSigningConfig,
-    fetchedAt: Date.now(),
-  };
-  return cloudFrontConfigCache.config;
+  return await storedSecrets.read(name, (raw) => {
+    if (!raw) throw new Error("CloudFront signing parameter is empty");
+    const parsed = JSON.parse(raw) as Partial<CloudFrontSigningConfig>;
+    if (!parsed.keyPairId || !parsed.domain || !parsed.privateKey) {
+      throw new Error("CloudFront signing parameter is malformed");
+    }
+    return parsed as CloudFrontSigningConfig;
+  });
 }
 
 /**
@@ -4301,7 +4281,7 @@ async function handleEvent(
           mainBaseUrl,
           ownAddress: async () =>
             ownAddressOfRequest(event.headers ?? {}, await loadCloudFrontSigningConfig()),
-          isInstalled: async (appId) => (await loadAppHmacSecret(appId)) !== null,
+          isInstalled: isAppInstalled,
           admit: deciderFor(getAccountId(context.invokedFunctionArn), toClose).admit,
           signingKey: loadDelegationSigningKey,
           db: () => platformClient(getAccountId(context.invokedFunctionArn), toClose),

@@ -595,6 +595,20 @@ Scenario: [CLOUD-RUN-820] A cloud operator's database cost stays the same while 
   Then the cloud operator sees no noticeable difference
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-1297] A cloud operator finds no decryption of an app's secret for a computer that only waits for changes
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/secret-lookups.test.ts › "a signed-in computer > causes no decryption"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "a computer's notice ticket (ACCESS-411) > decrypts no stored secret"
+  # Coverage: partial. The tests count the reads that ask Parameter Store for a decryption. No test reads the event history of an AWS account.
+  # Note: AWS bills each decryption of a stored secret. The cloud asks Parameter Store only whether an app is installed when a computer, a phone or the sign-in page needs no more, and AWS bills no decryption for that question. An app's own signed request needs the secret, and a running copy of the cloud data server decrypts it once and again only after a change.
+  Given a member's computer is joined to a cloud with several apps
+  And the computer is on and changes nothing, and nobody opens an app in the cloud
+  When the cloud operator looks at a day's events of the Key Management Service in the AWS console
+  Then no event decrypts an app's secret
+```
+
 Behaviors owned elsewhere:
 
 - The per-app rate limit on thawing archived files: SHARED-133 and the thaw scenarios in [common-data.md](common-data.md).
