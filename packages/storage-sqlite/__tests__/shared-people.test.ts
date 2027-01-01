@@ -126,6 +126,8 @@ describe("the names of the people", () => {
     expect(outcome.changed).toBe(true);
     expect(list()).toEqual([{ id: "anna", name: "ANNA" }]);
     expect(list(["cleo"])).toEqual([{ id: "cleo" }]);
+    // Ben's entry keeps its name, also when the computer loses its connection now.
+    expect(list(["ben"])).toEqual([{ id: "ben", name: "BEN" }]);
     // The next question asks for the author's name.
     expect(sync({ people: named(["anna"], [{ id: "ben", name: "Ben" }]) }).asked).toEqual(["ben"]);
     expect(list(["ben"])).toEqual([{ id: "ben", name: "Ben" }]);
