@@ -36,6 +36,16 @@ const id = (name: string) => `${run}-${name}`;
 const control = (what: string, body: unknown) =>
   fetch(`/__stand-in-cloud/${what}`, { method: "POST", body: JSON.stringify(body) });
 
+/** Hold the lock of Sam's copy, as a tab that the browser suspended does. Answers how to end it. */
+async function holdCopy(): Promise<() => void> {
+  return new Promise((held) => {
+    void navigator.locks.request(
+      `starkeep-offline:${APP}:${SAM}`,
+      () => new Promise<void>((free) => held(() => free())),
+    );
+  });
+}
+
 /** What a page without a network sees: no answer for the session and none of the data proxy. */
 const noNetwork: typeof fetch = async (input, init) => {
   if (String(input).includes(`/apps/${APP}/`)) throw new TypeError("Failed to fetch");
@@ -497,6 +507,17 @@ describe("an opening in a second tab", () => {
     const second = await readyPage();
     await until(() => first.status === "offline-ready" && second.status === "offline-ready");
     for (const copy of [first, second]) expect(await titles(copy)).toEqual(["Final"]);
+  });
+
+  it("is ready after a few seconds when the tab that holds the copy never answers", async () => {
+    const free = await holdCopy();
+    try {
+      const copy = await page();
+      const ready = copy.ready.then(() => true);
+      expect(await Promise.race([ready, wait(10_000)])).toBe(true);
+    } finally {
+      free();
+    }
   });
 });
 
