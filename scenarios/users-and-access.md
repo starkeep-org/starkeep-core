@@ -3713,6 +3713,7 @@ Scenario: [ACCESS-1201] A member who signs a computer out leaves no name of anot
 Scenario: [ACCESS-1205] A member who loses common data keeps the shared entries on the computer until the sign-out
   # Intent: unclear
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > keeps the copy of an account without common data until its sign-out (ACCESS-1205)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > stays with a waiting change while the account has no common data, also without the app (ACCESS-1205)"
   # Note: Only an account with common data can sign a computer in. ACCESS-994 states what happens when the member loses the app alone.
   Given a member's computer holds the shared entries of an app, with a new todo that waits for the cloud
   And a cloud operator took common data away from the member's account more than 15 minutes ago
