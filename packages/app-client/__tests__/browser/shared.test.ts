@@ -389,6 +389,27 @@ describe("what leaves the browser", () => {
     expect(await bytesOf(SAM)).not.toContain(run);
   });
 
+  it("is nothing while the person does not know of a change that the sign-out's own sync lost (APP-DATA-1276)", async () => {
+    for (const name of ["g1", "g2"]) await inCloud(SAM, "add", name, { title: "Final" });
+    const leader = await readyPage();
+    const follower = await readyPage();
+    for (const [tab, name] of [
+      [leader, "g1"],
+      [follower, "g2"],
+    ] as const) {
+      await control("offline", { offline: true });
+      await change(tab, name, "Big final");
+      await inCloud(KIM, "remove", name);
+      await control("offline", { offline: false });
+      expect(await tab.signOut()).toEqual({ wiped: false, pending: 1 });
+      const listed = await listRefusedChanges(APP, { copy: tab });
+      expect(listed.ok && listed.value.map(({ key }) => key["id"])).toContain(id(name));
+    }
+    // The page has heard of both losses, so the next sign-out goes on.
+    expect(await leader.signOut()).toMatchObject({ wiped: true, pending: 0 });
+    await expect(titles(follower)).rejects.toThrow("no entries");
+  });
+
   it("is the whole copy when the app moved, after the waiting changes reached the cloud (APP-LIFE-1256)", async () => {
     await inCloud(KIM, "add", "g1", { title: "Final" });
     const copy = await readyPage();

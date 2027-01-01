@@ -605,6 +605,16 @@ export function listSharedRefusals(db: RawDatabase, owner: SharedCopyOwner): Sha
   }));
 }
 
+/** How many refused changes the lists of all sets of one app hold. */
+export function countSharedRefusals(db: RawDatabase, appId: string): number {
+  const query = qb
+    .selectFrom(LOCAL_TABLES.appSharedRefusals)
+    .select((eb) => eb.fn.countAll().as("n"))
+    .where("app_id", "=", appId)
+    .compile();
+  return Number(runAll(db, query)[0]!["n"]);
+}
+
 /** Take one change off the person's list. One that is gone already changes nothing. */
 export function removeSharedRefusal(db: RawDatabase, owner: SharedCopyOwner, id: string): void {
   if (readSharedCopy(db, owner.appId, owner.setId)?.personId !== owner.personId) return;

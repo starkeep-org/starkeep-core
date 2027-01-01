@@ -538,7 +538,9 @@ async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult
   let left: SessionEnd | null = null;
   let stay = () => {};
   let last: SyncOutcome | undefined;
+  const refusals = () => current.node.shared?.refusals() ?? 0;
   try {
+    const known = refusals();
     const rounds = (async () => {
       last = await syncOnce();
       // A write that landed during the round, as from another tab, missed its
@@ -555,8 +557,11 @@ async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult
     if (leave && last === "offline") {
       return { wiped: false, pending: waiting, refused: "no-connection", outcome: last };
     }
-    if (waiting > 0 && !discardPending) {
-      return { wiped: false, pending: waiting, ...(last ? { outcome: last } : {}) };
+    // A change that these rounds lost stands only on the copy's list, and the person has
+    // not read it there. An address move asks nobody, so it counts the waiting changes alone.
+    const unread = leave ? Math.max(0, refusals() - known) : 0;
+    if (waiting + unread > 0 && !discardPending) {
+      return { wiped: false, pending: waiting + unread, ...(last ? { outcome: last } : {}) };
     }
     if (leave) {
       // A change that came now would go with the copy after the page showed it as done.
