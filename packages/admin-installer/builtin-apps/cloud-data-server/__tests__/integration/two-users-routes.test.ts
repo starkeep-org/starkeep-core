@@ -1417,7 +1417,7 @@ describe("a mobile app through the broker", () => {
     // Two clouds serve each exchange: one holds the common file, and one does not.
     it("answers alike, whether or not the cloud holds a common file that a stored row names (ACCESS-1225)", async () => {
       const row = fileRow(A, "cover.jpg", "desk-a");
-      const planted = { ...row, row: { ...row.row, object_storage_key: KEY } };
+      const naming = { ...row, row: { ...row.row, object_storage_key: KEY } };
       const sync = { watermarks: {} };
       const exchanges = {
         "a browser copy": () => browserExchange(sync),
@@ -1436,9 +1436,12 @@ describe("a mobile app through the broker", () => {
           else asked.rejects(NO_FILE);
           const stored = await asPhotos("POST", "/sync/exchange", {
             ...sync,
-            appSyncableRows: [planted],
+            appSyncableRows: [naming],
           });
           expect(stored.status, JSON.stringify(stored.body)).toBe(200);
+          // With common data, the cloud still waits for the file.
+          const positions = stored.body["responderByteWatermarks"] as Record<string, unknown>;
+          expect("desk-a" in positions, `${program}: ${holds}`).toBe(holds);
           await lose();
 
           const res = await exchange();
@@ -1455,15 +1458,28 @@ describe("a mobile app through the broker", () => {
     });
 
     it("still asks for a missing file of the app's own (ACCESS-1225)", async () => {
-      const row = fileRow(A, "cover.jpg", "desk-a");
-      await lose();
+      const first = fileRow(A, "first.jpg", "desk-a");
+      const naming = { ...first, row: { ...first.row, object_storage_key: KEY } };
+      const own = fileRow(A, "cover.jpg", "desk-a");
+      own.timestamp.wallTime = first.timestamp.wallTime + 1;
+      own.row.created_at = own.row.updated_at = serializeHLC(own.timestamp);
+      const position = async (...appSyncableRows: unknown[]) => {
+        const body = { watermarks: {}, appSyncableRows };
+        const res = await asPhotos("POST", "/sync/exchange", body);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        return (res.body["responderByteWatermarks"] as Record<string, unknown>)["desk-a"];
+      };
       s3Mock.reset().on(HeadObjectCommand).rejects(NO_FILE);
-      const body = { watermarks: {}, appSyncableRows: [row] };
-      const res = await asPhotos("POST", "/sync/exchange", body);
-      expect(res.status, JSON.stringify(res.body)).toBe(200);
-      expect(res.body["responderByteWatermarks"]).not.toHaveProperty("desk-a");
-      const keys = s3Mock.commandCalls(HeadObjectCommand).map(({ args }) => args[0].input.Key);
-      expect(keys).toEqual([row.row.object_storage_key]);
+      expect(await position(naming)).toBeUndefined();
+
+      await lose();
+      expect(await position(own)).toEqual(first.timestamp);
+      // The app's file keeps its turn after the account has common data again.
+      regain();
+      expect(await position()).toEqual(first.timestamp);
+      const key = own.row.object_storage_key;
+      s3Mock.on(HeadObjectCommand, { Key: key }).resolves({ ContentLength: 3 });
+      expect(await position()).toEqual(own.timestamp);
     });
 
     it("refuses a computer's exchange and notice ticket on either channel", async () => {
