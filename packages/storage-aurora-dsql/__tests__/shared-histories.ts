@@ -29,6 +29,7 @@ import {
   SqliteSharedEntryApplier,
   buildSharedRequest,
   createSharedCopyTables,
+  endClosedCopies,
   getSharedNamespace,
   listSharedRefusals,
   migrateLocalStore,
@@ -83,6 +84,7 @@ interface State {
   readonly step: number;
   readonly rule: "author" | "everyone";
   readonly access: readonly boolean[];
+  readonly data: number;
   readonly cloud: { readonly entries: Row[]; readonly marks: Row[] };
   readonly clocks: readonly (ClockState | undefined)[];
   readonly copies: readonly (readonly Row[][])[];
@@ -107,6 +109,8 @@ interface Truth {
   readonly waiting: readonly (readonly Action[])[];
   /** Every action on a computer, to know which one a later one replaced. */
   readonly all: readonly Action[];
+  /** The actions that the cloud took and that somebody deleted with all data. */
+  readonly deleted: readonly number[];
   /** The computers that lost their copy once, and their list of refused changes with it. */
   readonly lostCopy: readonly boolean[];
 }
@@ -133,6 +137,7 @@ const LOCAL_TABLES = [
   sharedCopyTableName(APP, "todos"),
   "platform_app_shared_copies",
   "platform_app_shared_refusals",
+  "platform_app_shared_people",
 ];
 
 export class World {
@@ -140,6 +145,8 @@ export class World {
   private step = 0;
   private rule: "author" | "everyone" = "everyone";
   private access: boolean[] = [true, true, true];
+  /** Which data the cloud holds. Each deletion begins another one. */
+  private data = 1;
   private clocks: HLCClock[] = [];
   private clockStates: (ClockState | undefined)[] = [];
   private inFlight: (Flight | null)[] = [null, null, null];
@@ -149,6 +156,7 @@ export class World {
     refused: [],
     waiting: [[], [], []],
     all: [],
+    deleted: [],
     lostCopy: [false, false, false],
   };
   private readonly client: DatabaseClient;
@@ -212,6 +220,7 @@ export class World {
       step: this.step,
       rule: this.rule,
       access: [...this.access],
+      data: this.data,
       cloud: {
         entries: await rows("app_data.league___starkeep_set_todos"),
         marks: await rows("app_data.league___starkeep_node_watermarks"),
@@ -232,7 +241,9 @@ export class World {
     this.inFlight = [...state.inFlight];
     this.truth = state.truth;
     this.useClocks(state.clocks);
-    if (this.rule !== state.rule) await this.setRule(state.rule);
+    if (this.rule !== state.rule || this.data !== state.data) {
+      await this.register(state.rule, state.data);
+    }
     const text = (value: unknown) =>
       value === null || typeof value === "number"
         ? String(value)
@@ -260,9 +271,30 @@ export class World {
     return this.clocks[3 + (this.step % 2)]!;
   }
 
-  private async setRule(rule: World["rule"]): Promise<void> {
-    this.rule = rule;
-    await registerSharedTables(this.pg, APP, [table(rule)]);
+  private async register(rule: World["rule"], data: number): Promise<void> {
+    [this.rule, this.data] = [rule, data];
+    // The first data has no ID, as on a cloud from before the IDs.
+    await registerSharedTables(this.pg, APP, [table(rule)], data === 1 ? undefined : `${data}`);
+  }
+
+  /** An uninstall in the cloud, "Delete data" and a new install. */
+  private async deleteData(): Promise<void> {
+    await this.pg.exec(
+      `DELETE FROM app_data.league___starkeep_set_todos; DELETE FROM app_data.league___starkeep_node_watermarks`,
+    );
+    await this.register(this.rule, this.data + 1);
+    const { deleted, taken } = this.truth;
+    const gone = [...deleted, ...taken.map(({ id }) => id)];
+    this.truth = { ...this.truth, authors: {}, taken: [], deleted: gone };
+  }
+
+  /** The person signs the computer out, and in again. */
+  private signOutAndIn(who: Person): void {
+    const db = this.computers[who]!;
+    const waits = this.truth.waiting[who]!.length > 0;
+    endClosedCopies(db);
+    const lostCopy = this.truth.lostCopy.map((lost, i) => lost || (i === who && !waits));
+    this.truth = { ...this.truth, lostCopy };
   }
 
   private writer(who: Person) {
@@ -312,7 +344,8 @@ export class World {
     const landed = answer.sets[0]!.answers.filter(({ result }) => result !== "clock");
     const keys = landed.map(({ key }) => KEYS.indexOf(key["id"] as never));
     const arriving = offered.filter(({ key }) => keys.includes(key));
-    for (const action of arriving) this.arrive(action);
+    const added = changes.filter((one) => one.added).map(({ key }) => key["id"]);
+    for (const action of arriving) this.arrive(action, added.includes(KEYS[action.key]));
     return { sent, answer, offered, arrived: arriving.map(({ id }) => id) };
   }
 
@@ -405,7 +438,8 @@ export class World {
 
   // ---- The list of actions ----
 
-  private arrive(action: Action): void {
+  /** `adds`: the change brings a whole new entry. Any other one needs an entry in the cloud. */
+  private arrive(action: Action, adds = true): void {
     // A change whose answer got lost goes again. One that the cloud refused may
     // pass by then, because the rule changed, and the last judgment counts.
     const refused = this.truth.refused.filter(({ id }) => id !== action.id);
@@ -414,9 +448,10 @@ export class World {
     if (truth.taken.some(({ id }) => id === action.id)) return;
     const authors = key in truth.authors ? truth.authors : { ...truth.authors, [key]: by };
     const allowed =
-      this.rule === "everyone" ||
-      authors[key] === by ||
-      (by === C && action.d === 1 && !("x" in action) && !("y" in action));
+      (adds || key in truth.authors) &&
+      (this.rule === "everyone" ||
+        authors[key] === by ||
+        (by === C && action.d === 1 && !("x" in action) && !("y" in action)));
     const counted = action.far ? { ...action, t: this.minute + action.t / 1e6 } : action;
     this.truth = allowed
       ? { ...truth, authors, taken: [...truth.taken, counted] }
@@ -461,7 +496,9 @@ export class World {
   /** A value of a refused action, which nobody else may ever see. */
   async refusedValueSeen(): Promise<string | null> {
     const cloud = await this.cloudView();
-    for (const { by, x, y } of this.truth.refused) {
+    for (const { id, by, x, y } of this.truth.refused) {
+      // The others read it before the deletion, and the repetition came after.
+      if (this.truth.deleted.includes(id)) continue;
       const places = [
         cloud,
         ...([A, B, C] as const).filter((p) => p !== by).map((p) => this.copyOf(p)),
@@ -580,7 +617,17 @@ export class World {
     rule: (rule: World["rule"]): Step => ({
       name: `the rule becomes ${rule}`,
       may: (world) => world.rule !== rule,
-      run: (world) => world.setRule(rule),
+      run: (world) => world.register(rule, world.data),
+    }),
+    deletion: (): Step => ({
+      name: "the data is deleted",
+      may: async (world) => (await world.cloudView()).some((row) => row !== null),
+      run: (world) => world.deleteData(),
+    }),
+    signOut: (who: Person): Step => ({
+      name: `${PEOPLE[who]} signs out and in`,
+      may: () => true,
+      run: async (world) => world.signOutAndIn(who),
     }),
     access: (who: Person): Step => ({
       name: `${PEOPLE[who]} loses or gets the app`,
@@ -625,7 +672,8 @@ async function write(
 
 // ---- The sets of actions ------------------------------------------------------------
 
-const { computer, browser, sync, syncOne, send, answer, rule, access } = World.steps;
+const { computer, browser, sync, syncOne, send, answer, rule, access, deletion, signOut } =
+  World.steps;
 const FAR = 1440;
 
 export const SETS: Record<
@@ -681,6 +729,19 @@ export const SETS: Record<
       browser(C, 0, "x"),
       access(B),
       ...[sync(A), sync(B), send(B), answer(B)],
+    ],
+  },
+  "deleted data and a sign-out": {
+    rule: "everyone",
+    steps: [
+      ...(["x", "del", "add"] as const).map((kind) => computer(A, 0, kind)),
+      ...(["add", "x"] as const).map((kind) => computer(A, 2, kind)),
+      ...(["x", "y"] as const).map((kind) => computer(B, 0, kind)),
+      computer(B, 1, "del"),
+      deletion(),
+      signOut(A),
+      signOut(B),
+      ...[sync(A), sync(B), syncOne(A), send(A), answer(A)],
     ],
   },
   "a clock a day ahead": {

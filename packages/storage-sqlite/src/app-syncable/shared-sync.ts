@@ -10,6 +10,7 @@ import {
   COPY_SET_COLUMN,
   COPY_WAITING_COLUMN,
   FIELD_HLCS_COLUMN,
+  FIRST_DATA_ID,
   INVALID_SHARED_CHANGE,
   SHARED_ENTRY_MISSING,
   SHARED_EXCHANGE_MAX_CHANGES,
@@ -49,6 +50,7 @@ import { noteAuthors, peopleToAsk, takePeople } from "./shared-people.js";
 import {
   addSharedRefusal,
   copiedTables,
+  endDeletedEntries,
   endSharedCopy,
   keepOnlyTables,
   readSharedCopy,
@@ -218,6 +220,13 @@ export function takeSharedAnswer(
         .map((table) => [table.name, table]),
     );
     keepOnlyTables(db, appId, setId, [...tables.keys()]);
+    // The mark alone would not do: an update of the app on this computer clears it.
+    // An older cloud names no data, so its answer says nothing about a deletion.
+    const { data = copy.data } = part;
+    const deleted = [...tables.keys()].filter(
+      (name) => (data[name] ?? FIRST_DATA_ID) !== (copy.data[name] ?? FIRST_DATA_ID),
+    );
+    for (const name of deleted) endDeletedEntries(db, appId, setId, name);
     const take = new AnswerTaker(db, owner, sent, clock, copy.lastGivenTime);
     for (const one of part.answers) {
       const table = tables.get(one.table);
@@ -237,9 +246,15 @@ export function takeSharedAnswer(
       lastGivenTime: take.lastGivenTime,
       // An app shows what has arrived, and hears of the rest.
       loaded: names,
+      data: Object.fromEntries(names.flatMap((name) => (data[name] ? [[name, data[name]]] : []))),
     });
     return {
-      changed: take.changed || named || names.length !== copy.loaded.length || copy.notAllowed,
+      changed:
+        take.changed ||
+        named ||
+        deleted.length > 0 ||
+        names.length !== copy.loaded.length ||
+        copy.notAllowed,
       moved: take.moved || part.news.length > 0,
       // A new author's name comes in the same sync, unless the cloud could not send it.
       more: part.more || sent.rest || take.putOff || (newAuthor && !sent.people),

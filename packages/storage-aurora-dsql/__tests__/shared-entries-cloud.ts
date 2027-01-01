@@ -57,16 +57,21 @@ export async function installSharedTables(
   await registerSharedTables(pg, appId, tables);
 }
 
-/** What the installed version of the app declares, also with another mark or rule than before. */
+/**
+ * What the installed version of the app declares, also with another mark or rule
+ * than before. `data` is the ID of the stored data, and none as before the IDs.
+ */
 export async function registerSharedTables(
   pg: PGlite,
   appId: string,
   tables: readonly DeclaredSharedTable[],
+  data?: string,
 ): Promise<void> {
+  const infos = tables.map((t) => ({ ...sharedTableInfo(t), data }));
   await pg.query(
     `INSERT INTO platform.app_syncable_namespaces (app_id, tables_json, files_enabled, shared_tables_json)
      VALUES ($1, '[]', false, $2)
      ON CONFLICT (app_id) DO UPDATE SET shared_tables_json = excluded.shared_tables_json`,
-    [appId, tables.length > 0 ? JSON.stringify(tables.map((t) => sharedTableInfo(t))) : null],
+    [appId, tables.length > 0 ? JSON.stringify(infos) : null],
   );
 }

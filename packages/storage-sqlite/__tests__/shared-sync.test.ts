@@ -544,6 +544,70 @@ describe("an update of the app that adds a field", () => {
   });
 });
 
+describe("an answer about other data", () => {
+  const data = (id: string) => ({ data: { todos: id, results: id } });
+  const ids = () => entries().map((row) => row["id"]);
+  const entries = () =>
+    db.prepare(`SELECT * FROM "${sharedCopyTableName(APP, "todos")}" ORDER BY id`).all() as Record<
+      string,
+      unknown
+    >[];
+  beforeEach(() => {
+    take(answerWith({ news: ["1", "2", "3"].map((id) => cloudEntry(id, "Milk")), ...data("a") }));
+  });
+
+  it("ends each entry without a waiting change, and takes the news with it", async () => {
+    await anna.updateRow("todos", { id: "2" }, { title: "Bread" });
+    await anna.insertRow("todos", { id: "9", title: "Eggs" });
+    const sent = request().sent;
+    const news = [cloudEntry("3", "Rice"), cloudEntry("4", "Salt")];
+    const outcome = take(answerWith({ news, mark: "m2", ...data("b") }), sent);
+    expect(outcome.changed).toBe(true);
+    expect(entries().map(({ id, title }) => `${String(id)} ${String(title)}`)).toEqual([
+      "2 Bread",
+      "3 Rice",
+      "4 Salt",
+      "9 Eggs",
+    ]);
+    // The cloud judges the changes as ever.
+    take(answerTo({ result: "refused", code: "missing", entry: null }, "2"));
+    expect(refusals()).toMatchObject([{ key: { id: "2" }, changes: { title: "Bread" } }]);
+    expect(ids()).toEqual(["3", "4", "9"]);
+  });
+
+  it("is heard also when an update of the app has cleared the mark", () => {
+    db.exec("UPDATE platform_app_shared_copies SET mark = NULL");
+    take(answerWith({ news: [cloudEntry("4", "Salt")], ...data("b") }));
+    expect(ids()).toEqual(["4"]);
+  });
+
+  it("ends the entries of its own table alone", () => {
+    take(answerWith({ news: [cloudEntry("r", "3 points", {}, "results")], ...data("a") }));
+    take(answerWith({ data: { todos: "b", results: "a" } }));
+    expect(ids()).toEqual([]);
+    expect(storedRow(db, "results", "r")).toBeDefined();
+  });
+
+  it("says nothing when the cloud is too old to name the data", () => {
+    take(answerWith({}));
+    expect(ids()).toEqual(["1", "2", "3"]);
+    // The cloud's next update names the same data again.
+    expect(take(answerWith(data("a"))).changed).toBe(false);
+    expect(ids()).toEqual(["1", "2", "3"]);
+    take(answerWith(data("b")));
+    expect(ids()).toEqual([]);
+  });
+
+  it("counts a copy from before the IDs as the first data", () => {
+    db.exec("UPDATE platform_app_shared_copies SET data_json = NULL");
+    take(answerWith(data("first")));
+    expect(ids()).toEqual(["1", "2", "3"]);
+    db.exec("UPDATE platform_app_shared_copies SET data_json = NULL");
+    take(answerWith(data("b")));
+    expect(ids()).toEqual([]);
+  });
+});
+
 describe("two sets of one app", () => {
   const TEAM = { ...ANNA, setId: "set-team" };
   const team = () =>

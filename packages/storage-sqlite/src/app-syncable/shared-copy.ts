@@ -47,6 +47,8 @@ export interface SharedCopy {
   readonly lastGivenTime: string | null;
   /** When the names of the people came, in ISO 8601 and UTC, or null without them. */
   readonly peopleAt: string | null;
+  /** The ID of the cloud's data from which the entries of each table come. */
+  readonly data: Readonly<Record<string, string>>;
 }
 
 export function runAll(db: RawDatabase, query: CompiledQuery): Record<string, unknown>[] {
@@ -145,6 +147,7 @@ export function readSharedCopy(db: RawDatabase, appId: string, setId: string): S
     mayDeleteAny: row["may_delete_any"] === 1,
     lastGivenTime: row["last_given_time"] as string | null,
     peopleAt: row["people_at"] as string | null,
+    data: JSON.parse(String(row["data_json"] ?? "{}")) as Record<string, string>,
   };
 }
 
@@ -167,6 +170,7 @@ export function startSharedCopy(
       may_delete_any: 0,
       last_given_time: null,
       people_at: null,
+      data_json: null,
     })
     .compile();
   run(db, query);
@@ -178,7 +182,7 @@ export function updateSharedCopy(
   setId: string,
   change: Partial<Omit<SharedCopy, "personId" | "copyId">>,
 ): void {
-  const { mark, loaded, notAllowed, mayDeleteAny, lastGivenTime, peopleAt } = change;
+  const { mark, loaded, notAllowed, mayDeleteAny, lastGivenTime, peopleAt, data } = change;
   const query = qb
     .updateTable(LOCAL_TABLES.appSharedCopies)
     .set({
@@ -188,6 +192,7 @@ export function updateSharedCopy(
       ...(mayDeleteAny === undefined ? {} : { may_delete_any: mayDeleteAny ? 1 : 0 }),
       ...(lastGivenTime === undefined ? {} : { last_given_time: lastGivenTime }),
       ...(peopleAt === undefined ? {} : { people_at: peopleAt }),
+      ...(data === undefined ? {} : { data_json: JSON.stringify(data) }),
     })
     .where("app_id", "=", appId)
     .where("set_id", "=", setId)
@@ -314,6 +319,24 @@ export function countSharedCopies(db: RawDatabase, appId: string): SharedCopyCou
     })),
     waiting: stored.reduce((sum, table) => sum + count(table, COPY_WAITING_COLUMN, "is not"), 0),
   };
+}
+
+/**
+ * Remove the entries of one set from a table whose data somebody deleted in the
+ * cloud. An entry with a waiting change stays until the cloud has judged the change.
+ */
+export function endDeletedEntries(
+  db: RawDatabase,
+  appId: string,
+  setId: string,
+  table: string,
+): void {
+  const query = qb
+    .deleteFrom(sharedCopyTableName(appId, table))
+    .where(COPY_SET_COLUMN, "=", setId)
+    .where(COPY_WAITING_COLUMN, "is", null)
+    .compile();
+  run(db, query);
 }
 
 /** Remove the entries and the refused changes of one set from every table but these. */
