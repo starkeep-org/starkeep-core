@@ -209,7 +209,8 @@ it("holds no refused change of a lost set beside the refused changes of another 
     expect(left(), `round ${round}`).toEqual([]);
     expect(stays()).toEqual(before);
   }
-});
+  // Each of the 2,400 insertions waits for the disk.
+}, 30_000);
 
 it("keeps a waiting change to the letter when the entries around it leave", async () => {
   const anna = entriesOf(db, { personId: "anna", mayDeleteAny: false });
