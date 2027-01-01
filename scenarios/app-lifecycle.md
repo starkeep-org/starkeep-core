@@ -531,6 +531,7 @@ Scenario Outline: [APP-LIFE-1191] A cloud operator reads before a cloud install 
 @cloud
 Scenario: [APP-LIFE-1291] A cloud operator reads before a cloud install which entries go when somebody deletes another one
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > names the tables whose entries go when somebody deletes another one (APP-LIFE-1291)"
   # Note: The terminal install prints the same lines. The consent says "deletes", as for every other deletion of an entry, and promises no erasure of the stored values.
   Given an app's manifest declares "tasks" with the rule "everyone" in groups
   And "comments" with the rule "author" and "attachments" belong to "tasks", and "attachments" holds files
@@ -4882,6 +4883,8 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
 @cloud
 Scenario Outline: [APP-LIFE-1292] An app developer cannot install an app whose declaration about belonging entries, files or numbers breaks a rule
   # Intent: confirmed
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses a declaration about belonging entries or numbers that breaks a rule, naming the table (APP-LIFE-1292)"
+  # Test: packages/admin-manifest/__tests__/table-changes.test.ts › "what a table can follow > lets Starkeep number a new field alone, and for as long as the field exists (APP-LIFE-1292)"
   Given an app developer's manifest declares a shared table where <problem>
   When the app developer installs the app
   Then the install is refused with an error that names the table

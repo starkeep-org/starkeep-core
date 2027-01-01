@@ -551,6 +551,20 @@ export const appSharedTableSchema = withTableRules(
         }),
       })
       .optional(),
+    /**
+     * The entries of other tables to which an entry belongs. Each `field` holds
+     * the key of an entry in `table`. Deleting that entry also deletes this one,
+     * whoever added it. `entry-links.ts` checks both keys.
+     */
+    belongsTo: z
+      .array(z.strictObject({ table: z.string(), field: z.string() }))
+      .min(1)
+      .optional(),
+    /**
+     * The field in which Starkeep numbers the entries of each group, or of all
+     * users. A number never changes and never comes back for another entry.
+     */
+    numberedBy: z.string().optional(),
   }),
 );
 

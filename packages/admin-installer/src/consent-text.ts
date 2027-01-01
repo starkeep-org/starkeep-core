@@ -41,6 +41,8 @@ export interface ConsentSharedTable {
   in?: "groups";
   /** Each user's browser keeps a copy. */
   offline?: boolean;
+  /** The tables whose entries take the entries of this one along when somebody deletes them. */
+  belongsTo?: ReadonlyArray<{ table: string; field: string }>;
 }
 
 /** What a member may show another member in the app, as the manifest lists it. */
@@ -327,6 +329,7 @@ export function sharedDataConsent(manifest: ConsentManifest): string[] {
         ? `${name}: only the person who added an entry can change it. An admin can delete it.`
         : `${name}: every user can change and delete every entry.`,
     ),
+    ...alongConsent(tables),
     ...(keepsFilesFor(shared?.files, "everyone")
       ? [
           `All users of ${app} keep files together. ${app} decides who can open, add and remove a file.`,
@@ -353,6 +356,7 @@ export function groupsConsent(manifest: ConsentManifest): string[] {
         ? `${name}: only the person who added an entry can change it. The owner of the group can delete it.`
         : `${name}: everyone who can write in a group can change and delete its entries.`,
     ),
+    ...alongConsent(tables),
     ...(keepsFilesFor(shared?.files, "groups")
       ? [
           "Groups keep files. Everyone in a group can open its files, and everyone who can write in the group can add and remove them.",
@@ -361,6 +365,28 @@ export function groupsConsent(manifest: ConsentManifest): string[] {
     ...(sharedDataConsent(manifest).length === 0 ? [whoCountsAsUser(app)] : []),
   ];
 }
+
+/**
+ * Which entries go along when somebody deletes another one (APP-LIFE-1291). The
+ * person who deletes may have no right over such an entry alone. Each sentence says
+ * "delete" and no more, because the database keeps the values.
+ */
+function alongConsent(tables: readonly ConsentSharedTable[]): string[] {
+  return tables.flatMap(({ name }) => {
+    const parts = tables.filter((t) => t.belongsTo?.some(({ table }) => table === name));
+    if (parts.length === 0) return [];
+    const names = listOf(parts.map((t) => t.name));
+    return [
+      `Deleting an entry of ${name} also deletes what belongs to it in ${names}, whoever added it.`,
+    ];
+  });
+}
+
+/** Names as a phrase, such as "comments, notes and relations". */
+const listOf = (names: readonly string[]) =>
+  names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
 const nameOf = (manifest: ConsentManifest) => manifest.name ?? manifest.id ?? "this app";
 const namesOf = (tables: readonly ConsentSharedTable[]) => tables.map((t) => t.name).join(", ");
@@ -439,8 +465,7 @@ function sharedContentOf(manifest: ConsentManifest): string {
   const types = (ir?.fileAccess ?? []).flatMap((g) => g.types);
   const names = lowercaseNamesOf(types);
   if (names.length === 0) return "files";
-  if (names.length === 1) return names[0]!;
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return listOf(names);
 }
 
 /**
@@ -490,7 +515,7 @@ function categoryNamesOf(types: readonly string[]): string[] {
  * Whether `next` asks for anything the consent dialog shows that `current`
  * does not — different file access, public links, a public website, a public
  * website without its sandbox, an offline copy, another list for views, or
- * other shared tables, rules or copies of them, or files that other people keep
+ * other shared tables, rules, copies of them or entries that go along, or files that other people keep
  * together — so
  * updating an installed app to it needs the user's approval again.
  */
@@ -506,7 +531,11 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
       .map(
         (t) =>
           `${t.name} by ${t.changeBy}${t.in === "groups" ? " in groups" : ""}` +
-          (t.offline === true ? " offline" : ""),
+          (t.offline === true ? " offline" : "") +
+          [...(t.belongsTo ?? [])]
+            .map(({ table, field }) => ` with ${table} by ${field}`)
+            .sort()
+            .join(""),
       )
       .sort(),
     sharedFiles: SHARED_FILE_KEEPERS.filter((keeper) =>

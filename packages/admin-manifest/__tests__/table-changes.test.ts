@@ -126,6 +126,40 @@ describe("what a table can follow", () => {
     ]);
   });
 
+  it("lets Starkeep number a new field alone, and for as long as the field exists (APP-LIFE-1292)", () => {
+    const NUMBER = { name: "number", type: "integer" };
+    const plain = table("tasks", TITLE, NUMBER);
+    const numbered = { ...plain, numberedBy: "number" };
+    const next = (shared: object) => app([], [shared], "2.0.0");
+    const before = (shared: object) => app([], [shared], "1.0.0");
+    expect(updateProblems(before(table("tasks", TITLE)), next(numbered))).toEqual([]);
+    expect(updateProblems(before(numbered), next(numbered))).toEqual([]);
+    expect(updateProblems({}, next(numbered))).toEqual([]);
+    const exists =
+      'Todo cannot name "number" in "tasks" for the numbers of Starkeep, because the field exists already and can hold one number twice. Add a new field instead.';
+    expect(updateProblems(before(plain), next(numbered))).toEqual([exists]);
+    const keep =
+      'Todo must keep "numberedBy": "number" in "tasks", because Starkeep has numbered the entries in this field.';
+    expect(updateProblems(before(numbered), next(plain))).toEqual([keep]);
+
+    // A version without the field left it in the table.
+    const kept = { name: "number", types: ["integer"] };
+    const stored = { ...table("tasks", TITLE), shared: true, kept: [kept] } as StoredTable;
+    const numberedOnce = { ...stored, numbered: ["number"] };
+    expect(tableChangeProblems([stored], next(numbered))).toEqual([exists]);
+    expect(tableChangeProblems([numberedOnce], next(numbered))).toEqual([]);
+    expect(tableChangeProblems([numberedOnce], next(plain))).toEqual([keep]);
+    expect(tableChangeProblems([numberedOnce], next(table("tasks", TITLE)))).toEqual([]);
+  });
+
+  it("lets a declaration of entries that belong together come and go", () => {
+    const comments = table("comments", { name: "task_id", type: "text" });
+    const linked = { ...comments, belongsTo: [{ table: "tasks", field: "task_id" }] };
+    const of = (shared: object) => app([], [table("tasks", TITLE), shared]);
+    expect(updateProblems(of(comments), of(linked))).toEqual([]);
+    expect(updateProblems(of(linked), of(comments))).toEqual([]);
+  });
+
   it("holds a field that comes back to the type of its kept values", () => {
     const stored: StoredTable[] = [
       { ...table("tasks"), shared: false, kept: [{ name: "color", types: ["text", "timestamp"] }] },

@@ -417,7 +417,13 @@ describe("consentDiffers on views of a library", () => {
 });
 
 describe("the consent to app shared data", () => {
-  type Table = { name: string; changeBy: "author" | "everyone"; in?: "groups" };
+  type Table = {
+    name: string;
+    changeBy: "author" | "everyone";
+    in?: "groups";
+    belongsTo?: { table: string; field: string }[];
+    numberedBy?: string;
+  };
   const RESULTS: Table = { name: "results", changeBy: "author" };
   const TODOS: Table = { name: "todos", changeBy: "everyone" };
   const league = (...tables: Table[]): ConsentManifest => ({
@@ -528,6 +534,40 @@ describe("the consent to app shared data", () => {
       ...inGroups,
     ]);
     expect(linesOf("everyone").join()).not.toContain("Groups keep files");
+  });
+
+  it("names the tables whose entries go when somebody deletes another one (APP-LIFE-1291)", () => {
+    const toTask = [{ table: "tasks", field: "task_id" }];
+    const TASKS: Table = { name: "tasks", changeBy: "everyone", in: "groups" };
+    const COMMENTS: Table = { name: "comments", changeBy: "author", in: "groups" };
+    const NOTES: Table = { name: "notes", changeBy: "everyone", in: "groups" };
+    const linked = league(
+      TASKS,
+      { ...COMMENTS, belongsTo: toTask },
+      { ...NOTES, belongsTo: toTask },
+      RESULTS,
+      { ...TODOS, belongsTo: [{ table: "results", field: "result" }] },
+    );
+    const printed = consentLines(linked, skip, { target: "cloud" });
+    const line =
+      "  - Deleting an entry of tasks also deletes what belongs to it in comments and notes, whoever added it.";
+    expect(printed.indexOf(line)).toBeGreaterThan(printed.indexOf("Shared in groups:"));
+    expect(printed).toContain(
+      "  - Deleting an entry of results also deletes what belongs to it in todos, whoever added it.",
+    );
+    expect(printed.join("\n")).not.toMatch(/erase|for good|permanently/);
+
+    const plain = league(TASKS, COMMENTS, NOTES, RESULTS, TODOS);
+    expect(consentLines(plain, skip, { target: "cloud" }).join()).not.toContain("belongs to it");
+    expect(consentDiffers(plain, linked)).toBe(true);
+    expect(consentDiffers(linked, plain)).toBe(true);
+    expect(consentDiffers(linked, linked)).toBe(false);
+    const byOther = { ...COMMENTS, belongsTo: [{ table: "tasks", field: "other_task" }] };
+    expect(
+      consentDiffers(league(TASKS, { ...COMMENTS, belongsTo: toTask }), league(TASKS, byOther)),
+    ).toBe(true);
+    // Numbers change nobody's access.
+    expect(consentDiffers(league(TASKS), league({ ...TASKS, numberedBy: "number" }))).toBe(false);
   });
 
   it("says nothing on this computer, and nothing for an app without shared tables", () => {

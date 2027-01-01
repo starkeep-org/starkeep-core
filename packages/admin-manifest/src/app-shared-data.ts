@@ -5,6 +5,7 @@ import {
   keepsFilesFor,
   protocolSatisfies,
 } from "@starkeep/protocol-primitives";
+import { entryLinkKey, entryLinkProblems } from "./entry-links.js";
 import type { AppManifest } from "./schema.js";
 
 const WHERE = "infraRequirements.appSharedData";
@@ -19,6 +20,9 @@ const FIRST_PROTOCOL_WITH_GROUPS = "1.9.0";
 const FIRST_PROTOCOL_WITH_GROUP_FILES = "1.10.0";
 /** The first protocol version whose browsers keep a copy of marked shared tables. */
 const FIRST_PROTOCOL_WITH_COPIES = "1.11.0";
+
+/** The first protocol version with entries that belong together and numbered entries. */
+const FIRST_PROTOCOL_WITH_LINKS = "1.12.0";
 
 /** Columns that a cloud install creates beside the declared ones, and that no other rule refuses. */
 const CLOUD_COLUMNS: readonly string[] = [OWNER_COLUMN, "node_id"];
@@ -43,15 +47,18 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
   }
   const grouped = shared.tables.find((table) => table.in === "groups");
   const groupFiles = keepsFilesFor(shared.files, "groups");
-  const [field, first] = marked
-    ? [`${WHERE}.tables["${marked.name}"].offline`, FIRST_PROTOCOL_WITH_COPIES]
-    : groupFiles
-      ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_GROUP_FILES]
-      : grouped
-        ? [`${WHERE}.tables["${grouped.name}"].in`, FIRST_PROTOCOL_WITH_GROUPS]
-        : keepsFilesFor(shared.files, "everyone")
-          ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_FILES]
-          : [WHERE, FIRST_PROTOCOL];
+  const linked = shared.tables.find((table) => entryLinkKey(table) !== undefined);
+  const [field, first] = linked
+    ? [`${WHERE}.tables["${linked.name}"].${entryLinkKey(linked)}`, FIRST_PROTOCOL_WITH_LINKS]
+    : marked
+      ? [`${WHERE}.tables["${marked.name}"].offline`, FIRST_PROTOCOL_WITH_COPIES]
+      : groupFiles
+        ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_GROUP_FILES]
+        : grouped
+          ? [`${WHERE}.tables["${grouped.name}"].in`, FIRST_PROTOCOL_WITH_GROUPS]
+          : keepsFilesFor(shared.files, "everyone")
+            ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_FILES]
+            : [WHERE, FIRST_PROTOCOL];
   if (!protocolSatisfies(first, manifest.protocolMinVersion)) {
     problems.push(
       `${field} needs protocolMinVersion "${first}" or later (got ` +
@@ -97,6 +104,7 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
         `${where}: rename the column "__proto__". No answer of the cloud can carry its values`,
       );
     }
+    problems.push(...entryLinkProblems(table, shared.tables).map((text) => `${where}: ${text}`));
   }
   return problems;
 }
