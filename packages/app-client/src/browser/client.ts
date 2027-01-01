@@ -182,9 +182,12 @@ export interface OfflineData {
   /** Whether the browser agreed to keep the copy under storage pressure. */
   readonly persisted: boolean;
   /**
-   * Run a round now. `not-leader` comes from a page without a copy, and from a tab whose
-   * copy another tab holds open. For an app whose users keep entries together, the other
-   * tab then runs the round, and {@link OfflineData.onEntries} reports what it brought.
+   * Run a round now, after one that is under way. `complete` says that the cloud has
+   * every change that waited at the call, and {@link OfflineData.onEntries} reports what
+   * the round brought. For an app whose users keep entries together, the tab that holds
+   * the copy runs the round for every other tab. `not-leader` says that no round ran for
+   * this page: it has no copy, another tab holds the copy of an app without such entries,
+   * or the other tab does not answer.
    */
   sync(): Promise<SyncOutcome | "not-leader">;
   /**
@@ -233,10 +236,15 @@ const ROUND_EVERY_MS = 60_000;
 const DRIVE_CHANNEL = "starkeep-drive";
 const ROUND_AFTER_WRITE_MS = 2_000;
 const RELAY_TIMEOUT_MS = 5_000;
-/** How long a tab waits for the leader to acknowledge a relayed sign-out. */
-const SIGN_OUT_ACK_MS = 2_000;
-/** How long a tab waits for the answer once acknowledged: the worker's 30-second deadline, plus five. */
+/** How long a tab waits for the leader to acknowledge a relayed sign-out or round. */
+const ACK_MS = 2_000;
+/**
+ * How long a tab waits for the answer to an acknowledged sign-out: the worker's
+ * 30 seconds for the rounds, 10 for the app's server, and five more.
+ */
 const SIGN_OUT_ANSWER_MS = 45_000;
+/** How long a tab waits for the end of an acknowledged round. */
+const SYNC_ANSWER_MS = 60_000;
 const ACCESS_EVERY_MS = 15 * 60_000;
 /** How long a page waits for the session's answer before it shows the remembered member's copy. */
 const SHOW_AFTER_MS = 1_000;
@@ -258,7 +266,10 @@ type Relay =
   /** A person came back to a tab that does not lead. */
   | { kind: "returned" }
   /** The page of a tab that does not lead called `sync`. */
-  | { kind: "sync-wanted" }
+  | { kind: "sync-wanted"; id: string }
+  /** The leader heard the call, and answers when a round that started after it ended. */
+  | { kind: "sync-ack"; id: string }
+  | { kind: "sync-ended"; id: string; outcome: SyncOutcome | "not-leader" }
   /** The leader's worker reports changed entries. */
   | { kind: "entries" }
   /** A page's probe named nobody or another member. */
@@ -417,7 +428,7 @@ function relaySignOut(
       channel.close();
       resolve(result);
     };
-    const ackTimer = setTimeout(() => finish("no-leader"), SIGN_OUT_ACK_MS);
+    const ackTimer = setTimeout(() => finish("no-leader"), ACK_MS);
     channel.onmessage = (event: MessageEvent<Relay>) => {
       const msg = event.data;
       if (msg.kind === "sign-out-ack" && msg.id === id) {
@@ -799,6 +810,8 @@ async function openCopy(
   let nextId = 1;
   const waiting = new Map<number, (event: WorkerEvent) => void>();
   const relayed = new Map<string, (answer: OfflineAnswer | null) => void>();
+  /** The rounds that this tab asked the leader for. Null: the leader heard of one and runs it. */
+  const syncs = new Map<string, (outcome: SyncOutcome | "not-leader" | null) => void>();
   const roundEveryMs = options.roundEveryMs ?? ROUND_EVERY_MS;
   let lastVisible = Date.now();
   let roundTimer: ReturnType<typeof setTimeout> | null = null;
@@ -812,7 +825,7 @@ async function openCopy(
   /** Rounds under way, and whether a notice during one asked for another after it. */
   let roundsRunning = 0;
   let roundAgain = false;
-  let againWaiters: Array<() => void> = [];
+  let againWaiters: Array<(outcome: SyncOutcome | "not-leader") => void> = [];
 
   const setStatus = (next: OfflineStatus) => {
     if (next !== status) {
@@ -888,19 +901,21 @@ async function openCopy(
         roundAgain = false;
         const waiters = againWaiters;
         againWaiters = [];
-        void round().finally(() => waiters.forEach((resolve) => resolve()));
+        void round()
+          .catch(() => "failed" as const)
+          .then((outcome) => waiters.forEach((resolve) => resolve(outcome)));
       }
     }
   }
 
   /**
-   * A round a notice asked for. The worker answers a sync request during a
-   * round with that round, which may have missed the notice's change, so a
-   * notice during a round runs one more after it. Resolves when the notice's
-   * round ended.
+   * A round that starts after this call, as a notice or the app needs it. The
+   * worker answers a sync request during a round with that round, which may have
+   * missed the latest change, so a call during a round runs one more after it.
+   * Answers how the new round ended.
    */
-  function noticeRound(): Promise<void> {
-    if (roundsRunning === 0) return round().then(() => undefined);
+  function freshRound(): Promise<SyncOutcome | "not-leader"> {
+    if (roundsRunning === 0) return round();
     roundAgain = true;
     return new Promise((resolve) => againWaiters.push(resolve));
   }
@@ -930,7 +945,7 @@ async function openCopy(
     worker.postMessage({ type: "tables", declaration: tables } satisfies WorkerCommand);
     // Rows with a value for a new field waited in the cloud until now, also for
     // a round that is under way.
-    void noticeRound();
+    void freshRound();
   }
 
   function soon(): void {
@@ -988,7 +1003,7 @@ async function openCopy(
         if (data.type === "opened" || data.type === "failed") resolve(data);
         else if (data.type === "round-wanted") {
           const id = data.id;
-          void noticeRound().finally(() =>
+          void freshRound().finally(() =>
             worker?.postMessage({ type: "round-done", id } satisfies WorkerCommand),
           );
         } else if (data.type === "notice-coverage") {
@@ -1086,7 +1101,7 @@ async function openCopy(
   function returned(): void {
     if (!keepsShared() || Date.now() - returnedAt < ONE_RETURN_MS) return;
     returnedAt = Date.now();
-    if (leader) void noticeRound();
+    if (leader) void freshRound();
     else if (shown && !closed) channel.postMessage({ kind: "returned" } satisfies Relay);
   }
 
@@ -1120,6 +1135,26 @@ async function openCopy(
     });
   }
 
+  /** Ask the tab that holds the copy for a round, and wait for its end. */
+  function relaySync(): Promise<SyncOutcome | "not-leader"> {
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const finish = (outcome: SyncOutcome | "not-leader") => {
+        clearTimeout(timer);
+        syncs.delete(id);
+        resolve(outcome);
+      };
+      // A suspended tab never answers.
+      let timer = setTimeout(() => finish("not-leader"), ACK_MS);
+      syncs.set(id, (outcome) => {
+        if (outcome !== null) return finish(outcome);
+        clearTimeout(timer);
+        timer = setTimeout(() => finish("not-leader"), SYNC_ANSWER_MS);
+      });
+      channel.postMessage({ kind: "sync-wanted", id } satisfies Relay);
+    });
+  }
+
   channel.onmessage = async (event: MessageEvent<Relay>) => {
     const msg = event.data;
     const fromLeader = ["pending", "status", "ready"].includes(msg.kind);
@@ -1148,7 +1183,15 @@ async function openCopy(
     } else if (msg.kind === "returned") {
       if (leader) returned();
     } else if (msg.kind === "sync-wanted") {
-      if (leader) void noticeRound();
+      if (!leader) return;
+      channel.postMessage({ kind: "sync-ack", id: msg.id } satisfies Relay);
+      const outcome = await freshRound();
+      if (closed) return;
+      channel.postMessage({ kind: "sync-ended", id: msg.id, outcome } satisfies Relay);
+    } else if (msg.kind === "sync-ack") {
+      syncs.get(msg.id)?.(null);
+    } else if (msg.kind === "sync-ended") {
+      syncs.get(msg.id)?.(msg.outcome);
     } else if (msg.kind === "session-ended") {
       if (!leader || !keepsShared()) return;
       await closeShared();
@@ -1284,12 +1327,10 @@ async function openCopy(
       return persisted;
     },
     async sync() {
-      const outcome = await round();
-      // No timed round brings the entries of other people to this tab later.
-      if (outcome === "not-leader" && keepsShared() && shown && !closed) {
-        channel.postMessage({ kind: "sync-wanted" } satisfies Relay);
-      }
-      return outcome;
+      if (leader) return freshRound();
+      // Own rows and common records need no answer here: the leader's timed rounds send them.
+      if (!keepsShared() || !shown || closed || ending || !copyOpen()) return "not-leader";
+      return relaySync();
     },
     async signOut(opts = {}) {
       const discardPending = opts.discardPending === true;

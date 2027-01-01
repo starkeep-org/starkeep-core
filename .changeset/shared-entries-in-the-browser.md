@@ -12,3 +12,5 @@ An app's page can read, add, change and delete shared entries without a connecti
 The install consent names each marked table. On the shared address it says that other apps can read the copy with other people's entries.
 
 An offline-ready app shows the copy of the last person after one second when the session's answer is slow. In a new browser, the copy opens without a reload when the answer comes within a minute.
+
+`sync()` of the client starts a new sync after one that is under way, so `complete` covers every change that waited at the call. For an app with such entries, a second tab gets the outcome too.
