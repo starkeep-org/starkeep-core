@@ -83,6 +83,9 @@ function getKeySet(cfg: PoolConfig, forceRefresh = false): Promise<KeySet> {
   return pending;
 }
 
+/** The pool's keys could not be read, so nobody knows whether a token is good. */
+export class PoolKeysUnavailableError extends Error {}
+
 /** Test seam and operational escape hatch; not part of the verification path. */
 export function clearJwksCache(): void {
   keySets.clear();
@@ -111,6 +114,18 @@ export async function verifyIdToken(
   token: string,
   cfg: PoolConfig,
 ): Promise<VerifiedClaims | null> {
+  return judgeIdToken(token, cfg).catch(() => null);
+}
+
+/**
+ * The verdict of {@link verifyIdToken}, for a caller that must not read an outage as the
+ * end of a session. Throws {@link PoolKeysUnavailableError} without the pool's keys.
+ */
+export async function judgeIdToken(token: string, cfg: PoolConfig): Promise<VerifiedClaims | null> {
+  const keysOf = (forceRefresh = false) =>
+    getKeySet(cfg, forceRefresh).catch((cause: unknown) => {
+      throw new PoolKeysUnavailableError("The user pool's keys could not be read", { cause });
+    });
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
@@ -123,12 +138,12 @@ export async function verifyIdToken(
     const kid = header.kid;
     if (typeof kid !== "string") return null;
 
-    let keySet = await getKeySet(cfg);
+    let keySet = await keysOf();
     let key = keySet.keys.get(kid);
     if (!key) {
       // Unknown `kid` — the pool may have rotated. One re-fetch, then give up,
       // so a forged header cannot drive unbounded JWKS traffic.
-      keySet = await getKeySet(cfg, true);
+      keySet = await keysOf(true);
       key = keySet.keys.get(kid);
       if (!key) return null;
     }
@@ -157,7 +172,8 @@ export async function verifyIdToken(
       email: typeof payload.email === "string" ? payload.email : undefined,
       exp,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof PoolKeysUnavailableError) throw error;
     return null;
   }
 }

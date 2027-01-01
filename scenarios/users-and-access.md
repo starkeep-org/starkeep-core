@@ -3169,6 +3169,9 @@ Scenario Outline: [ACCESS-1248] A member keeps every project and every waiting c
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it cannot read which apps the person may use"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it loses the connection in the middle of the answer"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it has the app no more, until an operator installs it again"
+  # Test: packages/app-client/__tests__/auth-routes.test.ts › "while the user pool cannot be reached (ACCESS-1248) > no route says that the session ended, or clears a cookie"
+  # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > calls a platform that does not know the member's good token a fault, not the end of the session (ACCESS-1248)"
+  # Note: A sign-in service that does not answer counts as such a failure too. The app's server says that it does not know, because the browser removes other people's entries at the word that a session ended (ACCESS-1245).
   Given a member's browser holds the copies of two projects, and a renamed task waits for the cloud
   And <failure>
   When the browser's copy tries to sync

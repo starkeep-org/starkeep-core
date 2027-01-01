@@ -350,6 +350,77 @@ describe("GET token", () => {
   });
 });
 
+/** Each way in which the pool gives no word about the session. */
+const SILENT: [string, () => Response][] = [
+  [
+    "cannot be reached",
+    () => {
+      throw new TypeError("fetch failed");
+    },
+  ],
+  ["fails", () => Response.json({ __type: "InternalErrorException" }, { status: 500 })],
+  [
+    "has too many requests",
+    () => Response.json({ __type: "TooManyRequestsException" }, { status: 400 }),
+  ],
+];
+
+describe.each(SILENT)("while the user pool %s (ACCESS-1248)", (_, answer) => {
+  const cookie = `${SESSION_COOKIE}=refresh-abc`;
+  beforeEach(() => stubCognito(answer));
+
+  it("no route says that the session ended, or clears a cookie", async () => {
+    const answers = [
+      await routes.GET(req({ method: "GET", cookie }), ctx()),
+      await routes.GET(req({ method: "GET", cookie }), ctx("token")),
+      await routes.POST(req({ cookie }), ctx("refresh")),
+      await routes.POST(
+        req({ cookie, body: { publicKey: "k", userId: "user-1" } }),
+        ctx("browser-key"),
+      ),
+    ];
+    expect(answers.map(({ status }) => status)).toEqual([503, 503, 503, 503]);
+    expect(answers.flatMap(cookiesOf)).toEqual([]);
+  });
+
+  it("a sign-out still clears the cookies", async () => {
+    const res = await routes.POST(req({ cookie, body: { userId: "user-1" } }), ctx("sign-out"));
+    expect(res.status).toBe(200);
+    expect(cookiesOf(res).every((c) => c.includes("Max-Age=0"))).toBe(true);
+  });
+});
+
+describe("while the user pool's keys cannot be read (ACCESS-1248)", () => {
+  it("no route says that the session ended", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation(async (url: string) =>
+          String(url).includes("jwks.json")
+            ? new Response("", { status: 503 })
+            : Response.json({ AuthenticationResult: { IdToken: idToken, AccessToken: "access" } }),
+        ),
+    );
+    const cookie = `${TOKEN_COOKIE}=${idToken}; ${SESSION_COOKIE}=refresh-abc`;
+    const probe = await routes.GET(req({ method: "GET", cookie }), ctx());
+    const refresh = await routes.POST(req({ cookie }), ctx("refresh"));
+    expect([probe.status, refresh.status]).toEqual([503, 503]);
+    expect(cookiesOf(refresh)).toEqual([]);
+  });
+});
+
+describe("a session that the user pool ended", () => {
+  it("gets the same words as no session at all", async () => {
+    stubCognito(() => Response.json({ __type: "NotAuthorizedException" }, { status: 400 }));
+    const cookie = `${SESSION_COOKIE}=spent`;
+    const probe = await routes.GET(req({ method: "GET", cookie }), ctx());
+    expect([probe.status, await probe.json()]).toEqual([200, { signedIn: false }]);
+    const body = { publicKey: "k", userId: "user-1" };
+    expect((await routes.POST(req({ cookie, body }), ctx("browser-key"))).status).toBe(401);
+  });
+});
+
 describe("unknown actions", () => {
   it("404s rather than falling through to a default", async () => {
     expect((await routes.POST(req(), ctx("wat"))).status).toBe(404);

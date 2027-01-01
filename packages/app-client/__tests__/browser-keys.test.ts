@@ -135,6 +135,18 @@ describe("POST /api/session/browser-key", () => {
     expect(platformCalls).toEqual([]);
   });
 
+  it("calls a platform that does not know the member's good token a fault, not the end of the session (ACCESS-1248)", async () => {
+    const cookie = `${TOKEN_COOKIE}=${idToken}`;
+    for (const [answer, status] of [
+      [401, 503],
+      [403, 403],
+      [503, 503],
+    ] as const) {
+      platformAnswer = () => Response.json({ error: "no" }, { status: answer });
+      expect((await routes.POST(req({ cookie }), ctx)).status, String(answer)).toBe(status);
+    }
+  });
+
   it("refuses a page on another origin", async () => {
     const res = await routes.POST(
       req({ cookie: `${TOKEN_COOKIE}=${idToken}`, origin: "https://evil.example" }),

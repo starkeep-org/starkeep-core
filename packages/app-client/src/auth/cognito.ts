@@ -51,6 +51,18 @@ export class CognitoError extends Error {
   }
 }
 
+/** Codes that Cognito sends with a 400 although the request was good. */
+const BUSY_CODES = ["TooManyRequestsException", "LimitExceededException", "ThrottlingException"];
+
+/**
+ * Whether the pool refused the request. A network error, a failure of Cognito and too many
+ * requests say nothing about the session.
+ */
+export function isPoolRefusal(error: unknown): boolean {
+  if (!(error instanceof CognitoError) || error.status >= 500 || error.status === 429) return false;
+  return !BUSY_CODES.includes(error.code ?? "");
+}
+
 async function callCognito(
   cfg: Pick<PoolConfig, "region">,
   operation: string,
