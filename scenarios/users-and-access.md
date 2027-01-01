@@ -3845,6 +3845,18 @@ Scenario: [ACCESS-1196] A cloud operator learns which files of a deleted account
   And the script ends with status 1
 ```
 
+```gherkin
+@cloud
+Scenario: [ACCESS-1197] A project that nobody can open any more keeps its tasks and files until the app's data is deleted
+  # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "the groups of a person whose account is gone > stay with their files when the last other person goes after the owner (ACCESS-1197)"
+  # Note: Nobody can open, change or delete the project in the app, and its files count toward the room of the app.
+  Given the account of the owner of the project "Trip" is gone, and one other member can write in "Trip"
+  When the cloud operator deletes this member's account and cloud library too
+  Then nobody can open "Trip" in the app
+  And its tasks and files stay until the cloud operator deletes the app's data
+```
+
 ## Viewing another member's library
 
 A member can let one other member of the same deployment look at the member's own library in one app, and change nothing. The app's manifest lists what such a view opens, and a cloud operator approves the list at the install. The member starts the view with a link, and the other member accepts. Photos' pages for a view live in starkeep-apps [photos-sharing-and-cloud.md](https://github.com/starkeep-org/starkeep-apps/blob/main/scenarios/photos-sharing-and-cloud.md).
