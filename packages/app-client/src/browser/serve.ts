@@ -81,6 +81,8 @@ export type WorkerCommand =
   /** The tables of every version of the app that a tab has open. */
   | { type: "tables"; declaration: AppSyncableDeclaration }
   | { type: "wipe"; id: number; discardPending: boolean }
+  /** The app's server named another person or nobody: shared entries leave the copy. */
+  | { type: "session-ended"; id: number }
   /** Hold the notice connection, or close it, as the copy's tabs show or hide. */
   | { type: "notices"; on: boolean }
   /** The round a `round-wanted` asked for ended. */
@@ -88,7 +90,8 @@ export type WorkerCommand =
 
 /** What the worker answers. */
 export type WorkerEvent =
-  | { type: "opened"; storage: "persistent" | "memory" }
+  /** `loaded`: the copy answers every table, also the shared ones. */
+  | { type: "opened"; storage: "persistent" | "memory"; loaded: boolean }
   /**
    * The open failed. `storage`: the browser refused the file system on every
    * try, as some private windows do.
@@ -96,6 +99,7 @@ export type WorkerEvent =
   | { type: "failed"; error: string; reason?: "storage" }
   | { type: "answer"; id: number; answer: OfflineAnswer | null }
   | { type: "synced"; id: number; outcome: SyncOutcome }
+  | { type: "session-ended"; id: number }
   /**
    * `failed`: the deletion itself failed, as when the browser refuses to
    * delete the pool, and the copy may be partly deleted. The worker holds no
@@ -111,6 +115,10 @@ export type WorkerEvent =
       outcome?: SyncOutcome;
     }
   | { type: "pending"; pending: number }
+  /** A shared entry, a right, a name or the list of refused changes differs from before. */
+  | { type: "entries-changed" }
+  /** Entries that had to leave could not, so the worker deleted the copy and holds none. */
+  | { type: "removed" }
   /** A notice or a catch-up asks the leader for a round; the leader answers `round-done`. */
   | { type: "round-wanted"; id: number }
   /** The channels the notice connection covers now; empty when it covers none. */
@@ -193,13 +201,19 @@ function post(event: WorkerEvent): void {
   (self as unknown as Worker).postMessage(event);
 }
 
-function pending(node: BrowserNode): number {
+/** The waiting changes of own rows and common records. */
+function ownPending(node: BrowserNode): number {
   return Number(readFact(node.adapter.getRawDatabase(), PENDING_KEY) ?? "0");
 }
 
-function setPending(node: BrowserNode, value: number): void {
+/** Every waiting change. A shared entry counts once, however often it changed. */
+function pending(node: BrowserNode): number {
+  return ownPending(node) + (node.shared?.waiting() ?? 0);
+}
+
+function setOwnPending(node: BrowserNode, value: number): void {
   writeFact(node.adapter.getRawDatabase(), PENDING_KEY, String(value));
-  post({ type: "pending", pending: value });
+  post({ type: "pending", pending: pending(node) });
 }
 
 async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<void> {
@@ -252,6 +266,11 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
       }
     },
     ...(access ? { access } : {}),
+    onSharedChange: () => {
+      if (!open) return;
+      post({ type: "entries-changed" });
+      post({ type: "pending", pending: pending(open.node) });
+    },
     sign: (channel, signedPath, body) =>
       exchangeHeaders({ key, channel, appId: cmd.appId, path: signedPath, body }),
   });
@@ -265,7 +284,7 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     remove,
     notices: cmd.notices,
   };
-  post({ type: "opened", storage });
+  post({ type: "opened", storage, loaded: node.shared?.loaded() ?? true });
   post({ type: "pending", pending: pending(node) });
 }
 
@@ -330,10 +349,12 @@ async function syncOnce(): Promise<SyncOutcome> {
         const registered = await register(current);
         if (registered !== "registered") return registered;
       }
-      const { sent, complete, driveError } = await syncBothChannels(node, pending(node));
+      const round = await syncBothChannels(node, ownPending(node));
+      const { sent, complete, driveError, sharedError } = round;
       // Writes made during the round stay counted.
-      if (sent > 0) setPending(node, Math.max(0, pending(node) - sent));
+      if (sent > 0) setOwnPending(node, Math.max(0, ownPending(node) - sent));
       if (driveError !== undefined) return outcomeOf(driveError);
+      if (sharedError !== undefined) return outcomeOf(sharedError);
       return complete ? "complete" : "partial";
     } catch (err) {
       return outcomeOf(err);
@@ -346,15 +367,48 @@ async function syncOnce(): Promise<SyncOutcome> {
       // The cloud forgets a key no exchange used for 30 days (ACCESS-245), and
       // answers 401; registering it again renews it. A key this round just
       // registered, or failed to, needs no second try.
-      if (outcome !== "signed-out" || fresh) return outcome;
+      if (outcome !== "signed-out" || fresh) return ended(current, outcome);
       const again = await register(current).catch(outcomeOf);
-      if (again !== "registered") return again;
-      return await round();
+      if (again !== "registered") return ended(current, again);
+      return ended(current, await round());
     } finally {
       syncing = null;
+      // An answer can end a waiting change without another difference.
+      if (open === current) post({ type: "pending", pending: pending(node) });
     }
   })();
   return syncing;
+}
+
+/**
+ * What a round's end means for the shared entries. Without a session of this
+ * copy's person, the entries of other people leave. When entries that had to leave
+ * could not, as on a full disk, the whole copy goes, and the next one loads what
+ * the cloud holds.
+ */
+async function ended(current: Open, outcome: SyncOutcome): Promise<SyncOutcome> {
+  if (outcome === "signed-out") closeShared(current);
+  if (open === current && current.node.shared?.removalFailed) {
+    await removeCopy(current);
+    post({ type: "removed" });
+  }
+  return outcome;
+}
+
+function closeShared({ node }: Open): void {
+  try {
+    node.shared?.close();
+  } catch (err) {
+    console.error("[offline] the shared entries could not leave the copy:", err);
+  }
+}
+
+/** Close the copy and delete its files. The key stays. */
+async function removeCopy(current: Open): Promise<void> {
+  dropNotices();
+  open = null;
+  await current.node.close();
+  if (current.remove) await current.remove();
 }
 
 /**
@@ -476,10 +530,7 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
     if (left > 0 && !discardPending) {
       return { wiped: false, pending: left, ...(last ? { outcome: last } : {}) };
     }
-    dropNotices();
-    open = null;
-    await current.node.close();
-    if (current.remove) await current.remove();
+    await removeCopy(current);
     await deleteKey(current.appId, current.userId);
     await markWiped(current.appId, current.userId);
     return { wiped: true, pending: left };
@@ -513,18 +564,23 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         return;
       case "request": {
         if (!open) return post({ type: "answer", id: cmd.id, answer: null });
+        const shared = await open.node.shared?.answer(cmd.request);
+        if (shared) return post({ type: "answer", id: cmd.id, answer: shared });
         const answer = await answerFromReplica(
           open.node.view,
           cmd.request,
           open.node.commonRecords,
         );
         if (answer && writes(cmd.request) && answer.status < 300) {
-          setPending(open.node, pending(open.node) + 1);
+          setOwnPending(open.node, ownPending(open.node) + 1);
         }
         return post({ type: "answer", id: cmd.id, answer });
       }
       case "sync":
         return post({ type: "synced", id: cmd.id, outcome: await syncOnce() });
+      case "session-ended":
+        if (open) await ended(open, "signed-out");
+        return post({ type: "session-ended", id: cmd.id });
       case "access": {
         const access = parseAppAccess(cmd.access);
         if (open && access) open.node.setAccess(access);

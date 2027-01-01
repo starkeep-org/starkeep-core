@@ -20,9 +20,9 @@ import {
 import { SqliteAppSyncableApplier } from "../src/app-syncable/apply.js";
 import {
   appSyncableNamespaceTables,
-  registerAppSyncableNamespace,
   type AppSyncableDeclaration,
 } from "../src/app-syncable/tables.js";
+import { registerAppSyncableNamespace } from "../src/app-syncable/register.js";
 
 const photosSyncable = (
   photosManifest as unknown as {

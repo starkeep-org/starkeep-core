@@ -854,10 +854,10 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
           return;
         }
         const response = await transportFor(appId).exchange(request);
-        // After the personal part. The real cloud has no such door until the browser
-        // keeps a copy (STA-675), so a test can show that no computer asks for one.
+        // After the personal part. The real cloud answers a browser's key alone. This
+        // one answers everyone, so a test can show that no computer asks.
         const sharedAnswer =
-          shared && sharedEntries && userTokenHeader !== undefined && appId !== "starkeep-drive"
+          shared && sharedEntries && appId !== "starkeep-drive"
             ? await sharedEntries.exchange(
                 appId,
                 { personId: person.id, mayDeleteAny: person.admin === true },

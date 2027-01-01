@@ -117,6 +117,9 @@ export const SHARED_NOT_LOADED = "not-loaded";
 /** The code of a refused change to an entry that the cloud does not hold. */
 export const SHARED_ENTRY_MISSING = "missing";
 
+/** The code of the 507 for a change that the browser could not store, as on a full disk. */
+export const NOT_STORED = "not-stored";
+
 /**
  * The code of a refused change that came after a deletion. The deleted entry is
  * the changed one, or one without which the change has no place. So a text for
