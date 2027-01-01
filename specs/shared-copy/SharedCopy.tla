@@ -41,6 +41,9 @@ CONSTANTS
   MaxReinstalls, \* reinstalls of the app in the cloud
   MaxUpdates,    \* updates of the app on a computer
   MaxRestarts,   \* restarts of a computer
+  MaxDeletes,    \* deletions of the app's cloud data, each within a reinstall
+  MaxSignOuts,   \* ends of a sign-in, by the person or by a refused renewal
+  NewWrites,     \* the numbers of the writes with a field that the cloud knows only after its update
   Mut            \* the rule that a failing model takes out, or "none"
 
 Cont   == 1..NumContainers
@@ -75,7 +78,9 @@ VARIABLES
   cclk,   \* each container's clock
   tx,     \* each container's open transaction
   job,    \* the sync request that each container answers
-  world,  \* [allowed, marked, reg]: who may use the app, which tables have a copy, and whether the registry has the app
+  world,  \* [allowed, marked, reg]: who may use the app, which tables have a copy, and whether the registry has the app.
+          \* [data, renewed]: the ID of the stored data, and whether this reinstall gave it. [knows]: the cloud's version
+          \* has the later field. [signed]: whether each computer has a sign-in
   copy,   \* each computer's copy
   dclk,   \* each computer's clock
   slot,   \* each sync of each computer
@@ -98,12 +103,15 @@ NoEntry  == [at |-> 0, by |-> 0, f |-> NoFields]
 NotHeld  == [has |-> FALSE, base |-> 0, by |-> 0, added |-> FALSE, w |-> {}, f |-> NoFields]
 
 \* What a computer has of one table: the floor, and the newest time of each container above it.
-EmptyTable == [f |-> 0, n |-> [c \in Cont |-> 0]]
+\* `d` is the ID of the data that the mark is about, and 0 without a mark.
+EmptyTable == [f |-> 0, n |-> [c \in Cont |-> 0], d |-> 0]
 EmptyMark  == [t \in Tables |-> EmptyTable]
 NoMark     == [nul |-> TRUE, m |-> EmptyMark]
 
+\* `data` is the ID of the data from which the entries of each table come, and 0
+\* for a table without one. It stays when the mark goes.
 NewCopy(id, no) ==
-  [id |-> id, mark |-> NoMark, open |-> {}, no |-> no, last |-> 0,
+  [id |-> id, mark |-> NoMark, open |-> {}, no |-> no, last |-> 0, data |-> [t \in Tables |-> 0],
    e |-> [k \in Keys |-> NotHeld], refs |-> {}]
 
 NoAns == [kind |-> "none"]
@@ -114,10 +122,11 @@ NoAns == [kind |-> "none"]
 \* asked, and `rest` says that the request had no room for all of it. `more` is
 \* what the last answer said, and also stands for a question without an answer.
 \* `bad` says that the shared part failed. `goal` and `gw` hold what the sync met
-\* at its start.
+\* at its start. `tried` holds the entries whose change the cloud put off in this
+\* sync.
 Idle  == [st |-> "idle", own |-> 0, id |-> 0, mark |-> NoMark, chg |-> <<>>,
           asked |-> {}, rest |-> FALSE, more |-> FALSE, bad |-> FALSE,
-          ans |-> NoAns, goal |-> [k \in Keys |-> 0], gw |-> {}]
+          ans |-> NoAns, goal |-> [k \in Keys |-> 0], gw |-> {}, tried |-> {}]
 NoTx  == [on |-> FALSE]
 NoJob == [on |-> FALSE]
 NoReq == [on |-> FALSE]
@@ -128,14 +137,16 @@ Init ==
   /\ cclk = [c \in Cont |-> 0]
   /\ tx = [c \in Cont |-> NoTx]
   /\ job = [c \in Cont |-> NoJob]
-  /\ world = [allowed |-> [d \in Comp |-> TRUE], marked |-> Tables, reg |-> TRUE]
+  /\ world = [allowed |-> [d \in Comp |-> TRUE], marked |-> Tables, reg |-> TRUE,
+              data |-> 1, renewed |-> FALSE, knows |-> NewWrites = {},
+              signed |-> [d \in Comp |-> TRUE]]
   /\ copy = [d \in Comp |-> NewCopy(1, FALSE)]
   /\ dclk = [d \in Comp |-> 0]
   /\ slot = [d \in Comp |-> [s \in Sess |-> Idle]]
   /\ due = [d \in Comp |-> TRUE]
   /\ late = [d \in Comp |-> NoReq]
   /\ cnt = [w |-> 0, browser |-> 0, fails |-> 0, access |-> 0, marks |-> 0,
-            reg |-> 0, updates |-> 0, restarts |-> 0]
+            reg |-> 0, updates |-> 0, restarts |-> 0, deletes |-> 0, outs |-> 0]
   /\ g = [who  |-> [v \in Vals |-> <<0, 0>>],        \* the computer and the key of a value
           res  |-> [v \in Vals |-> "none"],          \* what the cloud decided
           gone |-> {},                               \* replaced by the person, or lost with the app or the table
@@ -145,7 +156,11 @@ Init ==
           short |-> FALSE,                           \* a sync ended too early
           extra |-> FALSE,                           \* a sync went on for a later write alone
           put  |-> [d \in Comp |-> FALSE],           \* the last sync ended with a change that the cloud put off
-          lost |-> [d \in Comp |-> FALSE]]           \* the last answer refused the app
+          lost |-> [d \in Comp |-> FALSE],           \* the last answer refused the app
+          del  |-> {},                               \* the values that left with deleted data
+          back |-> FALSE,                            \* one of them came back, and no computer had it as a new entry that waits
+          gen  |-> [d \in Comp |-> [t \in Tables |-> 0]], \* the data that the copy's entries really come from
+          reloads |-> FALSE]                         \* a copy loads entries again, and nobody deleted data
 
 -----------------------------------------------------------------------------
 (* Time and the outside world *)
@@ -182,7 +197,40 @@ StartReinstall ==
   /\ UNCHANGED <<now, cloud, cclk, tx, job, copy, dclk, slot, due, late, g>>
 EndReinstall ==
   /\ ~world.reg
-  /\ world' = [world EXCEPT !.reg = TRUE]
+  /\ world' = [world EXCEPT !.reg = TRUE, !.renewed = FALSE]
+  /\ UNCHANGED <<now, cloud, cclk, tx, job, copy, dclk, slot, due, late, cnt, g>>
+
+\* "Delete data" in the cloud, while the app is uninstalled. The kept record gets
+\* the new ID first, so a deletion that stops halfway ends the old copies as well.
+RenewData ==
+  /\ ~world.reg /\ ~world.renewed
+  /\ cnt.deletes < MaxDeletes
+  /\ world' = [world EXCEPT !.data = @ + 1, !.renewed = TRUE]
+  /\ cnt' = [cnt EXCEPT !.deletes = @ + 1]
+  /\ UNCHANGED <<now, cloud, cclk, tx, job, copy, dclk, slot, due, late, g>>
+
+\* The tables go. What a container does with them fails.
+DropTables ==
+  LET cut(d, s) == \E c \in Cont : job[c].on /\ job[c].d = d /\ job[c].s = s
+  IN
+  /\ ~world.reg
+  /\ world.renewed \/ (Mut = "dropFirst" /\ cnt.deletes < MaxDeletes)
+  /\ \E k \in Keys : cloud[k].at # 0
+  /\ cnt' = IF world.renewed THEN cnt ELSE [cnt EXCEPT !.deletes = @ + 1]
+  /\ cloud' = [k \in Keys |-> NoEntry]
+  /\ tx' = [c \in Cont |-> NoTx]
+  /\ job' = [c \in Cont |-> NoJob]
+  /\ slot' = [d \in Comp |-> [s \in Sess |->
+       LET sl == [slot[d][s] EXCEPT !.goal = [k \in Keys |-> 0]] IN
+       IF cut(d, s) THEN [sl EXCEPT !.st = "done", !.ans = [kind |-> "error"]] ELSE sl]]
+  /\ g' = [g EXCEPT !.top = [k \in Keys |-> NoFields],
+                    !.del = @ \cup {v \in Vals : g.res[v] = "kept"}]
+  /\ UNCHANGED <<now, cclk, world, copy, dclk, due, late>>
+
+\* The cloud gets the version of the app that has the later field.
+UpdateCloud ==
+  /\ ~world.knows
+  /\ world' = [world EXCEPT !.knows = TRUE]
   /\ UNCHANGED <<now, cloud, cclk, tx, job, copy, dclk, slot, due, late, cnt, g>>
 
 \* The app on the computer gets another version, so every entry has to come
@@ -212,7 +260,7 @@ WriteHere(d, k, f) ==
   IN /\ cnt.w - cnt.browser < MaxWrites - MaxBrowser
      /\ cnt.w < MaxWrites
      /\ TableOf(k) \in copy[d].open
-     /\ ~copy[d].no
+     /\ ~copy[d].no /\ world.signed[d]
      /\ IF e.has THEN Rule = "everyone" \/ e.by = d ELSE f = 1
      /\ copy' = [copy EXCEPT ![d].e[k] =
           [has |-> TRUE, base |-> e.base, by |-> IF e.has THEN e.by ELSE d,
@@ -229,13 +277,20 @@ WriteHere(d, k, f) ==
           !.gone = @ \cup {e.f[x].v : x \in e.w \cap set}]
      /\ UNCHANGED <<now, cloud, cclk, tx, job, world, slot, late>>
 
+\* Whether the entry of a value waits on its computer as a new one.
+WaitsAsNew(v) ==
+  LET d == g.who[v][1] k == g.who[v][2] IN
+  d # 0 /\ copy[d].e[k].added /\ copy[d].e[k].w # {}
+
 \* What a commit does to the cloud. `sets` holds the fields that change, and
 \* `judged` the values that the cloud has decided about.
 Committed(k, new, sets, judged) ==
   /\ cloud' = [cloud EXCEPT ![k] = new]
   /\ g' = [g EXCEPT
        !.top[k] = [f \in Fields |-> IF f \in sets /\ new.f[f].at >= @[f].at THEN new.f[f] ELSE @[f]],
-       !.dup = @ \/ \E f \in sets : g.res[new.f[f].v] = "kept",
+       !.dup = @ \/ \E f \in sets : g.res[new.f[f].v] = "kept" /\ new.f[f].v \notin g.del,
+       !.back = @ \/ \E v \in judged \cap g.del : ~WaitsAsNew(v),
+       !.del = @ \ judged,
        !.res = [v \in Vals |-> IF v \in judged THEN "kept" ELSE @[v]]]
 
 \* A write in the browser: the container reads the entry and takes a time.
@@ -278,23 +333,26 @@ Commit(c) ==
 
 LastWait(e) == MaxOf({e.f[f].at : f \in e.w})
 
-\* The changes that wait longest, as many as one request holds.
-RECURSIVE Oldest(_, _, _)
-Oldest(e, S, n) ==
+\* The changes that wait longest, as many as one request holds. Those that the
+\* cloud put off in this sync come after the others.
+RECURSIVE Oldest(_, _, _, _)
+Oldest(e, S, n, tried) ==
   IF S = {} \/ n = 0 THEN <<>>
-  ELSE LET k == CHOOSE x \in S : \A y \in S : LastWait(e[x]) <= LastWait(e[y])
+  ELSE LET first == IF S \subseteq tried \/ Mut = "laterFirst" THEN S ELSE S \ tried
+           k == CHOOSE x \in first : \A y \in first : LastWait(e[x]) <= LastWait(e[y])
        IN <<[k |-> k, added |-> e[k].added,
              f |-> [f \in Fields |-> IF f \in e[k].w THEN e[k].f[f] ELSE NoField]]>>
-          \o Oldest(e, S \ {k}, n - 1)
+          \o Oldest(e, S \ {k}, n - 1, tried)
 
 Waiting(cp) == {k \in Keys : cp.e[k].w # {}}
 WaitingVals(cp) == UNION {{cp.e[k].f[f].v : f \in cp.e[k].w} : k \in Keys}
 
-Request(cp, own, goal, gw) ==
-  LET chg == Oldest(cp.e, Waiting(cp), MaxChanges) IN
+Request(cp, own, goal, gw, tried) ==
+  LET chg == Oldest(cp.e, Waiting(cp), MaxChanges, tried) IN
   [st |-> "sent", own |-> own, id |-> cp.id, mark |-> cp.mark, chg |-> chg,
    asked |-> WaitingVals(cp), rest |-> Cardinality(Waiting(cp)) > Len(chg),
-   more |-> FALSE, bad |-> FALSE, ans |-> NoAns, goal |-> goal, gw |-> gw]
+   more |-> FALSE, bad |-> FALSE, ans |-> NoAns, goal |-> goal, gw |-> gw,
+   tried |-> tried]
 
 \* A request for own rows alone. It keeps what the last answer said.
 Alone(sl, own, more) == [sl EXCEPT !.st = "own", !.own = own, !.more = more,
@@ -303,7 +361,7 @@ Alone(sl, own, more) == [sl EXCEPT !.st = "own", !.own = own, !.more = more,
 \* The next request of the first phase. Each one that pushes no own rows
 \* carries the shared part.
 Phase(sl, cp, own, more) ==
-  (IF Mut = "firstAlone" THEN {} ELSE {Request(cp, own, sl.goal, sl.gw)})
+  (IF Mut = "firstAlone" THEN {} ELSE {Request(cp, own, sl.goal, sl.gw, sl.tried)})
   \cup (IF Pushes \/ Mut = "firstAlone" THEN {Alone(sl, own, more)} ELSE {})
 
 \* What can follow an answer in the same sync. `more` and `moved` say what the
@@ -312,15 +370,15 @@ Follows(sl, cp, more, moved) ==
   LET left == IF Endless THEN sl.own ELSE sl.own - 1 IN
   IF sl.own > 0 /\ left > 0 THEN Phase(sl, cp, left, more)
   ELSE IF more /\ (moved \/ (sl.own > 0 /\ Mut # "movesOnly"))
-    THEN {Request(cp, 0, sl.goal, sl.gw)}
+    THEN {Request(cp, 0, sl.goal, sl.gw, sl.tried)}
   ELSE {Idle}
 
 \* A sync starts soon after a write, a restart and a failed sync. Otherwise the
 \* idle timer starts one, or a notice or the next renewal of the notice connection.
 StartSync(d, s) ==
   LET new == [Idle EXCEPT !.goal = [k \in Keys |-> cloud[k].at], !.gw = WaitingVals(copy[d])] IN
-  /\ slot[d][s].st = "idle"
-  /\ \E next \in {Request(copy[d], OwnRounds, new.goal, new.gw)}
+  /\ slot[d][s].st = "idle" /\ world.signed[d]
+  /\ \E next \in {Request(copy[d], OwnRounds, new.goal, new.gw, {})}
                  \cup (IF Pushes THEN {Alone(new, OwnRounds, TRUE)} ELSE {}) :
        slot' = [slot EXCEPT ![d][s] = next]
   /\ due' = [due EXCEPT ![d] = FALSE]
@@ -330,12 +388,15 @@ StartSync(d, s) ==
 OwnRound(d, s) ==
   LET sl == slot[d][s] IN
   /\ sl.st = "own"
-  /\ \/ /\ ~sl.bad
+  /\ \/ /\ ~world.signed[d]
+        /\ slot' = [slot EXCEPT ![d][s] = Idle]
+        /\ UNCHANGED due
+     \/ /\ ~sl.bad /\ world.signed[d]
         /\ \E next \in Follows(sl, copy[d], sl.more, FALSE) : slot' = [slot EXCEPT ![d][s] = next]
         /\ UNCHANGED due
      \* After a fault of the shared part, the own rows go on alone, and the sync
      \* fails at its end.
-     \/ /\ sl.bad
+     \/ /\ sl.bad /\ world.signed[d]
         /\ slot' = [slot EXCEPT ![d][s] = IF sl.own > 1 THEN [sl EXCEPT !.own = @ - 1] ELSE Idle]
         /\ due' = IF sl.own > 1 THEN due ELSE [due EXCEPT ![d] = TRUE]
   /\ UNCHANGED <<now, cloud, cclk, tx, job, world, copy, dclk, late, cnt, g>>
@@ -360,7 +421,7 @@ GiveUp(d, s) ==
 \* one, the loop at the end asks for what the failed request did not bring.
 RoundFails(d, s) ==
   LET sl == slot[d][s] IN
-  /\ sl.st \in {"sent", "work", "done"} /\ sl.own > 0
+  /\ sl.st \in {"sent", "work", "done"} /\ sl.own > 0 /\ world.signed[d]
   /\ cnt.fails < MaxFails
   /\ cnt' = [cnt EXCEPT !.fails = @ + 1]
   /\ \E next \in Follows(sl, copy[d], TRUE, FALSE) : slot' = [slot EXCEPT ![d][s] = next]
@@ -431,6 +492,8 @@ Judgment(c, ch, tabs, d) ==
                          f |-> [f \in Fields |-> field(f)]]]
   IN IF TableOf(ch.k) \notin tabs
        THEN nothing @@ [res |-> "refused", code |-> "noCopy", e |-> NoEntry]
+     ELSE IF ~world.knows /\ \E f \in sent : WriteOf(ch.f[f].v) \in NewWrites
+       THEN nothing @@ [res |-> "later"]
      ELSE IF \E f \in sent : WriteOf(ch.f[f].v) \in BadWrites
        THEN nothing @@ [res |-> "refused", code |-> "invalid", e |-> e]
      ELSE IF \E f \in sent : TooFar(ch.f[f].at, c)
@@ -455,7 +518,7 @@ Judge(c) ==
       moves(res, ans) ==
         /\ job' = [job EXCEPT ![c].i = @ + 1, ![c].room = @ - 1, ![c].acc = Append(@, ans)]
         /\ g' = IF res \in {"kept", "refused"}
-                THEN [g EXCEPT !.res = [v \in Vals |-> IF v \in vs /\ @[v] = "none" THEN res ELSE @[v]]]
+                THEN [g EXCEPT !.res = [v \in Vals |-> IF v \in vs /\ (@[v] = "none" \/ res = "kept") THEN res ELSE @[v]]]
                 ELSE g
   IN /\ j.on /\ ~tx[c].on
      /\ j.i <= Len(j.chg) /\ j.room > 0
@@ -507,9 +570,15 @@ PartFails(c) ==
 
 Covered(seen, at) == at <= seen.f \/ at <= seen.n[Node(at)]
 
-\* One table of the news. `acc` holds what the tables before it took.
-TableNews(c, t, seen, acc) ==
-  LET lacking == {k \in KeysOf(t) : cloud[k].at # 0 /\ ~Covered(seen, cloud[k].at)}
+\* The ID of the stored data as the cloud tells it. 1 stands for data from before
+\* there were IDs, which the cloud and the computer both call "first".
+DataId(c) == IF Mut = "randomId" /\ world.data = 1 THEN 50 + c + cnt.w ELSE world.data
+
+\* One table of the news. `acc` holds what the tables before it took. A mark
+\* about other data counts as none, so every entry comes.
+TableNews(c, t, mark, acc) ==
+  LET seen == IF mark.d \in {0, DataId(c)} THEN mark ELSE EmptyTable
+      lacking == {k \in KeysOf(t) : cloud[k].at # 0 /\ ~Covered(seen, cloud[k].at)}
       room  == Min(acc.room, Limit - Cardinality(acc.news))
       sent  == {k \in lacking : Cardinality({j \in lacking : cloud[j].at < cloud[k].at}) < room}
       cut   == sent # lacking
@@ -520,9 +589,9 @@ TableNews(c, t, seen, acc) ==
       floor == Max(reached, seen.f)
       newest(x) == IF Mut = "oneTime" THEN Max(last, seen.n[x])
                    ELSE Max(seen.n[x], MaxOf({cloud[k].at : k \in {y \in sent : Node(cloud[y].at) = x}}))
-      next  == [f |-> floor, n |-> [x \in Cont |-> IF newest(x) > floor THEN newest(x) ELSE 0]]
+      next  == [d |-> DataId(c), f |-> floor, n |-> [x \in Cont |-> IF newest(x) > floor THEN newest(x) ELSE 0]]
   IN IF acc.more \/ room <= 0
-     THEN [acc EXCEPT !.m[t] = seen, !.more = Mut # "roomSilent"]
+     THEN [acc EXCEPT !.m[t] = mark, !.more = Mut # "roomSilent"]
      ELSE [news |-> acc.news \cup sent, room |-> acc.room - Cardinality(sent),
            more |-> cut, m |-> [acc.m EXCEPT ![t] = next]]
 
@@ -538,7 +607,9 @@ News(c) ==
       r == NewsFrom(c, 1, j.mark.m, [news |-> {}, room |-> j.room, more |-> FALSE, m |-> EmptyMark])
       ans == IF ~world.reg THEN [kind |-> "silent"]
              ELSE IF world.marked = {} THEN [kind |-> "noTable"]
-             ELSE [kind |-> "ok", tabs |-> world.marked, acc |-> j.acc, more |-> r.more,
+             ELSE [kind |-> "ok", data |-> DataId(c), gen |-> world.data,
+                   other |-> {t \in Tables : j.mark.m[t].d \notin {0, DataId(c)}},
+                   tabs |-> world.marked, acc |-> j.acc, more |-> r.more,
                    news |-> [k \in r.news |-> cloud[k]],
                    mark |-> [nul |-> FALSE, m |-> r.m]]
   IN /\ j.on /\ ~tx[c].on
@@ -605,8 +676,8 @@ FreshId(d) == CHOOSE n \in 1..(Sessions + 1) : \A s \in Sess : slot[d][s].id # n
 Removed(d, no) == copy' = [copy EXCEPT ![d] = NewCopy(FreshId(d), no)]
 
 \* The sync goes on, or it ends. `putOff` says that the cloud left a change waiting.
-Goes(d, s, cp, more, moved, putOff, ghosts(_)) ==
-  \E next \in Follows(slot[d][s], cp, more, moved) :
+Goes(d, s, cp, more, moved, tried, putOff, ghosts(_)) ==
+  \E next \in Follows([slot[d][s] EXCEPT !.tried = tried], cp, more, moved) :
     /\ slot' = [slot EXCEPT ![d][s] = next]
     /\ g' = [ghosts(next) EXCEPT !.put[d] = @ \/ (next = Idle /\ putOff)]
 
@@ -617,7 +688,7 @@ Overtaken(cp, sl) == ~cp.mark.nul /\ cp.mark # sl.mark
 LandRefusal(d, s) ==
   LET sl == slot[d][s]
       mine == sl.ans.true /\ sl.id = copy[d].id
-  IN /\ sl.ans.kind = "refused"
+  IN /\ sl.ans.kind = "refused" /\ world.signed[d]
      /\ slot' = [slot EXCEPT ![d][s] = Idle]
      /\ due' = [due EXCEPT ![d] = TRUE]
      /\ IF copy[d].no \/ Mut = "refusalIgnored" THEN UNCHANGED copy ELSE Removed(d, TRUE)
@@ -629,7 +700,14 @@ LandAnswer(d, s) ==
       cp  == copy[d]
       a   == sl.ans
       dropped == Tables \ a.tabs
-      kept == [k \in Keys |-> IF TableOf(k) \in a.tabs THEN cp.e[k] ELSE NotHeld]
+      \* The tables whose data was deleted. The computer compares the ID with the
+      \* one of its entries. A cloud that compares the mark alone ("markAlone")
+      \* does not see a copy whose mark went with an update of the app.
+      other == {t \in a.tabs : cp.data[t] \notin {0, a.data}}
+      ended == IF Mut = "ignoresData" THEN {} ELSE IF Mut = "markAlone" THEN a.other ELSE other
+      keeps(k) == /\ TableOf(k) \in a.tabs
+                  /\ TableOf(k) \notin ended \/ (cp.e[k].w # {} /\ Mut # "dataDropsWaiting")
+      kept == [k \in Keys |-> IF keeps(k) THEN cp.e[k] ELSE NotHeld]
       refs == {v \in cp.refs : TableOf(g.who[v][2]) \in a.tabs}
       st   == TakeAnswers(d, [e |-> kept, last |-> cp.last, refs |-> refs, moved |-> FALSE],
                           sl.chg, a.acc, a.tabs, 1)
@@ -637,7 +715,9 @@ LandAnswer(d, s) ==
                               THEN Lay(st.e[k], a.news[k], st.e[k].w, st.e[k].added) ELSE st.e[k]]
       new  == [cp EXCEPT !.e = e, !.last = st.last, !.refs = st.refs, !.no = FALSE,
                          !.open = a.tabs,
-                         !.mark = IF cp.mark = sl.mark \/ Mut = "noOvertaken" THEN a.mark ELSE @]
+                         !.data = [t \in Tables |-> IF t \in a.tabs THEN a.data ELSE 0],
+                         !.mark = IF Mut = "keepsOldMark" /\ other # {} THEN @
+                                  ELSE IF cp.mark = sl.mark \/ Mut = "noOvertaken" THEN a.mark ELSE @]
       over  == Overtaken(cp, sl) /\ Mut # "noOvertaken"
       after == IF over THEN cp ELSE new
       \* A sent change that has a new time, or that the cloud put off, waits on.
@@ -648,28 +728,40 @@ LandAnswer(d, s) ==
       more  == IF over THEN Mut # "overtakenEnds"
                ELSE IF Mut = "untilNothingWaits" THEN a.more \/ Waiting(new) # {}
                ELSE a.more \/ (sl.rest /\ Mut # "restForgotten") \/ waitsOn
-      moved == over \/ st.moved \/ DOMAIN a.news # {}
-      later == \E i \in 1..Len(a.acc) : a.acc[i].res = "later"
+      putOff == {sl.chg[i].k : i \in {x \in 1..Len(a.acc) : a.acc[x].res = "later"}}
+      later == putOff # {}
+      tried == IF over THEN sl.tried ELSE sl.tried \cup putOff
+      \* Other changes wait that this sync has not tried yet.
+      moved == \/ over \/ st.moved \/ DOMAIN a.news # {}
+               \/ tried # sl.tried /\ (sl.rest \/ a.more) /\ Mut # "laterEnds"
       gone  == g.gone \cup IF over THEN {} ELSE ValsOf(d, dropped)
       lacks == \/ \E k \in Keys : TableOf(k) \in after.open /\ after.e[k].base < sl.goal[k]
                \/ \E v \in sl.gw : g.res[v] = "none" /\ v \notin gone /\ ~due[d]
+      untried == \E v \in sl.gw : /\ g.res[v] = "none" /\ v \notin gone /\ ~due[d]
+                                   /\ g.who[v][2] \notin tried
       ghosts(next) ==
         [g EXCEPT !.gone = gone, !.lost[d] = IF over THEN @ ELSE FALSE,
-                  !.short = @ \/ (next = Idle /\ ~later /\ lacks),
+                  !.short = @ \/ (next = Idle /\ ((~later /\ lacks) \/ untried)),
+                  !.gen[d] = IF over THEN @ ELSE [t \in Tables |-> IF t \in a.tabs THEN a.gen ELSE 0],
+                  !.reloads = @ \/ /\ ~over
+                                   /\ \/ \E t \in other : g.gen[d][t] = a.gen
+                                      \/ /\ ~a.more /\ cp.mark = sl.mark
+                                         /\ \E t \in a.tabs : new.mark.m[t].d # new.data[t],
                   !.extra = @ \/ (~over /\ next.st = "sent" /\ next.own = 0 /\ ~a.more /\ ~sl.rest
                                   /\ \A i \in 1..Len(a.acc) : a.acc[i].res \in {"kept", "refused"})]
-  IN /\ a.kind = "ok" /\ sl.id = cp.id
+  IN /\ a.kind = "ok" /\ sl.id = cp.id /\ (world.signed[d] \/ Mut = "lateFills")
      /\ copy' = [copy EXCEPT ![d] = after]
-     /\ Goes(d, s, after, more, moved, later, ghosts)
+     /\ IF world.signed[d] THEN Goes(d, s, after, more, moved, tried, later, ghosts)
+        ELSE slot' = [slot EXCEPT ![d][s] = Idle] /\ g' = ghosts(Idle)
      /\ UNCHANGED due
 
 \* The installed version of the app marks no table, so the copy ends as well.
 LandNoTable(d, s) ==
   LET sl == slot[d][s] IN
   /\ sl.ans.kind = "noTable" \/ (sl.ans.kind = "silent" /\ Mut = "silenceEnds")
-  /\ sl.id = copy[d].id /\ ~Overtaken(copy[d], sl)
+  /\ sl.id = copy[d].id /\ ~Overtaken(copy[d], sl) /\ world.signed[d]
   /\ Removed(d, FALSE)
-  /\ Goes(d, s, copy'[d], FALSE, FALSE, FALSE,
+  /\ Goes(d, s, copy'[d], FALSE, FALSE, sl.tried, FALSE,
           LAMBDA next : IF sl.ans.kind = "noTable" THEN [g EXCEPT !.gone = @ \cup ValsOf(d, Tables)] ELSE g)
   /\ UNCHANGED due
 
@@ -678,12 +770,13 @@ LandNothing(d, s) ==
   LET sl == slot[d][s] IN
   /\ \/ sl.ans.kind = "silent" /\ Mut # "silenceEnds" /\ ~Overtaken(copy[d], sl)
      \/ sl.ans.kind \in {"ok", "noTable", "silent"} /\ sl.id # copy[d].id
-  /\ Goes(d, s, copy[d], FALSE, FALSE, sl.ans.kind = "silent", LAMBDA next : g)
+  /\ world.signed[d]
+  /\ Goes(d, s, copy[d], FALSE, FALSE, sl.tried, sl.ans.kind = "silent", LAMBDA next : g)
   /\ UNCHANGED <<copy, due>>
 
 LandError(d, s) ==
   LET sl == slot[d][s] IN
-  /\ sl.ans.kind = "error"
+  /\ sl.ans.kind = "error" /\ world.signed[d]
   /\ slot' = [slot EXCEPT ![d][s] = IF sl.own > 1 THEN [Alone(sl, sl.own - 1, FALSE) EXCEPT !.bad = TRUE]
                                    ELSE Idle]
   /\ due' = IF sl.own > 1 THEN due ELSE [due EXCEPT ![d] = TRUE]
@@ -693,21 +786,57 @@ LandError(d, s) ==
 LandOvertaken(d, s) ==
   LET sl == slot[d][s] IN
   /\ sl.ans.kind \in {"noTable", "silent"}
-  /\ sl.id = copy[d].id /\ Overtaken(copy[d], sl)
-  /\ Goes(d, s, copy[d], TRUE, TRUE, FALSE, LAMBDA next : g)
+  /\ sl.id = copy[d].id /\ Overtaken(copy[d], sl) /\ world.signed[d]
+  /\ Goes(d, s, copy[d], TRUE, TRUE, sl.tried, FALSE, LAMBDA next : g)
   /\ UNCHANGED <<copy, due>>
+
+\* Nobody is signed in, so the answer changes nothing, whatever it says. What it
+\* judged waits on, and the cloud takes the same change twice without harm.
+LandClosed(d, s) ==
+  /\ ~world.signed[d] /\ Mut # "lateFills"
+  /\ slot' = [slot EXCEPT ![d][s] = Idle]
+  /\ UNCHANGED <<copy, due, g>>
 
 Land(d, s) ==
   /\ slot[d][s].st = "done"
   /\ \/ LandRefusal(d, s) \/ LandAnswer(d, s) \/ LandNoTable(d, s)
      \/ LandNothing(d, s) \/ LandOvertaken(d, s) \/ LandError(d, s)
+     \/ LandClosed(d, s)
   /\ UNCHANGED <<now, cloud, cclk, tx, job, world, dclk, late, cnt>>
+
+-----------------------------------------------------------------------------
+(* The sign-in *)
+
+\* The person signs out, or the cloud refuses to renew the sign-in. A copy in
+\* which nothing waits goes at once, with the list of refused changes. Another
+\* one stays closed until the same person signs in. A sync under way owes nothing.
+EndSignIn(d) ==
+  LET goes == Waiting(copy[d]) = {} \/ Mut = "signOutDropsWaiting" IN
+  /\ world.signed[d]
+  /\ cnt.outs < MaxSignOuts
+  /\ world' = [world EXCEPT !.signed[d] = FALSE]
+  /\ cnt' = [cnt EXCEPT !.outs = @ + 1]
+  /\ IF goes /\ Mut # "signOutLeaves"
+       THEN /\ Removed(d, FALSE)
+            /\ g' = [g EXCEPT !.gone = @ \cup copy[d].refs, !.gen[d] = [t \in Tables |-> 0]]
+       ELSE UNCHANGED <<copy, g>>
+  /\ slot' = [slot EXCEPT ![d] = [s \in Sess |->
+       [@[s] EXCEPT !.goal = [k \in Keys |-> 0], !.gw = {}]]]
+  /\ UNCHANGED <<now, cloud, cclk, tx, job, dclk, due, late>>
+
+\* The same person signs in, which starts a sync.
+SignIn(d) ==
+  /\ ~world.signed[d]
+  /\ world' = [world EXCEPT !.signed[d] = TRUE]
+  /\ due' = [due EXCEPT ![d] = TRUE]
+  /\ UNCHANGED <<now, cloud, cclk, tx, job, copy, dclk, slot, late, cnt, g>>
 
 -----------------------------------------------------------------------------
 
 Next ==
   \/ Tick
-  \/ StartReinstall \/ EndReinstall
+  \/ StartReinstall \/ EndReinstall \/ RenewData \/ DropTables \/ UpdateCloud
+  \/ \E d \in Comp : EndSignIn(d) \/ SignIn(d)
   \/ \E t \in Tables : FlipMark(t)
   \/ \E d \in Comp : FlipAccess(d) \/ UpdateApp(d) \/ Restart(d)
   \/ \E d \in Comp, k \in Keys, f \in Fields : WriteHere(d, k, f)
@@ -721,7 +850,8 @@ Spec == Init /\ [][Next]_vars
 \* A computer goes on with syncs, and each step of a sync that stays possible happens.
 FairSpec ==
   /\ Spec
-  /\ WF_vars(EndReinstall)
+  /\ WF_vars(EndReinstall) /\ WF_vars(UpdateCloud)
+  /\ \A d \in Comp : WF_vars(SignIn(d))
   /\ \A d \in Comp, s \in Sess :
        /\ WF_vars(StartSync(d, s)) /\ WF_vars(OwnRound(d, s)) /\ WF_vars(Land(d, s))
        /\ SF_vars(\E c \in Cont : Arrive(c, d, s))
@@ -733,8 +863,8 @@ FairSpec ==
 \* A mark that covers an entry of the cloud belongs to a copy that has the entry.
 NoEntrySkipped ==
   \A d \in Comp, k \in Keys :
-    LET cp == copy[d] e == cp.e[k] IN
-    cloud[k].at # 0 /\ Covered(cp.mark.m[TableOf(k)], cloud[k].at)
+    LET cp == copy[d] e == cp.e[k] m == cp.mark.m[TableOf(k)] IN
+    cloud[k].at # 0 /\ m.d = world.data /\ Covered(m, cloud[k].at)
       => /\ e.has /\ e.base = cloud[k].at
          /\ \A f \in Fields \ e.w : e.f[f] = cloud[k].f[f]
 
@@ -758,16 +888,20 @@ RefusalTold ==
          \/ FieldOf(v) \in copy[d].e[k].w /\ copy[d].e[k].f[FieldOf(v)].v = v
 
 \* What does not wait comes from the cloud, so a refused value has left the entry.
+\* A computer learns of deleted data only from an answer.
 ShowsTheTruth ==
   \A d \in Comp, k \in Keys :
     LET e == copy[d].e[k] IN
-    e.has => \/ e.w # {}
+    e.has /\ copy[d].data[TableOf(k)] = world.data => \/ e.w # {}
              \/ /\ e.base # 0 /\ cloud[k].at # 0
                 /\ \A f \in Fields : e.f[f].v # 0 => g.res[e.f[f].v] = "kept"
 
+\* A person can change a second field of a deleted entry while the cloud refuses the
+\* first. The entry then keeps both values until the answer to the second one.
 RefusedLeaves ==
   \A d \in Comp, k \in Keys :
     LET e == copy[d].e[k] IN
+    (g.del # {} /\ e.w # {}) \/
     \A f \in Fields \ e.w : e.f[f].v # 0 => g.res[e.f[f].v] # "refused"
 
 \* A change that arrives twice changes nothing.
@@ -777,11 +911,30 @@ RepeatChangesNothing == ~g.dup
 NoWayBack ==
   \A k \in Keys, f \in Fields :
     \A v \in Vals :
-      g.over[v] # 0 /\ g.res[v] = "kept" => cloud[k].f[f].v # g.over[v]
+      g.over[v] # 0 /\ g.res[v] = "kept" /\ v \notin g.del => cloud[k].f[f].v # g.over[v]
 
 \* After an answer that refuses the app, the computer holds nothing.
 NoCopyWithoutTheApp ==
   \A d \in Comp : g.lost[d] => \A k \in Keys : ~copy[d].e[k].has
+
+\* After an answer about the new data, the copy shows no deleted value, apart from
+\* an entry with a change that waits.
+NoDeletedEntryShown ==
+  \A d \in Comp, k \in Keys :
+    LET e == copy[d].e[k] IN
+    e.has /\ e.w = {} /\ copy[d].data[TableOf(k)] = world.data
+      => \A f \in Fields : e.f[f].v \notin g.del
+
+\* A deleted entry comes back only from a computer on which it still waits as a new one.
+NoDeletedEntryReturns == ~g.back
+
+\* A copy loads its entries again only after somebody deleted the data.
+ReloadsOnce == ~g.reloads
+
+\* Without a sign-in, a copy in which nothing waits holds nothing.
+ClosedCopyIsEmpty ==
+  \A d \in Comp : ~world.signed[d] /\ Waiting(copy[d]) = {} =>
+    copy[d].refs = {} /\ \A k \in Keys : ~copy[d].e[k].has
 
 \* A sync that ends brings everything that the cloud held, and sends everything
 \* that waited, at its start. A change that the cloud could not judge is left out.
@@ -811,7 +964,7 @@ LoopEndsWithItsStart ==
 \* put off, or a cloud without an answer, waits for a sync that something else starts.
 NoWriteForgotten ==
   \A d \in Comp : \A v \in WaitingVals(copy[d]) :
-    \/ due[d] \/ g.put[d]
+    \/ due[d] \/ g.put[d] \/ ~world.signed[d]
     \/ \E s \in Sess : LET sl == slot[d][s] IN
                        sl.st # "idle" /\ (v \in sl.asked \/ sl.more \/ sl.bad)
 
@@ -824,7 +977,8 @@ EntriesTravel ==
 Settled ==
   \A d \in Comp, k \in Keys :
     LET e == copy[d].e[k] IN
-    IF world.allowed[d] /\ TableOf(k) \in world.marked
+    IF ~world.signed[d] THEN Waiting(copy[d]) = {} => ~e.has
+    ELSE IF world.allowed[d] /\ TableOf(k) \in world.marked
     THEN /\ e.w = {}
          /\ e.has = (cloud[k].at # 0)
          /\ e.f = cloud[k].f
