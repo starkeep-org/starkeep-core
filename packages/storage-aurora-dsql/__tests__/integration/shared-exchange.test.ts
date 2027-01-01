@@ -330,12 +330,16 @@ describe("a change", () => {
         "updated_at",
         "node_id",
         "_starkeep_field_hlcs",
-        "due",
+        "_starkeep_waiting",
+        "Title",
+        "du e",
       ].map((name) => change("todos", "1", { title: "x", [name]: "anna" })),
       change("todos", "1", { title: 5 }),
       change("todos", "1", { title: null }),
       change("todos", "1", { title: "a\0b" }),
       change("todos", "1", { deleted_at: true }),
+      // The field that a later version may declare comes first.
+      change("todos", "1", { due: "2027-01-01", title: 5 }),
       change("todos", "1", { deleted_at: 7 }),
       ...[
         "",
@@ -367,6 +371,23 @@ describe("a change", () => {
       user_id: SET,
     });
     expect(await rowOf("todos", "9")).toBeNull();
+  });
+
+  it("with a field that a later version may declare goes on waiting as a whole", async () => {
+    await add("todos", "1", "Milk");
+    const due = { title: "Bread", due: 5 };
+    const { answers } = await sync([change("todos", "1", due), fresh("todos", "2", due)]);
+    expect(answers).toEqual([
+      { table: "todos", key: { id: "1" }, result: "later" },
+      { table: "todos", key: { id: "2" }, result: "later" },
+    ]);
+    expect(await rowOf("todos", "1")).toMatchObject({ title: "Milk" });
+    expect(await rowOf("todos", "2")).toBeNull();
+    // A change that no version could take does not wait.
+    const wrong = { ...change("todos", "1", due), fields: { due: { value: 5, at: "now" } } };
+    for (const one of [wrong, change("todos", "1", { title: 5, due: 5 })]) {
+      expect((await sync([one])).answers).toMatchObject([{ result: "refused", code: "invalid" }]);
+    }
   });
 
   it("of an entry that the cloud lacks never brings the entry back", async () => {
@@ -531,6 +552,54 @@ describe("the news", () => {
     expect((await sync()).news.length).toBeLessThan(70);
   });
 
+  it("leaves its room to the names, which come whole or not at all", async () => {
+    await fill("todos", 2, "repeat('x', 5000)");
+    const names = { users: [{ id: "anna", name: "A".repeat(1000) }], authors: [] };
+    const asked: unknown[] = [];
+    const ask = async (roomBytes: number, people: unknown = { ids: ["anna"] }) => {
+      const answer = await answerSharedExchange(
+        { sets: [{ id: SET, mark: null, changes: [], people }] },
+        {
+          appId: "app",
+          setId: SET,
+          writer: BEN,
+          client,
+          clock,
+          roomBytes,
+          now: () => now,
+          people: async (ids) => {
+            asked.push(ids);
+            return names;
+          },
+        },
+      );
+      return answer.sets[0]!;
+    };
+    expect(await ask(20_000)).toMatchObject({ news: [{}, {}], people: names });
+    const small = await ask(11_000);
+    expect(small.news).toHaveLength(2);
+    expect(small).not.toHaveProperty("people");
+    expect(asked).toEqual([["anna"], ["anna"]]);
+    // Without any room, and without a question, nobody reads the names.
+    expect(await ask(6_000)).not.toHaveProperty("people");
+    expect(await ask(20_000, null)).not.toHaveProperty("people");
+    expect(asked).toHaveLength(2);
+
+    // The authors of the answer's entries join the question, up to 100 people in all.
+    await add("todos", "extra", "Milk");
+    const ids = Array.from({ length: 99 }, (_, n) => `p${n}`);
+    await ask(20_000, { ids });
+    expect(asked[2]).toHaveLength(100);
+    const [author] = (asked[2] as string[]).slice(99);
+    expect(ids).not.toContain(author);
+    expect((await ask(20_000, { ids: [] })).news.map(({ row }) => row["created_by"])).toEqual(
+      expect.arrayContaining(asked[3] as string[]),
+    );
+    expect(asked[3]).not.toEqual([]);
+    await ask(20_000, { ids: [...ids, "p99", "p100"] });
+    expect(asked[4]).toEqual([...ids, "p99"]);
+  });
+
   it("says that more is to come when the judged changes leave no room for the rest", async () => {
     const adds = ["1", "2", "3"].map((id) => change("todos", id, { title: "Milk" }, at(), true));
     // The computer asks again for this word alone.
@@ -554,6 +623,30 @@ describe("the news", () => {
     expect(more).toBe(true);
     expect(news.length).toBeGreaterThan(50);
     expect(Math.max(...loaded)).toBeLessThanOrEqual(101);
+  });
+
+  it("starts again with a mark about data that somebody deleted, in each table alone", async () => {
+    await fill("results", 3);
+    await fill("todos", 1500);
+    const old = await all();
+    expect(await sync([], { mark: old.mark })).toMatchObject({
+      news: [],
+      data: { results: "first", todos: "first" },
+    });
+    // The first IDs of an update name the same data.
+    await registerSharedTables(pg, "app", [RESULTS, TODOS, NOTES], "first");
+    expect((await sync([], { mark: old.mark })).news).toEqual([]);
+
+    await registerSharedTables(pg, "app", [RESULTS, TODOS, NOTES], "second");
+    const first = await sync([], { mark: old.mark });
+    expect(first).toMatchObject({ data: { results: "second", todos: "second" }, more: true });
+    const again = await all(Infinity, old.mark);
+    expect(new Set(again.ids).size).toBe(1503);
+    expect((await all(Infinity, again.mark)).ids).toEqual([]);
+    // The mark of a cut answer says so for the table that has not begun yet.
+    const cut = await sync([], { mark: old.mark, roomBytes: 10 });
+    expect(cut.news).toHaveLength(1);
+    expect((await all(Infinity, cut.mark)).ids).toHaveLength(1502);
   });
 
   it("holds deleted entries, and starts again with a mark that nobody made", async () => {

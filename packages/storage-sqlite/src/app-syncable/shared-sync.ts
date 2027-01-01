@@ -11,9 +11,11 @@ import {
   COPY_SET_COLUMN,
   COPY_WAITING_COLUMN,
   FIELD_HLCS_COLUMN,
+  FIRST_DATA_ID,
   INVALID_SHARED_CHANGE,
   SHARED_ENTRY_MISSING,
   SHARED_EXCHANGE_MAX_CHANGES,
+  authorsOfAnswer,
   deserializeHLC,
   isTooFarAhead,
   serializeHLC,
@@ -45,9 +47,13 @@ import {
   type HeldEntry,
   type WaitingChanges,
 } from "./apply-shared.js";
+import { noteAuthors, peopleToAsk, takePeople } from "./shared-people.js";
 import {
   addSharedRefusal,
   copiedTables,
+  emptyLog,
+  endDeletedEntries,
+  endSharedCopy,
   keepOnlyTables,
   readSharedCopy,
   removeSharedCopies,
@@ -76,6 +82,10 @@ export interface SentSharedRequest {
   readonly changes: readonly SharedChange[];
   /** Whether more changes waited than the request holds. */
   readonly rest: boolean;
+  /** Whether the request asked for the names of the people. */
+  readonly people: boolean;
+  /** The entries whose changes the cloud has put off in this sync. An answer adds its own. */
+  readonly tried: Set<string>;
 }
 
 /**
@@ -85,6 +95,7 @@ export interface SentSharedRequest {
 export function buildSharedRequest(
   db: RawDatabase,
   owner: SharedCopyOwner,
+  { now = Date.now(), tried = new Set() }: { now?: number; tried?: Set<string> } = {},
 ): { readonly request: SharedExchangeRequest; readonly sent: SentSharedRequest } | null {
   const { appId, setId, personId } = owner;
   let copy = readSharedCopy(db, appId, setId);
@@ -95,6 +106,7 @@ export function buildSharedRequest(
   if (tables.length === 0) {
     // An update of the app took the last mark away.
     if (copy) removeSharedCopies(db, appId);
+    emptyLog(db);
     return null;
   }
   if (copy === null) {
@@ -103,18 +115,24 @@ export function buildSharedRequest(
   }
   if (copy.personId !== personId) return null;
   const { mark, copyId } = copy;
-  const { changes, rest } = waitingChanges(db, owner, tables);
+  const { changes, rest } = waitingChanges(db, owner, tables, tried);
+  const people = peopleToAsk(db, owner, copy, now);
   return {
-    request: { sets: [{ id: setId, mark, changes }] },
-    sent: { copyId, mark, changes, rest },
+    request: { sets: [{ id: setId, mark, changes, ...(people ? { people } : {}) }] },
+    sent: { copyId, mark, changes, rest, people: people !== null, tried },
   };
 }
 
-/** The changes that wait longest, as many as one request holds. */
+/**
+ * The changes that wait longest, as many as one request holds. Those that the
+ * cloud put off in this sync come after the others, or they would hold back every
+ * later change until the cloud takes them.
+ */
 function waitingChanges(
   db: RawDatabase,
   { appId, setId }: SharedCopyOwner,
   tables: readonly AppSyncableTableInfo[],
+  tried: ReadonlySet<string>,
 ): Pick<SentSharedRequest, "changes" | "rest"> {
   const waiting = tables.flatMap((table) => {
     const query = qb
@@ -133,10 +151,14 @@ function waitingChanges(
           [...fields].map(([name, at]) => [name, { value: row[name] ?? null, at }]),
         ),
       };
-      return { change, last: [...fields.values()].sort().at(-1)! };
+      const last = [...fields.values()].sort().at(-1)!;
+      return { change, last, tried: tried.has(keyText(table, change.key)) };
     });
   });
-  waiting.sort((a, b) => (a.last < b.last ? -1 : a.last > b.last ? 1 : 0));
+  waiting.sort((a, b) => {
+    if (a.tried !== b.tried) return a.tried ? 1 : -1;
+    return a.last < b.last ? -1 : a.last > b.last ? 1 : 0;
+  });
   const changes: SharedChange[] = [];
   let bytes = 0;
   for (const { change } of waiting.slice(0, SHARED_EXCHANGE_MAX_CHANGES)) {
@@ -184,10 +206,11 @@ export function takeSharedAnswer(
   sent: SentSharedRequest,
   answer: SharedExchangeAnswer,
   clock: HLCClock,
+  now = Date.now(),
 ): SharedAnswerOutcome {
   const { appId, setId, personId } = owner;
   if ("error" in answer) return NOTHING;
-  return whole(db, () => {
+  const outcome = whole(db, (): SharedAnswerOutcome => {
     const copy = readSharedCopy(db, appId, setId);
     if (copy?.copyId !== sent.copyId || copy.personId !== personId) return NOTHING;
     if (getAppSyncableNamespace(db, appId) === null) return NOTHING;
@@ -197,7 +220,7 @@ export function takeSharedAnswer(
     if (copy.mark !== null && copy.mark !== sent.mark) return OVERTAKEN;
     const member = answer.member.find(({ id }) => id === setId);
     if (member === undefined) {
-      removeSharedCopies(db, appId);
+      endSharedCopy(db, appId, setId);
       return { changed: true, moved: false, more: false };
     }
     const mayDeleteAny = member.mayDeleteAny === true;
@@ -210,7 +233,14 @@ export function takeSharedAnswer(
         .filter(({ name }) => part.tables.includes(name))
         .map((table) => [table.name, table]),
     );
-    keepOnlyTables(db, appId, [...tables.keys()]);
+    keepOnlyTables(db, appId, setId, [...tables.keys()]);
+    // The mark alone would not do: an update of the app on this computer clears it.
+    // An older cloud names no data, so its answer says nothing about a deletion.
+    const { data = copy.data } = part;
+    const deleted = [...tables.keys()].filter(
+      (name) => (data[name] ?? FIRST_DATA_ID) !== (copy.data[name] ?? FIRST_DATA_ID),
+    );
+    for (const name of deleted) endDeletedEntries(db, appId, setId, name);
     const take = new AnswerTaker(db, owner, sent, clock, copy.lastGivenTime);
     for (const one of part.answers) {
       const table = tables.get(one.table);
@@ -220,6 +250,8 @@ export function takeSharedAnswer(
       const table = tables.get(entry.table);
       if (table) take.news(table, entry);
     }
+    const newAuthor = noteAuthors(db, owner, authorsOfAnswer(part));
+    const named = part.people !== undefined && takePeople(db, owner, part.people, now);
     const names = [...tables.keys()];
     updateSharedCopy(db, appId, setId, {
       // An update of the app since the request asks for every entry again.
@@ -228,20 +260,33 @@ export function takeSharedAnswer(
       lastGivenTime: take.lastGivenTime,
       // An app shows what has arrived, and hears of the rest.
       loaded: names,
+      data: Object.fromEntries(names.flatMap((name) => (data[name] ? [[name, data[name]]] : []))),
     });
     return {
-      changed: take.changed || names.length !== copy.loaded.length || copy.notAllowed,
-      moved: take.moved || part.news.length > 0,
-      more: part.more || sent.rest || take.putOff,
+      changed:
+        take.changed ||
+        named ||
+        deleted.length > 0 ||
+        names.length !== copy.loaded.length ||
+        copy.notAllowed,
+      // Each waiting change gets one try in a sync, also when the cloud puts off all
+      // changes of this request.
+      moved: take.moved || part.news.length > 0 || (take.triedMore && (sent.rest || part.more)),
+      // A new author's name comes in the same sync, unless the cloud could not send it.
+      more: part.more || sent.rest || take.putOff || (newAuthor && !sent.people),
     };
   });
+  // It does nothing unless something left, now or before an attempt that failed.
+  emptyLog(db);
+  return outcome;
 }
 
-/** The cloud refused the app to the person, so the copy leaves the computer. */
+/** The cloud refused the app to the person, so the copies of all its sets leave the computer. */
 export function takeSharedRefusal(db: RawDatabase, owner: SharedCopyOwner): boolean {
   if (copiedTables(db, owner.appId).length === 0) return false;
   if (readSharedCopy(db, owner.appId, owner.setId)?.notAllowed) return false;
   removeSharedCopies(db, owner.appId, owner);
+  emptyLog(db);
   return true;
 }
 
@@ -253,6 +298,8 @@ class AnswerTaker {
   moved = false;
   /** Whether a change of the request goes on waiting. */
   putOff = false;
+  /** Whether the cloud put a change off that it had not put off before in this sync. */
+  triedMore = false;
 
   constructor(
     private readonly db: RawDatabase,
@@ -281,6 +328,8 @@ class AnswerTaker {
     // `later`, and a result that this version does not know, leave the change waiting.
     if (answer.result !== "kept" && answer.result !== "refused") {
       this.putOff = true;
+      this.triedMore ||= !this.sent.tried.has(text);
+      this.sent.tried.add(text);
       return;
     }
 

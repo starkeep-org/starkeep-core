@@ -13,6 +13,7 @@ import {
   EVERYONE_SET_ID,
   createHLCClock,
   type SharedExchangeAnswer,
+  type SharedPeople,
 } from "@starkeep/protocol-primitives";
 import {
   guardedClient,
@@ -29,6 +30,13 @@ export interface FakeSharedWriter {
   readonly mayDeleteAny: boolean;
 }
 
+/** A person whom the fake cloud can name. */
+export interface FakeSharedPerson {
+  readonly id: string;
+  name: string | null;
+  mayUseApp: boolean;
+}
+
 export type FakeSharedEntries = Awaited<ReturnType<typeof createFakeSharedEntries>>;
 
 export async function createFakeSharedEntries() {
@@ -37,6 +45,20 @@ export async function createFakeSharedEntries() {
   const client = guardedClient(pg);
   const clock = createHLCClock({ nodeId: "fake-cloud-shared" });
   const installed = new Set<string>();
+  /** The people whom the cloud names, in the order of the list. An older cloud names nobody. */
+  const names: { people: FakeSharedPerson[] | null } = { people: null };
+  const namesFor = async (ids: readonly string[]): Promise<SharedPeople> => {
+    const people = names.people ?? [];
+    const users = people.flatMap(({ id, name, mayUseApp }) =>
+      mayUseApp && name !== null ? [{ id, name }] : [],
+    );
+    const others = ids.filter((id) => !users.some((user) => user.id === id));
+    const authors = others.map((id) => {
+      const name = people.find((person) => person.id === id)?.name ?? null;
+      return name === null ? { id } : { id, name };
+    });
+    return { users, authors };
+  };
   /** While true, each shared part answers that the cloud could not serve it. */
   const failures = { shared: false };
 
@@ -50,6 +72,7 @@ export async function createFakeSharedEntries() {
 
   return {
     failures,
+    names,
     /** Create the shared tables of an app, or take over what a new version declares. */
     install: (appId: string, tables: readonly DeclaredSharedTable[]) =>
       oneByOne(async () => {
@@ -74,6 +97,7 @@ export async function createFakeSharedEntries() {
           clock,
           roomBytes,
           now: Date.now,
+          ...(names.people === null ? {} : { people: namesFor }),
         });
       }),
     /** Reads and changes entries as a person does in a browser. */

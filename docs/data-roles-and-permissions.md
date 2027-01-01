@@ -527,7 +527,9 @@ Residual risks:
 
 No computer, phone or browser keeps shared entries, and no door of the cloud sends them with a sync. The exchange ignores the field `shared` of a request. A computer syncs only the person's own rows of an app, and an app on a computer gets `cloudRequired` for each shared entry. The manifest check refuses `"offline": true` on a shared table.
 
-The code of such a copy stands in the repository for the browser (STA-675), and nothing calls it in a running Starkeep: `app-syncable/shared-exchange.ts` in `storage-aurora-dsql/src/`, `app-syncable/shared-copy.ts` and `shared-sync.ts` in `storage-sqlite/src/`, and `transports/shared-entries-transport.ts` in `sync-engine/src/`. A change that connects one of these parts adds its callers to this document first.
+The code of such a copy stands in the repository for the browser (STA-675), and nothing calls it in a running Starkeep: `app-syncable/shared-exchange.ts` in `storage-aurora-dsql/src/`, `app-syncable/shared-copy.ts`, `shared-sync.ts` and `shared-people.ts` in `storage-sqlite/src/`, and `transports/shared-entries-transport.ts` in `sync-engine/src/`. A change that connects one of these parts adds its callers to this document first.
+
+The cloud already names the stored data of each shared table by a random ID in the app's registry entry. An update and a reinstall keep the ID. "Delete data" writes new IDs before the first table goes, so a later copy can tell deleted entries from new ones. A table from before the IDs counts as `first`.
 
 ### Files that all users of an app keep together
 

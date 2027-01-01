@@ -13,13 +13,17 @@ import {
   type SharedEntry,
   type SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
+import { createAppSpecificFactory } from "@starkeep/common-data-api";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  SqliteSharedEntryApplier,
   buildSharedRequest,
   countSharedCopies,
   deleteAppSyncableNamespace,
   dropSharedCopies,
+  endClosedCopies,
+  getSharedNamespace,
   listSharedRefusals,
   sharedCopyAccess,
   sharedCopyTableName,
@@ -492,7 +496,7 @@ describe("an answer", () => {
     expect(countSharedCopies(db, APP)).toEqual({ kept: false, tables: [], waiting: 0 });
     installShared(db, TABLES);
     const next = request();
-    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [] }]);
+    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [], people: { ids: [] } }]);
     expect(take(late, sent)).toEqual(nothing);
     expect(storedRow(db, "todos", "2")).toBeUndefined();
   });
@@ -540,6 +544,201 @@ describe("an update of the app that adds a field", () => {
   });
 });
 
+describe("an answer about other data", () => {
+  const data = (id: string) => ({ data: { todos: id, results: id } });
+  const ids = () => entries().map((row) => row["id"]);
+  const entries = () =>
+    db.prepare(`SELECT * FROM "${sharedCopyTableName(APP, "todos")}" ORDER BY id`).all() as Record<
+      string,
+      unknown
+    >[];
+  beforeEach(() => {
+    take(answerWith({ news: ["1", "2", "3"].map((id) => cloudEntry(id, "Milk")), ...data("a") }));
+  });
+
+  it("ends each entry without a waiting change, and takes the news with it", async () => {
+    await anna.updateRow("todos", { id: "2" }, { title: "Bread" });
+    await anna.insertRow("todos", { id: "9", title: "Eggs" });
+    const sent = request().sent;
+    const news = [cloudEntry("3", "Rice"), cloudEntry("4", "Salt")];
+    const outcome = take(answerWith({ news, mark: "m2", ...data("b") }), sent);
+    expect(outcome.changed).toBe(true);
+    expect(entries().map(({ id, title }) => `${String(id)} ${String(title)}`)).toEqual([
+      "2 Bread",
+      "3 Rice",
+      "4 Salt",
+      "9 Eggs",
+    ]);
+    // The cloud judges the changes as ever.
+    take(answerTo({ result: "refused", code: "missing", entry: null }, "2"));
+    expect(refusals()).toMatchObject([{ key: { id: "2" }, changes: { title: "Bread" } }]);
+    expect(ids()).toEqual(["3", "4", "9"]);
+  });
+
+  it("is heard also when an update of the app has cleared the mark", () => {
+    db.exec("UPDATE platform_app_shared_copies SET mark = NULL");
+    take(answerWith({ news: [cloudEntry("4", "Salt")], ...data("b") }));
+    expect(ids()).toEqual(["4"]);
+  });
+
+  it("ends the entries of its own table alone", () => {
+    take(answerWith({ news: [cloudEntry("r", "3 points", {}, "results")], ...data("a") }));
+    take(answerWith({ data: { todos: "b", results: "a" } }));
+    expect(ids()).toEqual([]);
+    expect(storedRow(db, "results", "r")).toBeDefined();
+  });
+
+  it("says nothing when the cloud is too old to name the data", () => {
+    take(answerWith({}));
+    expect(ids()).toEqual(["1", "2", "3"]);
+    // The cloud's next update names the same data again.
+    expect(take(answerWith(data("a"))).changed).toBe(false);
+    expect(ids()).toEqual(["1", "2", "3"]);
+    take(answerWith(data("b")));
+    expect(ids()).toEqual([]);
+  });
+
+  it("counts a copy from before the IDs as the first data", () => {
+    db.exec("UPDATE platform_app_shared_copies SET data_json = NULL");
+    take(answerWith(data("first")));
+    expect(ids()).toEqual(["1", "2", "3"]);
+    db.exec("UPDATE platform_app_shared_copies SET data_json = NULL");
+    take(answerWith(data("b")));
+    expect(ids()).toEqual([]);
+  });
+});
+
+describe("two sets of one app", () => {
+  const TEAM = { ...ANNA, setId: "set-team" };
+  const team = () =>
+    createAppSpecificFactory({
+      namespace: { get: (id) => getSharedNamespace(db, id), list: () => [] },
+      applier: new SqliteSharedEntryApplier(db, TEAM.setId, ANNA_WRITES, clock),
+      clock,
+      userId: () => TEAM.setId,
+    })({ subjectType: "app", subjectId: APP })!;
+  const ANNA_WRITES = { personId: "anna", mayDeleteAny: false };
+  /** The answer about one set, for a person who belongs to `members`. */
+  const about = (
+    setId: string,
+    members: readonly string[],
+    part: Parameters<typeof answerWith>[0] = {},
+  ): SharedExchangeAnswer => ({
+    member: members.map((id) => ({ id, kind: "everyone" })),
+    sets: (answerWith(part) as { sets: { id: string }[] }).sets.map((one) => ({
+      ...one,
+      id: setId,
+    })) as never,
+  });
+  const takeTeam = (answer: SharedExchangeAnswer, sent = buildSharedRequest(db, TEAM)!.sent) =>
+    takeSharedAnswer(db, TEAM, sent, answer, clock);
+  /** Everything of a set: its entries, its record and its refused changes. */
+  const all = (owner: typeof ANNA) => [
+    ...["todos", "results"].map((table) =>
+      db
+        .prepare(
+          `SELECT * FROM "${sharedCopyTableName(APP, table)}" WHERE _starkeep_set_id = ? ORDER BY id`,
+        )
+        .all(owner.setId),
+    ),
+    readSharedCopy(db, APP, owner.setId),
+    listSharedRefusals(db, owner),
+  ];
+  const BOTH = [SET, TEAM.setId];
+
+  // Both sets hold an entry of the same key, a waiting change and a refused one.
+  beforeEach(async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk"), cloudEntry("1", "9", {}, "results")] }));
+    takeTeam(
+      about(TEAM.setId, BOTH, {
+        news: [cloudEntry("1", "Plan"), cloudEntry("1", "7", {}, "results")],
+      }),
+    );
+    for (const entries of [anna, team()]) {
+      await entries.insertRow("todos", { id: "bad", title: "x" });
+    }
+    take(answerTo({ result: "refused", code: "invalid", entry: null }, "bad"));
+    takeTeam(
+      about(TEAM.setId, BOTH, {
+        answers: [
+          { table: "todos", key: { id: "bad" }, result: "refused", code: "invalid", entry: null },
+        ],
+      }),
+    );
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    await team().updateRow("todos", { id: "1" }, { title: "Trip" });
+    expect(all(TEAM)[3]).toHaveLength(1);
+  });
+
+  it("lose one of them alone when an answer names the other one only", () => {
+    const before = all(ANNA);
+    expect(takeTeam(about(TEAM.setId, [SET]))).toEqual({
+      changed: true,
+      moved: false,
+      more: false,
+    });
+    expect(all(TEAM)).toEqual([[], [], null, []]);
+    expect(all(ANNA)).toEqual(before);
+    expect(waits()).toMatchObject([{ key: { id: "1" }, fields: { title: { value: "Bread" } } }]);
+  });
+
+  it("end at a sign-out, but for the one with a waiting change", async () => {
+    take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
+    expect(waits()).toEqual([]);
+    const before = all(TEAM);
+    expect(endClosedCopies(db)).toEqual([APP]);
+    expect(all(ANNA)).toEqual([[], [], null, []]);
+    expect(all(TEAM)).toEqual(before);
+    // A second sign-out changes nothing.
+    expect(endClosedCopies(db)).toEqual([APP]);
+    expect(all(TEAM)).toEqual(before);
+  });
+
+  it("stay through a sign-out while the app is not installed", () => {
+    take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
+    deleteAppSyncableNamespace(db, APP);
+    const before = all(ANNA);
+    expect(endClosedCopies(db)).toEqual([]);
+    expect(all(ANNA)).toEqual(before);
+  });
+
+  it("lose one table of one set when its answer names the other table only", () => {
+    const before = all(TEAM);
+    take(answerWith({ tables: ["results"] }));
+    expect(all(ANNA)[0]).toEqual([]);
+    expect(all(ANNA)[1]).toHaveLength(1);
+    expect(refusals()).toEqual([]);
+    expect(all(TEAM)).toEqual(before);
+  });
+
+  it("lose the deleted data of one set alone", () => {
+    take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
+    take(answerWith({ news: [cloudEntry("2", "Salt")], data: { todos: "a", results: "a" } }));
+    takeTeam(about(TEAM.setId, BOTH, { news: [cloudEntry("2", "Map")] }));
+    const before = all(TEAM);
+    take(answerWith({ data: { todos: "b", results: "b" } }));
+    expect(all(ANNA).slice(0, 2)).toEqual([[], []]);
+    expect(all(TEAM)).toEqual(before);
+  });
+
+  it("stay as they are when an answer comes that the lost set's earlier copy asked for", () => {
+    const { sent } = buildSharedRequest(db, TEAM)!;
+    takeTeam(about(TEAM.setId, [SET]));
+    buildSharedRequest(db, TEAM);
+    const before = [all(ANNA), all(TEAM)];
+    takeTeam(about(TEAM.setId, BOTH, { news: [cloudEntry("2", "Late")] }), sent);
+    takeTeam(about(TEAM.setId, [SET]), sent);
+    expect([all(ANNA), all(TEAM)]).toEqual(before);
+  });
+
+  it("both leave when the cloud refuses the app", () => {
+    takeSharedRefusal(db, ANNA);
+    expect(all(TEAM)).toEqual([[], [], null, []]);
+    expect(all(ANNA).slice(0, 2)).toEqual([[], []]);
+    expect(refusals()).toEqual([]);
+  });
+});
+
 describe("a refusal of the app", () => {
   it("takes the copy away once, and a later answer brings a new one", async () => {
     take(answerWith({ news: [cloudEntry("1", "Milk")] }));
@@ -553,7 +752,7 @@ describe("a refusal of the app", () => {
     take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }), sent);
     expect(storedRow(db, "todos", "1")).toBeUndefined();
     const next = request();
-    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [] }]);
+    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [], people: { ids: [] } }]);
     expect(take(answerWith({ news: [cloudEntry("1", "Milk")] })).changed).toBe(true);
     expect(sharedCopyAccess(db, ANNA, "todos")).toBe("open");
   });
