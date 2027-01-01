@@ -882,6 +882,20 @@ describe("the end of a computer's sign-in", () => {
     expect(todos.filter(({ title }) => title === "Turnips")).toHaveLength(1);
   });
 
+  it("waits for no answer of the pool, and a sign-in meanwhile stays", async () => {
+    ida.cloud.latency.revokeDelayMs = 2_000;
+    const leaving = signOut();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    ida.cloud.latency.revokeDelayMs = 0;
+    await expectClosed();
+    expectNothingOfOthers();
+    await signIn();
+    expect((await leaving).status).toBe(200);
+    await eventually(async () => expect(await shows(ida)).toContain("Zucchini"));
+    await syncNow(ida);
+    expect(await shows(ida)).toContain("Zucchini");
+  });
+
   it("finishes at the next start when the program ended in between", async () => {
     // The sign-in file says signed out, and the copy still stands.
     await restart(() => {
