@@ -370,4 +370,20 @@ describe("a failure of the shared part", () => {
     expect((await sync(sam)).sharedError).toBeUndefined();
     expect(sam.shared!.waiting()).toBe(0);
   });
+
+  it("leaves the sync unfinished when the cloud says nothing about the entries", async () => {
+    const sam = await browserOf("sam");
+    await sync(sam);
+    const own = entries.exchange;
+    entries.exchange = async () => ({
+      member: [{ id: "set-everyone", kind: "everyone" }],
+      sets: [],
+    });
+    try {
+      expect((await syncBothChannels(sam, 0)).complete).toBe(false);
+    } finally {
+      entries.exchange = own;
+    }
+    expect((await syncBothChannels(sam, 0)).complete).toBe(true);
+  });
 });
