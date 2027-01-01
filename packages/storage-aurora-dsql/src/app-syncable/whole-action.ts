@@ -5,6 +5,7 @@
  * - An entry whose table has `numberedBy` gets the next number of its group.
  * - An entry that belongs to a deleted one is refused.
  * - The deletion of an entry deletes the entries that belong to it.
+ * - The deletion of an entry whose table has `holdsFiles` removes its file.
  *
  * All of it lands in the caller's transaction, so nobody sees half of an action.
  * `specs/shared-copy/OneAction.tla` models the rules and the order of the steps.
@@ -30,6 +31,7 @@ import {
   type EntryToStore,
   type RunCompiled,
 } from "./store-entry.js";
+import { removedNow, sharedFilesTable } from "./shared-files.js";
 
 type Row = Record<string, unknown>;
 
@@ -39,14 +41,19 @@ type Row = Record<string, unknown>;
  */
 export const PARTS_AT_ONCE = 500;
 
-/**
- * The entry has more parts than one transaction takes. This transaction deleted
- * some of them and left the entry as it is. The caller commits, and judges and
- * stores the same change again.
- */
-export const PARTS_LEFT = Symbol("parts left");
+/** What one transaction stored. */
+export interface StoredAction {
+  /**
+   * The entry as the table now holds it. It is null when the entry has more parts
+   * than one transaction takes: this one deleted some of them and left the entry as
+   * it is. The caller commits, and judges and stores the same change again.
+   */
+  readonly entry: Row | null;
+  /** The files that went along. The caller deletes their bytes after the commit. */
+  readonly files: readonly string[];
+}
 
-/** Store the change, and answer the entry as the table now holds it. */
+/** Store the change with everything that belongs to it. */
 export async function storeWholeAction(
   qb: PostgresCompiler,
   run: RunCompiled,
@@ -57,19 +64,21 @@ export async function storeWholeAction(
     /** The clock of the set. */
     readonly clock: HLCClock;
   },
-): Promise<Row | typeof PARTS_LEFT> {
+): Promise<StoredAction> {
   const { appId, table, held, key } = change;
   const after = { ...held, ...key, ...change.columns };
   if ((after["deleted_at"] ?? null) !== null) {
     // Also for an entry that arrives deleted. Its parts can arrive before it.
     const parts = await readParts(qb, run, change, around.tables);
     if (parts.length > PARTS_AT_ONCE) {
-      await deleteParts(qb, run, appId, parts.slice(0, PARTS_AT_ONCE), around.clock);
-      return PARTS_LEFT;
+      const some = parts.slice(0, PARTS_AT_ONCE);
+      await deleteParts(qb, run, appId, some, around.clock);
+      return { entry: null, files: await removeFiles(qb, run, appId, some) };
     }
     const entry = await storeSharedEntry(qb, run, change);
     await deleteParts(qb, run, appId, parts, around.clock);
-    return entry;
+    const files = await removeFiles(qb, run, appId, [{ table, row: after }, ...parts]);
+    return { entry, files };
   }
   for (const link of table.belongsTo ?? []) {
     const parent = around.tables.find(({ name }) => name === link.table);
@@ -78,7 +87,7 @@ export async function storeWholeAction(
   }
   const field = table.numberedBy;
   if (field === undefined || (held?.[field] ?? null) !== null) {
-    return storeSharedEntry(qb, run, change);
+    return { entry: await storeSharedEntry(qb, run, change), files: [] };
   }
   const columns = {
     ...change.columns,
@@ -91,7 +100,7 @@ export async function storeWholeAction(
     ),
   };
   try {
-    return await storeSharedEntry(qb, run, { ...change, columns });
+    return { entry: await storeSharedEntry(qb, run, { ...change, columns }), files: [] };
   } catch (error) {
     if (!isTakenNumber(error)) throw error;
     throw new ChangedSinceTheRead("Another entry got the number");
@@ -187,6 +196,33 @@ async function readParts(
     parts.push(...found.values());
   }
   return parts;
+}
+
+/**
+ * Mark the files of these deleted entries as removed, whoever added them, and
+ * answer the IDs of those that were not removed before. Nobody gets a link to them
+ * from the commit on. Everybody who can write in a group may remove its files.
+ */
+async function removeFiles(
+  qb: PostgresCompiler,
+  run: RunCompiled,
+  appId: string,
+  deleted: readonly Part[],
+): Promise<string[]> {
+  const ids = deleted
+    .filter(({ table }) => table.holdsFiles === true)
+    .map(({ table, row }) => String(row[table.pkColumns[0]!]));
+  if (ids.length === 0) return [];
+  const { rows } = await run(
+    qb
+      .updateTable(sharedFilesTable(appId))
+      .set(removedNow)
+      .where("id", "in", ids)
+      .where("removed_at", "is", null)
+      .returning("id")
+      .compile(),
+  );
+  return rows.map((row) => String(row["id"]));
 }
 
 /**

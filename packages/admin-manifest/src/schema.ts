@@ -565,6 +565,11 @@ export const appSharedTableSchema = withTableRules(
      * users. A number never changes and never comes back for another entry.
      */
     numberedBy: z.string().optional(),
+    /**
+     * The key of each entry is the ID of a file that a group keeps. Deleting the
+     * entry also removes the file, whoever added it.
+     */
+    holdsFiles: z.boolean().optional(),
   }),
 );
 

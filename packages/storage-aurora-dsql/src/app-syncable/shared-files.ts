@@ -55,6 +55,9 @@ const mayBeKept = sql<boolean>`(kept_at is not null or created_at >= ${minutesAg
 /** Whether the file is a leftover. A file that {@link mayBeKept} never is. */
 export const isLeftover = sql<boolean>`(kept_at is null and coalesce(removed_at, created_at) < ${minutesAgo(SHARED_FILE_LEFTOVER_MINUTES)})`;
 
+/** What marks a file as removed. */
+export const removedNow = { kept_at: null, removed_at: sql`coalesce(removed_at, now())` };
+
 export class DsqlSharedFiles {
   private readonly table: string;
   private readonly qb: ReturnType<typeof ownerScopedCompiler>;
@@ -148,11 +151,7 @@ export class DsqlSharedFiles {
   async remove(id: string): Promise<boolean> {
     const rows = await this.run(
       "remove",
-      this.qb
-        .updateTable(this.table)
-        .set({ kept_at: null, removed_at: sql`coalesce(removed_at, now())` })
-        .where("id", "=", id)
-        .returning("id"),
+      this.qb.updateTable(this.table).set(removedNow).where("id", "=", id).returning("id"),
     );
     return rows.length > 0;
   }
@@ -176,7 +175,7 @@ export class DsqlSharedFiles {
       "removeAll",
       this.qb
         .updateTable(this.table)
-        .set({ kept_at: null, removed_at: sql`coalesce(removed_at, now())` })
+        .set(removedNow)
         .where(
           "id",
           "in",

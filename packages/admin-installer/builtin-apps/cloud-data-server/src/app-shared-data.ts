@@ -60,18 +60,24 @@ import {
   type DatabaseClient,
   answerSharedExchange,
 } from "@starkeep/storage-aurora-dsql";
-import { writerInGroup } from "@starkeep/storage-adapter";
 import { loadAccountNames } from "./account-names.js";
 import { listGroups } from "./app-groups.js";
 import {
   answerFileRequest,
+  deleteRemovedBytes,
   fileRequestOf,
   type FileConnections,
   type FileRequest,
   type FileScope,
 } from "./app-shared-files.js";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
-import type { Decision, GroupScope, Reaches, SetScope } from "./request-scope.js";
+import {
+  decideListedGroup,
+  type Decision,
+  type GroupScope,
+  type Reaches,
+  type SetScope,
+} from "./request-scope.js";
 
 /** The address of the list of sets, and the prefix of every address of a set. */
 export const SETS_ROUTE = "/app-data/sets";
@@ -216,7 +222,9 @@ export async function answerEntries(
   connections: SetConnections,
   { client, namespace }: SharedTables,
 ): Promise<APIGatewayResponse> {
-  const entries = sharedEntries(scope, client, namespace, await connections.clock(client, scope));
+  const clock = await connections.clock(client, scope);
+  const filesGone: string[] = [];
+  const entries = sharedEntries(scope, client, namespace, clock, (ids) => filesGone.push(...ids));
   try {
     const answer = await answerRowRequest(entries, table, {
       method: input.method,
@@ -228,6 +236,9 @@ export async function answerEntries(
     const refusal = refusalOf(err, client);
     if (!refusal) throw err;
     return refusal;
+  } finally {
+    // Also after a failure, because an earlier transaction can have removed some.
+    await deleteRemovedBytes(scope, filesGone, connections);
   }
 }
 
@@ -247,9 +258,11 @@ export async function answerSharedPart(
     client: DatabaseClient;
     /** A connection of Starkeep Drive with no user, for the groups and the names. */
     openPlatform(): Promise<DatabaseClient>;
-  },
+  } & Pick<FileConnections, "openFiles">,
 ): Promise<SharedExchangeAnswer> {
   const { client } = deps;
+  let ownGroups: GroupScope[] = [];
+  const filesGone = new Map<string, string[]>();
   try {
     const decision = await deps.decide();
     if (!decision.ok || decision.scope.reaches !== "set") {
@@ -259,15 +272,20 @@ export async function answerSharedPart(
     const { appId, personId } = scope;
     return await answerSharedExchange(request, {
       appId,
-      setsOf: async (groups) => [
-        { id: scope.libraryId, writer: scope },
-        ...(groups ? await listGroups(await deps.openPlatform(), appId, personId) : []).map(
-          (group) => ({ id: group.id, writer: writerInGroup(personId, group.can), group }),
-        ),
-      ],
+      setsOf: async (ofGroups) => {
+        const listed = ofGroups ? await listGroups(await deps.openPlatform(), appId, personId) : [];
+        ownGroups = listed.map((group) => decideListedGroup(scope, group));
+        return [
+          { id: scope.libraryId, writer: scope },
+          ...listed.map((group, i) => ({ id: group.id, writer: ownGroups[i]!, group })),
+        ];
+      },
       client,
       clockOf: (setId) => deps.clock({ appId, libraryId: setId }),
       roomBytes,
+      filesGone: (setId, ids) => {
+        filesGone.set(setId, [...(filesGone.get(setId) ?? []), ...ids]);
+      },
       peopleOf: async (sets, ids) => {
         const tables = await loadTablesOfSets(client, appId);
         if (!tables) return { users: [], authors: [] };
@@ -287,6 +305,10 @@ export async function answerSharedPart(
   } catch (err) {
     console.error("[app-shared-data] the shared part of an exchange failed:", err);
     return { error: "unavailable" };
+  } finally {
+    for (const group of ownGroups) {
+      await deleteRemovedBytes(group, filesGone.get(group.libraryId) ?? [], deps);
+    }
   }
 }
 
@@ -311,13 +333,14 @@ export function sharedEntries(
   client: DatabaseClient,
   namespace: AppSyncableNamespace,
   clock: HLCClock,
+  filesGone?: (ids: readonly string[]) => void,
 ): Pick<AppSpecificOperations, "insertRow" | "updateRow" | "deleteRow" | "query"> {
   const { appId, libraryId } = scope;
   const only = {
     get: (id: string) => (id === appId ? namespace : null),
     list: () => [namespace],
   };
-  const applier = new DsqlSharedEntryApplier(client, namespace, libraryId, scope, clock);
+  const applier = new DsqlSharedEntryApplier(client, namespace, libraryId, scope, clock, filesGone);
   const entries = createAppSpecificFactory({
     namespace: only,
     applier,

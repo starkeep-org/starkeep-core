@@ -43,6 +43,8 @@ export interface ConsentSharedTable {
   offline?: boolean;
   /** The tables whose entries take the entries of this one along when somebody deletes them. */
   belongsTo?: ReadonlyArray<{ table: string; field: string }>;
+  /** Each entry takes the file whose ID it has along. */
+  holdsFiles?: boolean;
 }
 
 /** What a member may show another member in the app, as the manifest lists it. */
@@ -376,8 +378,9 @@ function alongConsent(tables: readonly ConsentSharedTable[]): string[] {
     const parts = tables.filter((t) => t.belongsTo?.some(({ table }) => table === name));
     if (parts.length === 0) return [];
     const names = listOf(parts.map((t) => t.name));
+    const files = parts.some((t) => t.holdsFiles === true) ? ", with its files" : "";
     return [
-      `Deleting an entry of ${name} also deletes what belongs to it in ${names}, whoever added it.`,
+      `Deleting an entry of ${name} also deletes what belongs to it in ${names}${files}, whoever added it.`,
     ];
   });
 }
@@ -532,6 +535,7 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
         (t) =>
           `${t.name} by ${t.changeBy}${t.in === "groups" ? " in groups" : ""}` +
           (t.offline === true ? " offline" : "") +
+          (t.holdsFiles === true ? " holding files" : "") +
           [...(t.belongsTo ?? [])]
             .map(({ table, field }) => ` with ${table} by ${field}`)
             .sort()

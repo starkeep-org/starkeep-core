@@ -423,6 +423,7 @@ describe("the consent to app shared data", () => {
     in?: "groups";
     belongsTo?: { table: string; field: string }[];
     numberedBy?: string;
+    holdsFiles?: boolean;
   };
   const RESULTS: Table = { name: "results", changeBy: "author" };
   const TODOS: Table = { name: "todos", changeBy: "everyone" };
@@ -566,6 +567,15 @@ describe("the consent to app shared data", () => {
     expect(
       consentDiffers(league(TASKS, { ...COMMENTS, belongsTo: toTask }), league(TASKS, byOther)),
     ).toBe(true);
+    const holding = league(TASKS, { ...COMMENTS, belongsTo: toTask, holdsFiles: true });
+    expect(consentLines(holding, skip, { target: "cloud" })).toContain(
+      "  - Deleting an entry of tasks also deletes what belongs to it in comments, with its files, whoever added it.",
+    );
+    const without = league(TASKS, { ...COMMENTS, belongsTo: toTask });
+    expect([consentDiffers(without, holding), consentDiffers(holding, without)]).toEqual([
+      true,
+      true,
+    ]);
     // Numbers change nobody's access.
     expect(consentDiffers(league(TASKS), league({ ...TASKS, numberedBy: "number" }))).toBe(false);
   });

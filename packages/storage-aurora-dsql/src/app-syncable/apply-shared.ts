@@ -42,7 +42,7 @@ import { withOccRetry } from "../occ-retry.js";
 import { ownerScopedCompiler, type PostgresCompiler } from "../query-builder.js";
 import { runAppQuery } from "./run-query.js";
 import { sharedTableName } from "./store-entry.js";
-import { PARTS_LEFT, storeWholeAction } from "./whole-action.js";
+import { storeWholeAction, type StoredAction } from "./whole-action.js";
 
 export { sharedTableName } from "./store-entry.js";
 
@@ -55,6 +55,9 @@ export {
   type SharedEntryWriter,
 } from "@starkeep/storage-adapter";
 
+/** A write that changes nothing. */
+type Skipped = AppSyncableApplyOutcome & Required<Pick<AppSyncableApplyOutcome, "skipped">>;
+
 export class DsqlSharedEntryApplier implements AppSyncableApplier {
   private readonly qb: PostgresCompiler;
 
@@ -66,6 +69,8 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
     private readonly writer: SharedEntryWriter,
     /** The clock of the set. It follows the stamps of the set's entries alone. */
     private readonly clock: HLCClock,
+    /** Gets the files that went along with a deletion, after the commit. */
+    private readonly filesGone: (ids: readonly string[]) => void = () => {},
   ) {
     this.qb = ownerScopedCompiler(setId);
   }
@@ -88,8 +93,7 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
         await this.client.query("BEGIN");
         try {
           const written = await this.write(table, entry, key, conditions, anyAuthor);
-          const keeps = written === PARTS_LEFT || written.changes > 0;
-          await this.client.query(keeps ? "COMMIT" : "ROLLBACK");
+          await this.client.query("skipped" in written ? "ROLLBACK" : "COMMIT");
           return written;
         } catch (error) {
           // The caller and the retry need the first error, also when the
@@ -98,7 +102,9 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
           throw error;
         }
       });
-      if (outcome !== PARTS_LEFT) return outcome;
+      if ("skipped" in outcome) return outcome;
+      if (outcome.files.length > 0) this.filesGone(outcome.files);
+      if (outcome.entry !== null) return { changes: 1 };
     }
   }
 
@@ -108,7 +114,7 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
     key: Record<string, unknown>,
     conditions: AppSyncableWriteConditions,
     anyAuthor: boolean,
-  ): Promise<AppSyncableApplyOutcome | typeof PARTS_LEFT> {
+  ): Promise<StoredAction | Skipped> {
     const { appId, op } = entry;
     const { personId } = this.writer;
     const schemaTable = sharedTableName(appId, table);
@@ -126,13 +132,12 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
       : this.clock.now();
     const columns = this.columnsOf(table, entry, key, serializeHLC(time), stored);
 
-    const entryRow = await storeWholeAction(
+    return storeWholeAction(
       this.qb,
       (compiled) => this.run(compiled),
       { appId, table, key, held, columns, time, personId, anyAuthor },
       { tables: this.namespace.tables, clock: this.clock },
     );
-    return entryRow === PARTS_LEFT ? PARTS_LEFT : { changes: 1 };
   }
 
   /** What the write sets beside the key, the device and the author, which no update sets. */

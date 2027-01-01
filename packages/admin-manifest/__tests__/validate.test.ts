@@ -1940,6 +1940,21 @@ describe("app shared data", () => {
         `${at}["comments"]: belongsTo "tasks": another line of belongsTo names the field "task_id" already`,
       ],
       [
+        "a browser's copy without the other table",
+        [tasks, { ...comments, offline: true }],
+        `${at}["comments"]: belongsTo "tasks": browsers keep a copy of this table, so "tasks" needs "offline": true as well`,
+      ],
+      [
+        "files in a table of all users",
+        [{ ...tasks, in: undefined, holdsFiles: true }],
+        `${at}["tasks"]: holdsFiles: only a table with "in": "groups" can hold files`,
+      ],
+      [
+        "files of an app whose groups keep none",
+        [{ ...tasks, holdsFiles: true }],
+        `${at}["tasks"]: holdsFiles: appSharedData.files needs "groups"`,
+      ],
+      [
         "a number in no field",
         [{ ...tasks, numberedBy: "nr" }],
         `${at}["tasks"]: numberedBy "nr": the table has no such field`,
@@ -1961,11 +1976,28 @@ describe("app shared data", () => {
       ],
     ];
     for (const [what, tables, message] of rows) {
-      const errors = errorsOf(withShared({ tables }, linkedNow));
+      const offline = tables.some((table) => "offline" in table) && { offline: { replica: true } };
+      const errors = errorsOf(withShared({ tables }, linkedNow, { ...offline }));
       expect(errors, what).toHaveLength(1);
       expect(errors[0], what).toContain(message);
     }
+    const holding = { ...tasks, numberedBy: undefined, holdsFiles: true };
+    const keys = [
+      [{ name: "id", type: "integer", primaryKey: true, notNull: true }],
+      twoKeys.columns,
+    ];
+    for (const columns of keys) {
+      const raw = { files: "groups", tables: [{ ...holding, columns }] };
+      expect(errorsOf(withShared(raw, linkedNow))).toEqual([
+        expect.stringContaining(
+          `${at}["tasks"]: holdsFiles: the key needs to be one field of the type text`,
+        ),
+      ]);
+    }
     const old = { protocolMinVersion: "1.11.0" };
+    expect(errorsOf(withShared({ files: "groups", tables: [holding] }, old))[0]).toContain(
+      `${at}["tasks"].holdsFiles needs protocolMinVersion "1.12.0"`,
+    );
     expect(errorsOf(withShared({ tables: [tasks, comments] }, old))[0]).toContain(
       `${at}["tasks"].numberedBy needs protocolMinVersion "1.12.0" or later (got "1.11.0")`,
     );

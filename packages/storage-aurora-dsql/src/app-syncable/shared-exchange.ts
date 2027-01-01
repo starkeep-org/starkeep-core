@@ -59,7 +59,7 @@ import { ownerScopedCompiler, type PostgresCompiler } from "../query-builder.js"
 import { sharedTableName } from "./store-entry.js";
 import { loadTablesOfSets } from "./namespace.js";
 import { markOf, nextMark, parseMark, serializeMark, type SharedMark } from "./shared-mark.js";
-import { PARTS_LEFT, storeWholeAction } from "./whole-action.js";
+import { storeWholeAction } from "./whole-action.js";
 
 /** One set of the person, with what the person may do in it. */
 export interface SetOfPerson {
@@ -88,11 +88,13 @@ export interface SharedExchangeInput {
     sets: readonly SetOfPerson[],
     ids: readonly string[],
   ) => Promise<SharedPeople>;
+  /** Gets the files that went along with a deletion in the set, after the commit. */
+  readonly filesGone?: (setId: string, ids: readonly string[]) => void;
   readonly now?: () => number;
 }
 
 /** What the judgment of a change needs to know about its set. */
-interface JudgedSet extends Pick<SharedExchangeInput, "appId" | "client" | "now"> {
+interface JudgedSet extends Pick<SharedExchangeInput, "appId" | "client" | "now" | "filesGone"> {
   readonly setId: string;
   /** The tables of which browsers keep a copy. A change names one of them. */
   readonly tables: readonly AppSyncableTableInfo[];
@@ -162,6 +164,7 @@ export async function answerSharedExchange(
       allTables: tablesOf(set, all),
       writer: set.writer,
       clock: await clockOf(set.id),
+      ...(input.filesGone ? { filesGone: input.filesGone } : {}),
     };
     for (const change of changes.slice(0, left)) {
       if (roomBytes <= 0) break;
@@ -406,8 +409,7 @@ async function landChange(
       await client.query("BEGIN");
       try {
         const judgment = await judgeStored(change, qb, input);
-        const keeps = judgment === PARTS_LEFT || judgment.wrote;
-        await client.query(keeps ? "COMMIT" : "ROLLBACK");
+        await client.query(judgment.wrote ? "COMMIT" : "ROLLBACK");
         return judgment;
       } catch (error) {
         // The caller and the retry need the first error, also when the
@@ -416,8 +418,9 @@ async function landChange(
         throw error;
       }
     });
-    if (judged === PARTS_LEFT) continue;
-    const { wrote: _wrote, ...answer } = judged;
+    const { wrote: _wrote, partsLeft, files = [], ...answer } = judged;
+    if (files.length > 0) input.filesGone?.(setId, files);
+    if (partsLeft) continue;
     return { ...answer, entry: answer.entry && entryOf(appId, change.table, answer.entry) };
   }
 }
@@ -428,13 +431,17 @@ interface Judgment {
   readonly code?: string;
   readonly entry: Row | null;
   readonly wrote: boolean;
+  /** Whether the same change has to be judged again, because parts are left. */
+  readonly partsLeft?: boolean;
+  /** The files that went along. */
+  readonly files?: readonly string[];
 }
 
 async function judgeStored(
   { table, key, added, values }: CheckedChange,
   qb: PostgresCompiler,
   { client, appId, allTables, writer, clock }: JudgedSet,
-): Promise<Judgment | typeof PARTS_LEFT> {
+): Promise<Judgment> {
   const run = runWith(client);
   const name = sharedTableName(appId, table);
   const stored = storedRowOf((await run(buildStoredRowRead(qb, name, key))).rows[0]);
@@ -510,6 +517,7 @@ async function judgeStored(
   }
   const refused = fresh.filter((field) => !taken.includes(field));
   let entry: Row | null = held ?? null;
+  let files: readonly string[] = [];
   if (merged) {
     const change = {
       appId,
@@ -524,8 +532,11 @@ async function judgeStored(
     };
     try {
       const stored = await storeWholeAction(qb, run, change, { tables: allTables, clock });
-      if (stored === PARTS_LEFT) return PARTS_LEFT;
-      entry = stored;
+      files = stored.files;
+      if (stored.entry === null) {
+        return { result: "kept", entry, wrote: true, partsLeft: true, files };
+      }
+      entry = stored.entry;
     } catch (error) {
       if (!(error instanceof ParentDeleted)) throw error;
       return { result: "refused", refused: fresh, code: error.code, entry, wrote: false };
@@ -537,6 +548,7 @@ async function judgeStored(
       : { result: "kept" }),
     entry,
     wrote: merged !== null,
+    files,
   };
 }
 

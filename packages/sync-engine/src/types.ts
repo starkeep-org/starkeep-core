@@ -107,6 +107,11 @@ export interface AppSyncableTableInfo {
   readonly belongsTo?: readonly EntryLink[];
   /** The field in which the cloud numbers the entries of each group, or of all users. */
   readonly numberedBy?: string;
+  /**
+   * The key of each entry is the ID of a file of the group. The cloud removes the
+   * file with the entry.
+   */
+  readonly holdsFiles?: true;
 }
 
 /** See `AppSyncableTableInfo.belongsTo`. */

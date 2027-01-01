@@ -15,6 +15,7 @@ export interface DeclaredSharedTable<C extends DeclaredColumn = DeclaredColumn> 
   readonly in?: "groups" | undefined;
   readonly belongsTo?: readonly EntryLink[] | undefined;
   readonly numberedBy?: string | undefined;
+  readonly holdsFiles?: boolean | undefined;
 }
 
 /** The author's column, as an installer creates it beside the declared ones. */
@@ -50,5 +51,6 @@ export function sharedTableInfo(table: DeclaredSharedTable): AppSyncableTableInf
     ...(table.in === "groups" ? { in: table.in } : {}),
     ...(table.belongsTo ? { belongsTo: table.belongsTo } : {}),
     ...(table.numberedBy === undefined ? {} : { numberedBy: table.numberedBy }),
+    ...(table.holdsFiles === true ? { holdsFiles: true as const } : {}),
   };
 }

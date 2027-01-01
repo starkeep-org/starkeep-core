@@ -104,7 +104,7 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
         `${where}: rename the column "__proto__". No answer of the cloud can carry its values`,
       );
     }
-    problems.push(...entryLinkProblems(table, shared.tables).map((text) => `${where}: ${text}`));
+    problems.push(...entryLinkProblems(table, shared).map((text) => `${where}: ${text}`));
   }
   return problems;
 }

@@ -1850,6 +1850,7 @@ Scenario: [APP-DATA-1293] A member who deletes a task and adds it again before t
 @cloud
 Scenario Outline: [APP-DATA-1290] A member who deletes a task also removes the files that the member attached to it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-files-routes.test.ts › "a deletion %s > of a task removes the files of its attachments (APP-DATA-1290)"
   # Note: Starkeep deletes the bytes right after the deletion, which also ends older links. When this step fails, the next cleanup of the app's files deletes them.
   Given a member attached a picture to a task of a team
   When the member deletes the task <place>
@@ -1860,6 +1861,30 @@ Scenario Outline: [APP-DATA-1290] A member who deletes a task also removes the f
     | place                                                                         |
     | with a connection                                                             |
     | in a browser without a connection, which connects later and never opens again |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1302] A member who deletes a task also removes the files that other people attached to it
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-files-routes.test.ts › "a deletion %s > removes the files of other people too (APP-DATA-1302)"
+  # Note: Everybody who can write in a group may also remove each file of the group alone.
+  Given another person attached a picture to a task of a team
+  And a member who can write in the team does not own it
+  When the member deletes the task
+  Then the app gets no new link for the picture
+  And the picture no longer counts toward the room for the app's files
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1303] A member who deletes one attachment keeps the other files of the task
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-files-routes.test.ts › "a deletion %s > of an attachment removes its file alone (APP-DATA-1303)"
+  Given a member attached two pictures to a task of a team
+  When the member deletes the entry of one picture
+  Then the app gets no new link for this picture
+  And the other picture still opens
 ```
 
 ### Files that all users of an app keep together

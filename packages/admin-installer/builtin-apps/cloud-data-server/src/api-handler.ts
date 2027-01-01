@@ -393,6 +393,7 @@ import {
   viewSessionPolicy,
 } from "./view-session.js";
 import { answerSharedPart, sharedDataOf, sharedPartCounts } from "./app-shared-data.js";
+import type { FileScope } from "./app-shared-files.js";
 import { answerSharedDataRequest } from "./group-routes.js";
 import {
   admit,
@@ -1607,6 +1608,10 @@ function ownerGuardedFactory(
     },
   };
 }
+
+/** The bytes of the shared files in one place, through a session that reaches no others. */
+const openSharedFiles = async ({ appId, libraryId }: FileScope, accountId: string) =>
+  makeStorage(await getAppCreds(appId, accountId, { libraryId, reaches: "set-files" }));
 
 function makeStorage(creds: CachedCreds): S3ObjectStorageAdapter {
   const region = process.env.AWS_REGION ?? "us-east-1";
@@ -4846,8 +4851,7 @@ async function handleEvent(
           },
           openPlatform: () => platformClient(accountId, toClose),
           clock: makeSetClock,
-          openFiles: async ({ libraryId }) =>
-            makeStorage(await getAppCreds(appId, accountId, { libraryId, reaches: "set-files" })),
+          openFiles: (files) => openSharedFiles(files, accountId),
           openLeftovers: async () => makeStorage(await getAppCreds(appId, accountId, LEFTOVERS)),
         },
       );
@@ -7801,6 +7805,7 @@ async function handleEvent(
           clock: (set) => makeSetClock(client, set),
           client,
           openPlatform: () => (platform ??= platformClient(accountId, toClose)),
+          openFiles: (files) => openSharedFiles(files, accountId),
         });
       }
       // One structured line per exchange. Without it the cloud leg of a sync
