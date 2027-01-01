@@ -68,7 +68,7 @@
 // and the authorizer and the app would act on them. Only a bearer token
 // reaches an own-address app through a main address. For the same reason,
 // `/auth/start?app=<appId>` for such an app gets a 301 to the own address,
-// where the sign-in sets `__Host-` cookies (#251), so the main host never
+// where the sign-in sets `__Host-` cookies, so the main host never
 // gains new cookies for the app. The edge decodes the app id before the map
 // lookup, so `/apps/d%69ce/` cannot slip past it to the origin's decoded route.
 //
@@ -78,7 +78,7 @@
 // ## Moved apps
 //
 // A browser keeps an offline-ready app's copy on the address the member used,
-// so a move between addresses leaves waiting changes on the old origin (F4).
+// so a move between addresses leaves waiting changes on the old origin.
 // The registry records each move's time beside the app's address, and the
 // map's `MOVED` carries the moves of the last 30 days (`edge-address-map.ts`);
 // a first install records none.
@@ -286,13 +286,12 @@ function domainLiteral(domain: string): string {
  * The most characters that an address may have at the edge, counted in the path
  * as sent, without the query. An address of exactly this length passes.
  *
- * CloudFront stops answering with a function that works too hard, and then
- * ordinary requests get 503 too. Measured on a deployed cloud in December 2026,
- * in 120 waves of ten long addresses and one ordinary request: with addresses of
- * 8,119 characters and the rule below alone, 31 of 120 ordinary requests got
- * 503. With this limit none of 720 did, in six such runs with ten or twenty long
- * addresses to a wave. The longest link that Drive builds has 1,843 characters,
- * and a limit of 1,000 would refuse it.
+ * The rule below works more the longer the address is. CloudFront throttles a
+ * function that works too hard, and then ordinary requests get 503 too, so the
+ * limit comes before all other work. A higher limit needs a load test on a
+ * deployed cloud first, because neither Node nor one request shows a throttle.
+ * The limit has to stay above the longest link that Drive builds, which has 1,843
+ * characters (DRIVE-1171).
  */
 export const ADDRESS_LENGTH_LIMIT = 2000;
 
@@ -310,20 +309,20 @@ export const ADDRESS_LENGTH_LIMIT = 2000;
  * few names without a step up too (ACCESS-1174), and it never needs a second
  * round. Letters beyond ASCII and spaces may stay encoded.
  *
- * CloudFront limits a function in ways that Node does not show. Measured with
- * CloudFront's test tool in December 2026:
- * - Steps: a loop over the characters stopped at an address of 438 characters
- *   ("Instruction limit exceeded").
- * - Steps of an expression: one that replaced each encoded byte stopped at the
- *   120 bytes of 40 Japanese letters ("Regex execute instruction limit
+ * CloudFront limits a function in ways that Node does not show, and ordinary
+ * names can reach these limits:
+ * - Steps of the function: a loop over the characters stops ("Instruction limit
  *   exceeded").
- * - Depth of an expression: a repeated group stopped at 2,690 spaces ("Regex
- *   match recursion limit exceeded").
- * - Work: up to six decodings took the full 100 of 100 for some addresses of
- *   8 KB, and 29 of 96 ordinary requests sent beside those failed.
- * A scan costs little. So the rule has no loop, and no expression that
- * replaces. A function that CloudFront stops answers 503, so nothing passes that
- * way.
+ * - Steps of an expression: one that replaces each encoded byte stops, soonest
+ *   for a script whose letters take several bytes ("Regex execute instruction
+ *   limit exceeded").
+ * - Depth and length of a match: a repeated group stops ("Regex match recursion
+ *   limit exceeded"), and so does `.*` ("Regex match limit exceeded").
+ * - Work: decoding until nothing is left can take all the time that a function has.
+ * A scan costs little. So the rule has no loop, one decoding, and no expression
+ * that replaces or repeats a group. `costPerCharacter` finds such loops and
+ * expressions in the unit tests. A function that CloudFront stops answers 503, so
+ * nothing passes that way.
  *
  * The rule needs four things from the runtime's `unescape`, and the cloud test
  * checks them (ACCESS-1170):
@@ -519,9 +518,8 @@ async function handler(event) {
  * The function asks the step-up rule first on every address, a build file's too,
  * because the pages of public links lead to the gateway.
  *
- * `built` scans for the folder's name alone. CloudFront stopped an expression with
- * `.*` at 2,500 characters ("Regex match limit exceeded"), not far above the
- * longest address that passes.
+ * `built` scans for the folder's name alone, because CloudFront can stop an
+ * expression with `.*` at a long address (see `STEP_UP_SOURCE`).
  */
 export function appAssetHostFunctionCode(map: AddressMap, opts: EdgeFunctionOptions): string {
   return withoutIndentation(`${mapPrelude(map, opts)}

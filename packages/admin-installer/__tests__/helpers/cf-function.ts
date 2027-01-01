@@ -59,10 +59,12 @@ function requireModule(name: string): unknown {
 }
 
 /**
- * `querystring.unescape` as cloudfront-js-2.0 answers it, measured with
- * CloudFront's test tool. It differs from Node's: `+` becomes a space, and an
- * incomplete UTF-8 letter becomes U+FFFD together with the encoded character
- * that breaks it off. A `+` behind an incomplete letter leaves the letter open.
+ * `querystring.unescape` as cloudfront-js-2.0 answers it. It differs from
+ * Node's: `+` becomes a space, and an incomplete UTF-8 letter becomes U+FFFD
+ * together with the encoded character that breaks it off. A `+` behind an
+ * incomplete letter leaves the letter open. `STEP_UP_SOURCE` in
+ * `edge-functions.ts` names what the edge needs from the real one, and the cloud
+ * test checks it (ACCESS-1170).
  */
 export function cloudFrontUnescape(text: string): string {
   let out = "";
@@ -169,11 +171,11 @@ export function awaitsInArguments(code: string): string[] {
 /**
  * The parts of `functionName` whose cost grows with each character or each
  * match: loops, callbacks, and every call except a scan (`test`), the runtime's
- * decoder, and `replaceAll` of one text by another. CloudFront stops such code
- * for a name of some 40 to 85 letters, although Node runs it. An expression that
- * repeats a group or any character (`.*`) counts too, because CloudFront stops
- * its scan at some 2,500 characters. The numbers stand at `STEP_UP_SOURCE` and
- * at `appAssetHostFunctionCode` in `edge-functions.ts`.
+ * decoder, and `replaceAll` of one text by another. CloudFront can stop such
+ * code for an ordinary long name, although Node runs it. An expression that
+ * repeats a group or any character (`.*`) counts too, because CloudFront can stop
+ * its scan of a long address. `STEP_UP_SOURCE` in `edge-functions.ts` names the
+ * limits.
  */
 export function costPerCharacter(code: string, functionName: string): string[] {
   const file = ts.createSourceFile("fn.js", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
