@@ -1267,7 +1267,7 @@ Scenario: [APP-DATA-1276] A member learns that a change was not kept because som
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "shared entries without a connection > tell the person that a change came after a deletion (APP-DATA-1276)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copies of two people's browsers > name a change that the cloud refused, and show the cloud's entry again (APP-DATA-1276)"
   # Test: packages/app-client/__tests__/shell/league.spec.ts › "opens and takes changes without a connection, and names what the cloud refused (APP-DATA-1230, APP-DATA-1276)"
-  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is nothing while the person does not know of a change that the sign-out's own sync lost (APP-DATA-1276)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is nothing while the person does not know of a change that the sign-out's own sync lost (ACCESS-243, APP-DATA-1276)"
   # Note: A sign-out that brings the cloud's refusal stops once, so that the member can read the message. The next sign-out deletes the message with the copy.
   # Note: The app words the message. Starkeep gives the app the todo, the values that it did not keep and the reason.
   Given a member's browser has no connection, and the member renames a shared todo

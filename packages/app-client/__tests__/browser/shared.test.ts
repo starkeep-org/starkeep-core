@@ -389,7 +389,7 @@ describe("what leaves the browser", () => {
     expect(await bytesOf(SAM)).not.toContain(run);
   });
 
-  it("is nothing while the person does not know of a change that the sign-out's own sync lost (APP-DATA-1276)", async () => {
+  it("is nothing while the person does not know of a change that the sign-out's own sync lost (ACCESS-243, APP-DATA-1276)", async () => {
     for (const name of ["g1", "g2"]) await inCloud(SAM, "add", name, { title: "Final" });
     const leader = await readyPage();
     const follower = await readyPage();
