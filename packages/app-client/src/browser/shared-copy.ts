@@ -15,6 +15,7 @@ import {
   EVERYONE_SET_ID,
   NOT_AUTHOR,
   NOT_STORED,
+  PARENT_DELETED,
   READ_ONLY,
   askedPeople,
   createHLCClock,
@@ -180,6 +181,7 @@ export function createSharedCopyOfBrowser(options: {
         );
       }
       if (code === NOT_AUTHOR || code === READ_ONLY) return refusal(403, message, code);
+      if (code === PARENT_DELETED) return refusal(409, message, code);
       return refusal(400, message, code === ENTRY_TOO_LARGE ? ENTRY_TOO_LARGE : undefined);
     }
   }

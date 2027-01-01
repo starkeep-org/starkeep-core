@@ -108,7 +108,7 @@ Without an answer, the page says that the sign-out needs a connection, and the c
 
 ## One action and its entries
 
-An app declares that a comment belongs to a task, and that the cloud numbers the tasks (STA-679). The cloud then finishes the whole action in the transaction that stores the one change. `OneAction.tla` models this with two people, a copy for each, and the app's server, which writes without a copy. No code follows the model yet.
+An app declares that a comment belongs to a task, and that the cloud numbers the tasks (STA-679). The cloud then finishes the whole action in the transaction that stores the one change. `OneAction.tla` models this with two people, a copy for each, and the app's server, which writes without a copy. `packages/storage-aurora-dsql/src/app-syncable/whole-action.ts` and the views in `packages/storage-sqlite/src/app-syncable/shared-copy.ts` follow the model. `packages/storage-aurora-dsql/__tests__/integration/linked-histories.test.ts` checks the same properties on the real code.
 
 An entry has one value and its deletion here, each with a time. `SharedCopy.tla` checks how fields, positions and cut answers travel.
 

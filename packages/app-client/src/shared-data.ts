@@ -389,6 +389,7 @@ export interface RefusedChange {
   /**
    * Why, such as `not-author` or `entry-too-large`. `after-deletion` says that
    * somebody deleted something before this change, such as the entry itself.
+   * `parent-deleted` says that somebody deleted what the entry belongs to.
    */
   code: string;
   /** When this browser learned of it, in ISO 8601 and UTC. */

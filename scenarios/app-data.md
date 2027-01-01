@@ -1698,10 +1698,10 @@ Scenario: [APP-DATA-1280] A member who deletes a task also deletes the comments 
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > takes the comments of other people along (APP-DATA-1280)"
   # Note: The rule "author" still keeps the member from changing or deleting such a comment alone (APP-DATA-942).
-  Given another person wrote a comment on a task of a project
-  And a member who can write in the project does not own it
+  Given another person wrote a comment on a task of a team
+  And a member who can write in the team does not own it
   When the member deletes the task
-  Then the app finds neither the task nor the comment in the project
+  Then the app finds neither the task nor the comment in the team
 ```
 
 ```gherkin
@@ -1709,8 +1709,9 @@ Scenario: [APP-DATA-1280] A member who deletes a task also deletes the comments 
 Scenario: [APP-DATA-1281] A member learns that a comment came too late for a deleted task
   # Intent: confirmed
   # Test: packages/storage-aurora-dsql/__tests__/integration/whole-action-exchange.test.ts › "a sync > refuses a comment that came too late, and brings no entry back (APP-DATA-1281)"
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a sync of a browser > tells the author of a comment that came too late (APP-DATA-1281)"
   Given a member wrote a comment on a task in a browser without a connection
-  And another person in the project deleted the task
+  And another person in the team deleted the task
   When the member's browser connects
   Then the app finds the comment in the member's list of refused changes, with the reason that the task was deleted
 ```
@@ -1720,7 +1721,8 @@ Scenario: [APP-DATA-1281] A member learns that a comment came too late for a del
 Scenario: [APP-DATA-1282] Tasks that two people add without a connection get different numbers
   # Intent: confirmed
   # Test: packages/storage-aurora-dsql/__tests__/integration/whole-action-exchange.test.ts › "a sync > answers a new task with its number (APP-DATA-1282)"
-  Given two people each added a task to one project in a browser without a connection
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a sync of a browser > brings each of two new tasks a number of its own (APP-DATA-1282)"
+  Given two people each added a task to one team in a browser without a connection
   When both browsers have connected once
   Then each of the two tasks has a number, and the numbers differ
 ```
@@ -1760,8 +1762,9 @@ Scenario: [APP-DATA-1284] An app developer's app keeps a comment that reaches th
 @cloud
 Scenario: [APP-DATA-1285] A member finds a task with its comments again after the cloud refused the deletion
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a deleted task in a browser without a connection > shows again with every comment after the cloud refused the deletion (APP-DATA-1285)"
   Given a member deleted a task with comments of several people in a browser without a connection
-  And the project's owner meanwhile set the member to reading alone
+  And the team's owner meanwhile set the member to reading alone
   When the member's browser connects
   Then the member sees the task with every comment again
   And the app finds the deletion in the member's list of refused changes
@@ -1771,6 +1774,8 @@ Scenario: [APP-DATA-1285] A member finds a task with its comments again after th
 @cloud
 Scenario: [APP-DATA-1286] A member without a connection no longer sees the comments of a task that the member deleted
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a deleted task in a browser without a connection > hides its comments and counts as one waiting change (APP-DATA-1286)"
+  # Test: packages/storage-sqlite/__tests__/shared-copy-links.test.ts › "a deletion in the copy > hides what belongs to the entry, as one waiting change (APP-DATA-1286)"
   Given a member's browser has no connection and holds a task with comments of several people
   When the member deletes the task
   Then the app finds neither the task nor any of its comments in the browser
@@ -1834,6 +1839,7 @@ Scenario: [APP-DATA-1289] An app developer's app that brings a deleted task back
 @cloud
 Scenario: [APP-DATA-1293] A member who deletes a task and adds it again before the browser connects finds its comments again
   # Intent: unclear
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a deleted task in a browser without a connection > keeps its comments when the person adds it again before the sync (APP-DATA-1293)"
   # Note: The two changes reach the cloud as one. With a connection between them, the task comes back alone (APP-DATA-1289).
   Given a member's browser has no connection and holds a task with comments of several people
   When the member deletes the task, the app stores it again under the same id, and the browser connects
@@ -1845,7 +1851,7 @@ Scenario: [APP-DATA-1293] A member who deletes a task and adds it again before t
 Scenario Outline: [APP-DATA-1290] A member who deletes a task also removes the files that the member attached to it
   # Intent: confirmed
   # Note: Starkeep deletes the bytes right after the deletion, which also ends older links. When this step fails, the next cleanup of the app's files deletes them.
-  Given a member attached a picture to a task of a project
+  Given a member attached a picture to a task of a team
   When the member deletes the task <place>
   Then the app gets no new link for the picture
   And the picture no longer counts toward the room for the app's files
