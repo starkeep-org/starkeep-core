@@ -31,7 +31,10 @@ import {
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
 import {
+  countSharedCopies,
+  emptyLog,
   registerAppSyncableNamespace,
+  removeSharedCopies,
   SqliteAppSyncableApplier,
   SqliteAppSyncableNamespaceStore,
   SqliteDatabaseAdapter,
@@ -252,6 +255,11 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   await adapter.init();
   const raw = adapter.getRawDatabase();
   registerAppSyncableNamespace(raw, o.appId, o.declaration);
+  if (!o.declaration.shared?.some((table) => table.offline === true)) {
+    // An update of the app took the last mark away, so the entries leave the copy.
+    if (countSharedCopies(raw, o.appId).kept) removeSharedCopies(raw, o.appId);
+    emptyLog(raw);
+  }
   const all = new SqliteAppSyncableNamespaceStore(raw);
   const only = {
     get: (id: string) => (id === o.appId ? all.get(id) : null),

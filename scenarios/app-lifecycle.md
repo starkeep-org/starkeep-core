@@ -3502,6 +3502,7 @@ Scenario: [APP-LIFE-1256] A member's waiting change of a shared entry reaches th
 Scenario: [APP-LIFE-1257] A member's browser drops the entries of a table that an update takes out of the offline copy
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of a table that an update no longer marks (APP-LIFE-1257)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry when an update takes the last mark away from an app with own rows (APP-LIFE-1257)"
   Given a member's browser holds an app's shared games
   And an update of the app takes the mark for offline copies away from the games
   When the member opens the updated app with a connection

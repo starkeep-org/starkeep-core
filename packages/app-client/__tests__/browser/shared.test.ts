@@ -391,6 +391,27 @@ describe("what leaves the browser", () => {
     expect(await bytesOf(SAM)).not.toContain(`Final ${run}`);
   });
 
+  it("is every entry when an update takes the last mark away from an app with own rows (APP-LIFE-1257)", async () => {
+    await inCloud(KIM, "add", "g1", { title: `Final ${run}` });
+    shut(await readyPage());
+    await until(async () => (await bytesOf(SAM)).includes(`Final ${run}`));
+    const [games, ...others] = LEAGUE_MANIFEST.infraRequirements.appSharedData.tables;
+    const infraRequirements = {
+      ...LEAGUE_MANIFEST.infraRequirements,
+      appSpecificSyncable: {
+        tables: [
+          {
+            name: "notes",
+            columns: [{ name: "id", type: "text" as const, primaryKey: true, notNull: true }],
+          },
+        ],
+      },
+      appSharedData: { tables: [{ ...games!, offline: false }, ...others] },
+    };
+    shut(await readyPage({ manifest: { ...LEAGUE_MANIFEST, infraRequirements } }));
+    await until(async () => !(await bytesOf(SAM)).includes(`Final ${run}`));
+  });
+
   it("never was an entry of a table without the mark (ACCESS-1249)", async () => {
     const secret = `Zucchini ${run}`;
     await inCloud(KIM, "add", "m1", { title: secret }, "messages");
@@ -442,6 +463,7 @@ describe("the opening", () => {
     await control("member", { userId: KIM });
     await control("hold-session", { ms: 2_500 });
     const copy = await readyPage();
+    expect(copy.userId).toBe(SAM);
     expect(await titles(copy)).toEqual(["Final"]);
     let told = 0;
     copy.onEntries(() => told++);
