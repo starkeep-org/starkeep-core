@@ -2964,8 +2964,7 @@ Scenario: [ACCESS-512] An app developer's offline copy reports a refusal, and no
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > of a member who lost common data, with the key kept > is forbidden on either channel for an app that nobody chose (ACCESS-512)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
   # Note: ACCESS-244 states what happens when a cloud operator disables the member or signs the member out of all devices.
-  # Note: The app's own data goes on syncing, and the status is no refusal when no common record waits (ACCESS-1250).
-  Given an app developer's offline-ready app holds a member's change to a common record that waits for the cloud
+  Given an app developer's offline-ready app holds a member's change that waits for the cloud
   And a cloud operator cleared the member's "Common data" box in admin-web's Users section
   When the copy syncs an hour later
   Then the app receives the status "refused"
@@ -3050,13 +3049,13 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
 
 ### Shared entries in a browser's offline copy
 
-A browser's copy may hold the entries that all users of an app keep together, and the entries of the groups to which the member belongs. Other people added many of these entries, so they leave the browser when the member loses the right to them and when the member's sign-in ends. A browser that stays without a connection learns nothing of a lost right, as ACCESS-995 states for a computer. What a member does with the entries lives in [app-data.md](app-data.md) (APP-DATA-1230 to APP-DATA-1241).
+A browser's copy may hold the entries that all users of an app keep together, and the entries of the groups to which the member belongs. Other people added many of these entries, so they leave the browser when the member loses the right to them and when the member's sign-in ends. A browser that stays without a connection learns nothing of a lost right. What a member does with the entries lives in [app-data.md](app-data.md) (APP-DATA-1230 to APP-DATA-1241).
 
 ```gherkin
 @cloud
 Scenario: [ACCESS-1242] A member whom an owner took off a project finds the project gone from the browser after the next contact, and every other project as before
   # Intent: confirmed
-  # Note: Nobody can take back what the member has seen. The app says nothing about the changes that went with the project, as for a lost app (ACCESS-994).
+  # Note: Nobody can take back what the member has seen. The app says nothing about the changes that went with the project.
   Given a member's browser holds the projects "Trip to Boston" and "Garden", and a changed task waits for the cloud in each
   And the owner of "Trip to Boston" took the member off the project
   When the browser reaches the cloud
@@ -3144,7 +3143,6 @@ Scenario: [ACCESS-1247] A member whose sign-in ended finds no project in the bro
 @cloud
 Scenario Outline: [ACCESS-1248] A member keeps every project and every waiting change in the browser while the cloud cannot answer
   # Intent: confirmed
-  # Note: ACCESS-998 states the same for a computer.
   Given a member's browser holds the copies of two projects, and a renamed task waits for the cloud
   And <failure>
   When the browser's copy tries to sync
@@ -3168,18 +3166,6 @@ Scenario: [ACCESS-1249] An app developer's shared table without the mark for off
   When the app's offline copy syncs in the browser of a member who can read both
   Then the copy holds the tasks of the member's groups and no entry of "drafts"
   And a request for "drafts" goes to the cloud, and fails without a connection
-```
-
-```gherkin
-@cloud
-Scenario: [ACCESS-1250] A member without common data keeps an app's own data offline in a browser as everybody else does
-  # Intent: confirmed
-  # Note: ACCESS-512 states what happens to a changed common record of a member who lost common data.
-  Given a member's account may use a todo app and has no common data
-  And the member changed a todo in the app's offline copy without a connection
-  When the browser connects
-  Then the app reports that the copy is ready for offline use, and no refusal
-  And the todo reaches the member's other browsers, and the count of waiting changes is 0
 ```
 
 ## Change notices
@@ -3631,7 +3617,8 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a group of an app > answers no door but the app's server, also with the mark (ACCESS-635)"
   # Test: packages/storage-aurora-dsql/__tests__/integration/shared-exchange.test.ts › "what leaves the cloud > is nothing about a group, whatever a changed program asks for (ACCESS-635)"
-  # Note: ACCESS-994 to ACCESS-1000 and ACCESS-1014 state what a member's computer may keep, and ACCESS-1242 to ACCESS-1249 what a browser's offline copy may keep.
+  # Note: ACCESS-994 to ACCESS-1000 and ACCESS-1014 state what a member's computer may keep.
+  # Note: ACCESS-1242 to ACCESS-1249 state what a browser's offline copy may keep.
   Given an app developer's app keeps shared entries that a member may read, for all users and in a group that the member owns
   When <caller> asks for the shared entries or the group, or tries to change one
   Then the answer refuses the caller or says that no such address exists

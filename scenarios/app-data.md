@@ -1643,7 +1643,7 @@ Scenario: [APP-DATA-955] A cloud operator finds the entries of a deleted group i
 
 ### Shared entries in a browser without a connection
 
-An app that asks for an offline copy also keeps its marked shared tables in the member's browser: the entries of all users, and the entries of the member's own groups. The browser sends the member's changes later, and the cloud judges each one by the rule of the table and the member's right at that moment. The list of groups, the people and the files need a connection for every change. The examples use a todo app whose projects are groups. What a browser may hold and when the entries leave it live in [users-and-access.md](users-and-access.md) (ACCESS-1242 to ACCESS-1250), and two changes to one entry end as APP-DATA-981 states.
+An app that asks for an offline copy also keeps its marked shared tables in the member's browser: the entries of all users, and the entries of the member's own groups. The browser sends the member's changes later, and the cloud judges each one by the rule of the table and the member's right at that moment. The list of groups, the people and the files need a connection for every change. The examples use a todo app whose projects are groups. What a browser may hold and when the entries leave it live in [users-and-access.md](users-and-access.md) (ACCESS-1242 to ACCESS-1249), and two changes to one entry end as APP-DATA-981 states.
 
 ```gherkin
 @cloud

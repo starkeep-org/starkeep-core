@@ -650,18 +650,6 @@ Scenario: [APP-DEV-1258] An app developer whose app keeps shared entries alone g
   And the app reads and changes the shared entries without a connection
 ```
 
-```gherkin
-@cloud @local
-Scenario: [APP-DEV-1259] An app developer learns that a table of groups cannot be marked for offline copies in an app that also runs on computers
-  # Intent: confirmed
-  # Suboptimal: Computers keep copies of groups in a later version, and the rule then goes.
-  Given an app developer's manifest offers the app in the cloud and on computers
-  And the manifest puts the table "tasks" in groups and marks the table for offline copies
-  When an operator starts an install of the app
-  Then the install stops with an error that names the table and says that computers cannot keep a copy of groups yet
-  And nothing gets installed
-```
-
 ## Checking the cloud bundle
 
 ```gherkin

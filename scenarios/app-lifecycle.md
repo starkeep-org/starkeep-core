@@ -1965,7 +1965,6 @@ Scenario: [APP-LIFE-1003] A member's computer deletes its copy of a shared table
 @cloud
 Scenario: [APP-LIFE-1257] A member's browser deletes its copy of a shared table after an update takes the table's mark away
   # Intent: confirmed
-  # Note: APP-LIFE-1003 states the same for a computer.
   Given a member's browser holds the offline copy of an app's shared tables "tasks" and "labels"
   And a cloud operator updated the app to a version whose manifest marks "tasks" alone
   When the member opens the app with a connection
