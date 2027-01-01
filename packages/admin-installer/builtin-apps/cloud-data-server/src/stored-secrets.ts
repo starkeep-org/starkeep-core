@@ -66,7 +66,8 @@ export class StoredSecrets {
 
   /**
    * As `read`, but asks the store now, however recent the last look is. It
-   * decrypts only a changed secret, and a failure leaves the kept one in place.
+   * decrypts only a changed secret. A missing entry ends the kept secret, and
+   * every other failure leaves it in place.
    */
   readAgain<T>(name: string, parse: (raw: string | undefined) => T): Promise<T> {
     return this.#load(name, parse);
