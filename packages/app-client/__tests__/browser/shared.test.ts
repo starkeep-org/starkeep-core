@@ -475,6 +475,31 @@ describe("the opening", () => {
   });
 });
 
+describe("an opening in a second tab", () => {
+  it("brings what others changed (APP-DATA-1232)", async () => {
+    await inStep(await readyPage());
+    // The cloud gets one sync for an opening and a return within the same second.
+    await wait(1_500);
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    const second = await readyPage();
+    await until(async () => (await titles(second)).length > 0);
+    expect(await titles(second)).toEqual(["Final"]);
+  });
+
+  it("shows the entries again after a new sign-in, also in the first tab (ACCESS-1245)", async () => {
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    const first = await readyPage();
+    await control("signed-in", { signedIn: false });
+    await first.sync();
+    expect(first.status).toBe("signed-out");
+    await control("signed-in", { signedIn: true });
+    await wait(1_500);
+    const second = await readyPage();
+    await until(() => first.status === "offline-ready" && second.status === "offline-ready");
+    for (const copy of [first, second]) expect(await titles(copy)).toEqual(["Final"]);
+  });
+});
+
 describe("a page at rest", () => {
   it("sends nothing, and a return to any tab brings what others changed (APP-DATA-1232)", async () => {
     const leader = await readyPage({ roundEveryMs: 200 });

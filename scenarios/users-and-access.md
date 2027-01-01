@@ -3091,6 +3091,7 @@ Scenario: [ACCESS-1244] A member who may no longer use an app keeps no shared en
 Scenario: [ACCESS-1245] A member whose session ended leaves no other member's entry in the browser
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of other people once nobody is signed in (ACCESS-1245)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "an opening in a second tab > shows the entries again after a new sign-in, also in the first tab (ACCESS-1245)"
   Given a member's session ended, and the browser holds the shared entries of an app
   And one entry has a change of the member that the cloud does not have
   When the app reaches the cloud
