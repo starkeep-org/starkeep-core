@@ -1,5 +1,5 @@
 /**
- * The computer's half of a sync of shared entries (STA-463): what a request
+ * The browser's half of a sync of shared entries (STA-463): what a request
  * holds, and what each answer does to the copy. The histories of
  * `storage-aurora-dsql` run the same functions against the cloud's half.
  */
@@ -369,7 +369,7 @@ describe("an answer", () => {
 
   it("gives a time that the cloud takes, also when another member's clock runs ahead too", async () => {
     const minute = 60_000;
-    // The entry took its time from a computer four minutes ahead, and this one runs six ahead.
+    // The entry took its time from a browser four minutes ahead, and this one runs six ahead.
     take(answerWith({ news: [cloudEntry("1", "Milk", { at: cloudTime(4 * minute) })] }));
     wall += 6 * minute;
     await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
@@ -486,7 +486,7 @@ describe("an answer", () => {
     // News of a table that the answer does not name stays out.
     take(answerWith({ tables: ["todos"], news: [news[1]!] }));
     expect(storedRow(db, "results", "1")).toBeUndefined();
-    // No table left: the set leaves the list, and the copy the computer.
+    // No table left: the set leaves the list, and the copy the browser.
     take({ member: [], sets: [] });
     expect(readSharedCopy(db, APP, SET)).toBeNull();
     expect(storedRow(db, "todos", "1")).toBeUndefined();

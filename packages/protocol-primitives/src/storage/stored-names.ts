@@ -77,11 +77,11 @@ export function sharedTableStoredAs(table: string, belongsTo?: "groups"): string
  */
 export const FIELD_HLCS_COLUMN = "_starkeep_field_hlcs";
 
-/** The column of a shared table's copy on a computer that names the set. The key starts with it. */
+/** The column of a shared table's copy in a browser that names the set. The key starts with it. */
 export const COPY_SET_COLUMN = "_starkeep_set_id";
 
 /**
- * The column of a shared table's copy on a computer that holds the changes for
+ * The column of a shared table's copy in a browser that holds the changes for
  * which no answer of the cloud has arrived. `shared-copy.ts` of
  * `@starkeep/storage-sqlite` owns the format of the value.
  */

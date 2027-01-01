@@ -130,7 +130,7 @@ const RECORD_LIVE_SINCE: Migration = defineMigration({
 });
 
 /**
- * The copies of shared entries on a computer (STA-463): the shared tables that
+ * The copies of shared entries in a browser (STA-463): the shared tables that
  * each app declares, one row for each copy, and the changes that the cloud
  * refused.
  */
@@ -181,7 +181,7 @@ const APP_SHARED_COPIES: Migration = defineMigration({
 });
 
 /**
- * The names of a set's people on a computer, when they came, and which stored
+ * The names of a set's people in a browser, when they came, and which stored
  * data of the cloud the entries of each table come from (STA-463).
  */
 const APP_SHARED_PEOPLE: Migration = defineMigration({

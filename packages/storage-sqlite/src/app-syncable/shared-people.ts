@@ -1,7 +1,5 @@
 /**
- * Part of the copy that the browser will keep (STA-675).
- *
- * The names of a set's people on a computer: everybody who may use the app, and
+ * The names of a set's people in a browser's copy (STA-675): everybody who may use the app, and
  * the authors of the entries who may use it no longer. The names belong to the
  * copy of the set and leave with it.
  *
@@ -97,7 +95,7 @@ export function noteAuthors(db: RawDatabase, set: SetOfApp, authors: Iterable<st
 }
 
 /**
- * The question for the names, or null while the computer knows every author and
+ * The question for the names, or null while the browser knows every author and
  * its list is less than ten minutes old.
  */
 export function peopleToAsk(

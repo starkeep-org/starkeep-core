@@ -76,7 +76,7 @@ export function sharedEntryBytes(values: readonly unknown[]): number {
   }, 0);
 }
 
-// The part of a sync that carries the shared entries of one app. A computer
+// The part of a sync that carries the shared entries of one app. A browser
 // holds a copy of the entries, sends its waiting changes, and gets the cloud's
 // judgment and the news of the others. No device sends the part until the browser
 // keeps a copy (STA-675).
@@ -108,10 +108,10 @@ export function isTooFarAhead(at: string, now: number): boolean {
   return wallTime > now + SHARED_CHANGE_MAX_AHEAD_MS || counter > SHARED_CHANGE_MAX_COUNTER;
 }
 
-/** The code of a computer on which nobody is signed in, or somebody else than the copy's owner. */
+/** The code of a browser in which nobody is signed in, or somebody else than the copy's owner. */
 export const SHARED_SIGN_IN = "sign-in";
 
-/** The code of a computer that the cloud has not told about a shared table yet. */
+/** The code of a browser that the cloud has not told about a shared table yet. */
 export const SHARED_NOT_LOADED = "not-loaded";
 
 /** The code of a refused change to an entry that the cloud does not hold. */
@@ -128,7 +128,7 @@ export const NOT_STORED = "not-stored";
 export const AFTER_DELETION = "after-deletion";
 
 /**
- * The code of a refused change to a table that computers keep no copy of. An
+ * The code of a refused change to a table that browsers keep no copy of. An
  * unknown table gets the same one, so the answer tells nothing about a table
  * without a copy.
  */
@@ -137,7 +137,7 @@ export const NO_SHARED_COPY = "no-copy";
 /** The code of a refused change that the entry's table cannot hold. */
 export const INVALID_SHARED_CHANGE = "invalid";
 
-/** The fields of one entry that changed on a computer and that no answer has named. */
+/** The fields of one entry that changed in a browser and that no answer has named. */
 export interface SharedChange {
   readonly table: string;
   readonly key: Readonly<Record<string, unknown>>;
@@ -164,7 +164,7 @@ export interface SharedAnswer {
    * - `refused`: the fields in `refused` changed nothing, for the reason `code`.
    * - `later`: the cloud could not judge the change, which goes on waiting.
    * - `clock`: the change claims a time too far ahead. It counts from `now`,
-   *   once the computer sends it again with this time.
+   *   once the browser sends it again with this time.
    */
   readonly result: "kept" | "refused" | "later" | "clock";
   readonly refused?: readonly string[];
@@ -177,7 +177,7 @@ export interface SharedAnswer {
 
 /**
  * The ID of the data in a shared table that the cloud made before such tables
- * had IDs. A computer whose copy names no ID holds this data.
+ * had IDs. A browser whose copy names no ID holds this data.
  */
 export const FIRST_DATA_ID = "first";
 
@@ -217,7 +217,7 @@ export function authorsOfAnswer(part: {
   return [...new Set(entries.map(({ row }) => String(row[AUTHOR_COLUMN])))];
 }
 
-/** The field `shared` of a sync request: the sets of which the computer holds a copy. */
+/** The field `shared` of a sync request: the sets of which the browser holds a copy. */
 export interface SharedExchangeRequest {
   readonly sets: readonly {
     readonly id: string;
@@ -229,11 +229,11 @@ export interface SharedExchangeRequest {
   }[];
 }
 
-/** The field `shared` of the answer. After an `error`, the computer changes nothing. */
+/** The field `shared` of the answer. After an `error`, the browser changes nothing. */
 export type SharedExchangeAnswer =
   | { readonly error: string }
   | {
-      /** Every set of the person. A copy of any other set leaves the computer. */
+      /** Every set of the person. A copy of any other set leaves the browser. */
       readonly member: readonly {
         readonly id: string;
         readonly kind: string;
@@ -242,13 +242,13 @@ export type SharedExchangeAnswer =
       }[];
       readonly sets: readonly {
         readonly id: string;
-        /** The tables of which computers keep a copy. Any other one leaves the computer. */
+        /** The tables of which browsers keep a copy. Any other one leaves the browser. */
         readonly tables: readonly string[];
         /** The ID of the data in each of these tables. Missing in an answer of an older cloud. */
         readonly data?: Readonly<Record<string, string>>;
         readonly answers: readonly SharedAnswer[];
         readonly news: readonly SharedEntry[];
-        /** What the computer has after this answer. It keeps the text and never reads it. */
+        /** What the browser has after this answer. It keeps the text and never reads it. */
         readonly mark: string;
         /** Whether the cloud holds more news than this answer. */
         readonly more: boolean;
