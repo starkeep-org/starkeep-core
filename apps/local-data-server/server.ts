@@ -42,6 +42,7 @@ import { nodeStoreCopies } from "../../packages/storage-sqlite/src/node-copies.j
 import {
   SqliteAppSyncableNamespaceStore,
   SqliteAppSyncableApplier,
+  endClosedCopies,
   getAppSyncableNamespace,
   sqliteCompiler as qb,
 } from "../../packages/storage-sqlite/src/index.js";
@@ -866,8 +867,7 @@ async function main() {
       // already cleared; stop syncing and say "Sign in to sync".
       onRejected: (reason) => {
         console.warn(`[auth] the pool ended this machine's sign-in: ${reason}`);
-        sessionState = { state: "signed-out" };
-        pauseSyncWithoutCredential();
+        signedOut();
       },
     });
   }
@@ -1129,6 +1129,14 @@ async function main() {
 
   // Apart from the node's clock, because these times come from other people's devices.
   const sharedEntriesClock = createHLCClock({ nodeId: NODE_ID });
+  /** Tell the open pages of an app that its shared entries changed. */
+  const showSharedEntries = (originAppId: string) =>
+    sdk.changeNotifier.emit({
+      eventType: "local-data-synced",
+      recordIds: [],
+      timestamp: sharedEntriesClock.now(),
+      originAppId,
+    });
   const sharedDataOptions = {
     db: localDb,
     personId: signedInPerson,
@@ -1158,13 +1166,7 @@ async function main() {
       nodeId: NODE_ID,
       sharedEntriesOf: createSharedEntriesOf({
         ...sharedDataOptions,
-        onChange: (originAppId) =>
-          sdk.changeNotifier.emit({
-            eventType: "local-data-synced",
-            recordIds: [],
-            timestamp: sharedEntriesClock.now(),
-            originAppId,
-          }),
+        onChange: showSharedEntries,
       }),
       listInstalledApps: () =>
         listAppRegistry(localDb).map((row) => ({
@@ -1312,6 +1314,23 @@ async function main() {
     supervisor.pause();
     syncPausedForCredential = true;
   }
+
+  /**
+   * This machine's sign-in is over: the person signed out, or the pool refused to
+   * renew it. The shared entries of other people leave the computer (ACCESS-996).
+   */
+  function signedOut(): void {
+    sessionState = { state: "signed-out" };
+    pauseSyncWithoutCredential();
+    endSharedCopies();
+  }
+
+  function endSharedCopies(): void {
+    for (const appId of endClosedCopies(localDb)) showSharedEntries(appId);
+  }
+
+  // A sign-out that the end of the process cut short finishes now.
+  if (sessionState.state === "signed-out") endSharedCopies();
 
   let sessionPoll: NodeJS.Timeout | null = null;
 
@@ -1870,8 +1889,7 @@ async function main() {
         } else {
           await deviceSession.store.clear();
         }
-        sessionState = { state: "signed-out" };
-        pauseSyncWithoutCredential();
+        signedOut();
         console.log(`[auth] this machine signed out (revocation: ${revocation})`);
         json(res, { ok: true, revocation });
         return;

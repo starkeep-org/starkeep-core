@@ -39,6 +39,8 @@ export function createSharedEntriesOf(options: SharedEntriesOptions) {
         return built && { request: built.request, sent: { owner, request: built.sent } };
       },
       take({ owner, request }, answer) {
+        // The person signed out while the answer was under way, and the copy is closed.
+        if (personId() !== owner.personId) return { moved: false, more: false };
         const outcome = takeSharedAnswer(db, owner, request, answer, clock);
         if (outcome.changed) onChange(appId);
         return outcome;
