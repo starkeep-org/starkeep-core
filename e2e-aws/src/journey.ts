@@ -1955,6 +1955,14 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           expect(from, name).toBe("gateway");
           expect([401, 403], name).toContain(status);
         }
+        // An address of 2,000 characters passes, and a longer one does not (ACCESS-1175).
+        const ofLength = (length: number) => `${albums}/`.padEnd(length, "x");
+        expect([401, 403]).toContain((await rawGet(base, ofLength(2000))).status);
+        expect(await rawGet(base, ofLength(2001))).toMatchObject({
+          status: 404,
+          from: "edge function",
+          body: "Not found",
+        });
         // The gateway refuses every name with an encoded percent sign, signed in or
         // not. The answer still shows that the edge passed the address on.
         const percent = await rawGet(base, `${albums}/${encodeURIComponent("100%.jpg")}`);

@@ -1134,7 +1134,9 @@ times, after a backslash, or with a space or a control character inside. It also
 covers a name that holds the code of a dot, a slash or a percent sign, such as
 `100%25.jpg`. Encode a name once with `encodeURIComponent`, and prefer an ID in
 an address. Put a value that may hold `/../`, such as a file's path, into the
-query, which the rule does not read.
+query, which the rule does not read. A path of more than 2,000 characters gets
+404 too. The count includes the percent encoding, which writes one Japanese
+letter as nine characters, and leaves out the query.
 
 A route entry may also take the object form, `{ "route": "POST /mcp", "auth":
 "delegated" }`, to override the handler's `auth` on one path. API Gateway

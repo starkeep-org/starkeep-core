@@ -1709,7 +1709,7 @@ A step up is a segment `..` in the path of an address, which programs read as "t
 Scenario Outline: [ACCESS-1170] A visitor who asks for an address that holds a step up finds nothing
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > answers 404 in every spelling, on every host (ACCESS-1170, ACCESS-1171)"
-  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "every way from the edge to the gateway > answers 404 to an address that holds a step up (ACCESS-1170)"
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "every way from the edge to the gateway > answers 404 to an address that holds a step up (ACCESS-1170) or is too long (ACCESS-1175)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the edge answers 404 to an address that holds a step up, and passes every other name (ACCESS-1170)"
   # Note: Browsers resolve a plain step up before they send an address, so a person who types one lands on the resolved address.
   Given a cloud with an installed app
@@ -1771,7 +1771,7 @@ Scenario Outline: [ACCESS-1172] A member opens an app's page whose address holds
 ```gherkin
 @cloud
 Scenario Outline: [ACCESS-1174] A member finds nothing at a page whose address holds a name with the code of a dot, a slash or a percent sign
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > shares its answer with a name that holds the code of a dot, a slash or a percent sign (ACCESS-1174)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the edge answers 404 to an address that holds a step up, and passes every other name (ACCESS-1170)"
   # Note: The rule refuses such a name although it holds no step up. An app that puts an ID into the address avoids this.
@@ -1789,9 +1789,27 @@ Scenario Outline: [ACCESS-1174] A member finds nothing at a page whose address h
 
 ```gherkin
 @cloud
+Scenario Outline: [ACCESS-1175] A visitor who asks for an address of more than 2,000 characters finds nothing
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "an address that holds a step up > gets the same answer as an address of more than 2,000 characters, whatever the query holds (ACCESS-1175)"
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "every way from the edge to the gateway > answers 404 to an address that holds a step up (ACCESS-1170) or is too long (ACCESS-1175)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the edge answers 404 to an address that holds a step up, and passes every other name (ACCESS-1170)"
+  # Note: The length counts the path as sent, percent encoding included and the query left out. An encoded Japanese letter takes nine characters.
+  Given a cloud with an installed app
+  When a visitor sends a request for one of the app's addresses whose path has <length> characters
+  Then <answer>
+
+  Examples:
+    | length | answer                                                    |
+    | 2,000  | the cloud answers as for a shorter address                |
+    | 2,001  | the visitor gets the status 404 with the text "Not found" |
+```
+
+```gherkin
+@cloud
 Scenario: [ACCESS-1173] An app developer's server receives no address that holds a step up
   # Intent: confirmed
-  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "every way from the edge to the gateway > answers 404 to an address that holds a step up (ACCESS-1170)"
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "every way from the edge to the gateway > answers 404 to an address that holds a step up (ACCESS-1170) or is too long (ACCESS-1175)"
   # Note: The rule stands in the cloud and needs no code in the app.
   Given an app developer's app is installed in a cloud
   When a visitor or another app's page sends a request for one of the app's addresses with a step up in it

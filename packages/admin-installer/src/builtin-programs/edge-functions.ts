@@ -35,10 +35,11 @@
 // - Every other host is a main address: the custom domain and the
 //   cloudfront.net name.
 //
-// ## Addresses that hold a step up
+// ## Addresses that are too long or hold a step up
 //
-// The edge answers 404 to an address that holds a step up (`..`), on every way
-// to the gateway and before any other rule. `STEP_UP_SOURCE` holds the rule. The
+// The edge answers 404 to an address of more than `ADDRESS_LENGTH_LIMIT`
+// characters and to one that holds a step up (`..`), on every way to the gateway
+// and before any other rule. `STEP_UP_SOURCE` holds both. The
 // build files share a function with the pages of public links, so they follow the
 // rule too.
 //
@@ -283,10 +284,23 @@ function domainLiteral(domain: string): string {
 }
 
 /**
- * `stepsUp(uri)`: whether the edge refuses an address because it holds a step
- * up, a segment `..`. Each function on a behavior that leads to the gateway asks
- * it first.
- * `cloudfront-distribution.test.ts` checks each such behavior.
+ * The most characters that an address may have at the edge, counted in the path
+ * as sent, without the query. An address of exactly this length passes.
+ *
+ * CloudFront stops answering with a function that works too hard, and then
+ * ordinary requests get 503 too. Measured on a deployed cloud in December 2026,
+ * in 120 waves of ten long addresses and one ordinary request: with addresses of
+ * 8,119 characters and the rule below alone, 31 of 120 ordinary requests got
+ * 503. With this limit none of 720 did, at up to twice the pace. The longest link that Drive
+ * builds has 1,843 characters, and a limit of 1,000 would refuse it.
+ */
+export const ADDRESS_LENGTH_LIMIT = 2000;
+
+/**
+ * `stepsUp(uri)`: whether the edge refuses an address because it is longer than
+ * `ADDRESS_LENGTH_LIMIT` or holds a step up, a segment `..`. Each function on a
+ * behavior that leads to the gateway asks it before anything else reads the
+ * address. `cloudfront-distribution.test.ts` checks each such behavior.
  *
  * The rule covers every spelling. It undoes the percent encoding once, takes a
  * backslash for a slash, ignores control characters and spaces beside the dots,
@@ -308,8 +322,8 @@ function domainLiteral(domain: string): string {
  * - Work: up to six decodings took the full 100 of 100 for some addresses of
  *   8 KB, and 29 of 96 ordinary requests sent beside those failed.
  * A scan costs little. So the rule has no loop, and no expression that
- * replaces. The longest ordinary addresses cost up to 51 of 100. A function that
- * CloudFront stops answers 503, so nothing passes that way.
+ * replaces. A function that CloudFront stops answers 503, so nothing passes that
+ * way.
  *
  * The rule needs four things from the runtime's `unescape`, and the cloud test
  * checks them (ACCESS-1170):
@@ -320,6 +334,7 @@ function domainLiteral(domain: string): string {
  * - It may turn `+` into a space, so each `+` becomes a `-` first.
  */
 const STEP_UP_SOURCE = String.raw`function stepsUp(s) {
+  if (s.length > ${ADDRESS_LENGTH_LIMIT}) return true;
   if (/%/.test(s)) {
     var sent = s;
     s = require("querystring").unescape(s.replaceAll("+", "-"));
@@ -512,10 +527,10 @@ export function appAssetHostFunctionCode(map: AddressMap, opts: EdgeFunctionOpti
 ${STEP_UP_SOURCE}
 async function handler(event) {
   var request = event.request;
+  if (stepsUp(request.uri)) return notFound();
   if (request.uri === "${MAP_VERSION_PATHS.assets}") return { statusCode: 200, headers: { "cache-control": { value: "no-store" } }, body: { encoding: "text", data: JSON.stringify({ map: mapV() }) } };
   var host = hostOf(request);
   var m = request.uri.match(/^\\/apps\\/([^/]+)\\//);
-  if (stepsUp(request.uri)) return notFound();
   var built = request.uri.indexOf("/apps/") === 0 && /\\/_(immutable|static)\\//.test(request.uri.slice(6));
   if (!built && (request.method === "OPTIONS" || !/^\\/apps\\/[a-z0-9][a-z0-9._-]*\\/p\\/[A-Za-z0-9_-]{22}$/.test(request.uri))) return notFound();
   var own = await ownApp(host);

@@ -889,6 +889,17 @@ Scenario Outline: [DRIVE-1170] A member shares a file whose title holds a percen
 
 ```gherkin
 @local @cloud
+Scenario: [DRIVE-1171] A member shares a file with the longest title in Japanese, and the link opens
+  # Intent: confirmed
+  # Test: apps/drive/__tests__/public-links-route.test.ts › "linkFileName > keeps the longest link within what the cloud's edge takes (DRIVE-1171)"
+  # Coverage: partial. The test checks the length of the address. No test opens such a link in a cloud.
+  Given the member has a file with a title of 200 Japanese letters
+  When the member creates a public link to the file in Drive
+  Then a visitor who opens the link gets the file
+```
+
+```gherkin
+@local @cloud
 Scenario: [DRIVE-061] A member whose photo's original was archived after Drive listed it reads why the link was refused
   # Intent: confirmed
   Given the member opened the "Share link" dialog for a photo and chose "Original"

@@ -108,15 +108,15 @@ export const REFUSED_NAMES = [
   ),
 ];
 
-/** The longest names and addresses, which cost the rule the most. */
+/** Long names, up to what the edge's limit on an address leaves for one. */
 export const LONG_NAMES = [
   ...["写", "ض", "ह", "д", "Ω", "ก", "한", "é"].map((letter) => letter.repeat(85)),
   "🏖".repeat(60),
   "ab ".repeat(85),
   "100% ab ".repeat(30),
   "%".repeat(255),
-  "写".repeat(880),
-  "x".repeat(8000),
+  "写".repeat(215),
+  "x".repeat(1950),
 ].map((name) => encodeURIComponent(name));
 
 /** Pieces that random addresses consist of. */
@@ -165,7 +165,7 @@ export function holdsStepUp(path: string): boolean {
 }
 
 /**
- * An address of 8 KB, CloudFront's limit, that holds no step up and changes
- * again each time a program decodes it, about 4,000 times over.
+ * An address just below the edge's limit that holds no step up and changes again
+ * each time a program decodes it, about 900 times over.
  */
-export const ENCODED_OVER_AND_OVER = `/apps/photos/${"%".repeat(2040)}3${"253".repeat(2038)}252ex`;
+export const ENCODED_OVER_AND_OVER = `/apps/photos/${"%".repeat(490)}3${"253".repeat(488)}252ex`;
