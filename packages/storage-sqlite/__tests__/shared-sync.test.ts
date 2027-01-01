@@ -715,6 +715,16 @@ describe("two sets of one app", () => {
     expect(all(TEAM)).toEqual(before);
   });
 
+  it("lose the deleted data of one set alone", () => {
+    take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
+    take(answerWith({ news: [cloudEntry("2", "Salt")], data: { todos: "a", results: "a" } }));
+    takeTeam(about(TEAM.setId, BOTH, { news: [cloudEntry("2", "Map")] }));
+    const before = all(TEAM);
+    take(answerWith({ data: { todos: "b", results: "b" } }));
+    expect(all(ANNA).slice(0, 2)).toEqual([[], []]);
+    expect(all(TEAM)).toEqual(before);
+  });
+
   it("stay as they are when an answer comes that the lost set's earlier copy asked for", () => {
     const { sent } = buildSharedRequest(db, TEAM)!;
     takeTeam(about(TEAM.setId, [SET]));
