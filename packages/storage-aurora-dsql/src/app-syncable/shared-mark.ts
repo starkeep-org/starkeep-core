@@ -1,24 +1,24 @@
 /**
- * What a computer has of a set, as text that only the cloud reads.
+ * What a browser has of a set, as text that only the cloud reads.
  *
  * One time for each container that ever wrote would grow for ever, and the
  * highest time alone would miss an entry whose transaction ended late. A mark
- * therefore holds, for each table, a floor below which the computer has every
+ * therefore holds, for each table, a floor below which the browser has every
  * entry, and the newest time of each container above the floor.
  */
 import { FIRST_DATA_ID, deserializeHLC, serializeHLC } from "@starkeep/protocol-primitives";
 
 export interface SharedMark {
-  /** The floor: the computer has each entry up to this time. */
+  /** The floor: the browser has each entry up to this time. */
   readonly f: string;
-  /** For each container with an entry above the floor, the newest time that the computer got. */
+  /** For each container with an entry above the floor, the newest time that the browser got. */
   readonly n: readonly string[];
   /** The ID of the data that the times are about. Missing for `FIRST_DATA_ID`. */
   readonly d?: string;
 }
 
 /**
- * What the computer has of a table whose data has this ID. A mark about other
+ * What the browser has of a table whose data has this ID. A mark about other
  * data counts as none, so every entry comes.
  */
 export function markOf(

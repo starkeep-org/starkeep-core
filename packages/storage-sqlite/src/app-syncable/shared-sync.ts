@@ -285,7 +285,7 @@ function takeSet(
       .map((table) => [table.name, table]),
   );
   keepOnlyTables(db, appId, setId, [...tables.keys()]);
-  // The mark alone would not do: an update of the app on this computer clears it.
+  // The mark alone would not do: an update of the app in this browser clears it.
   // An older cloud names no data, so its answer says nothing about a deletion.
   const { data = copy.data } = part;
   const deleted = [...tables.keys()].filter(

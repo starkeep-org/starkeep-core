@@ -101,7 +101,7 @@ export function createSharedEntriesTransport<Sent>(
     outcome = { moved: false, more: false };
     const { shared } = response;
     if (built === null) return response;
-    // A cloud from before shared entries on computers answers without the part.
+    // A cloud from before shared entries in browsers answers without the part.
     if (shared === undefined) outcome = { ...outcome, unanswered: true };
     else if ("error" in shared) failure = shared.error;
     else outcome = guarded(() => part.take(built.sent, shared)) ?? outcome;

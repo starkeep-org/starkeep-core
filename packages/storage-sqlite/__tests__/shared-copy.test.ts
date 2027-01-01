@@ -1,5 +1,5 @@
 /**
- * The copy of an app's shared entries on a computer (STA-463): who may open it,
+ * The copy of an app's shared entries in a browser (STA-463): who may open it,
  * what a write stores, and what leaves with it.
  */
 import { DatabaseSync } from "node:sqlite";

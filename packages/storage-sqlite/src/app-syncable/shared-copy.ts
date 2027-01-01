@@ -30,7 +30,7 @@ export interface SharedCopyOwner {
   readonly personId: string;
 }
 
-/** What the computer knows about one copy. */
+/** What the browser knows about one copy. */
 export interface SharedCopy {
   readonly personId: string;
   /** A new one for each new copy. */
@@ -142,14 +142,14 @@ function removeRows(
 
 // ---- The tables ---------------------------------------------------------------
 
-/** The table of a computer behind a shared table's name. */
+/** The table of a browser behind a shared table's name. */
 export function sharedCopyTableName(appId: string, table: string): string {
   return appSyncableTableName(appId, sharedTableStoredAs(table));
 }
 
 /**
  * Create the table of the copy for each shared table that an app marks for
- * computers. The key starts with the set.
+ * browsers. The key starts with the set.
  */
 export function createSharedCopyTables(
   db: RawDatabase,
@@ -270,7 +270,7 @@ export function updateSharedCopy(
   run(db, query);
 }
 
-/** What the computer keeps about a copy beside the entries. */
+/** What the browser keeps about a copy beside the entries. */
 const RECORD_TABLES = [
   LOCAL_TABLES.appSharedCopies,
   LOCAL_TABLES.appSharedRefusals,
@@ -279,7 +279,7 @@ const RECORD_TABLES = [
 
 /**
  * Remove the copies of all sets of one app with their waiting and their refused changes.
- * With `refusedTo`, the computer remembers that the cloud refused the app to
+ * With `refusedTo`, the browser remembers that the cloud refused the app to
  * this person.
  */
 export function removeSharedCopies(
@@ -474,7 +474,7 @@ export function keepOnlyTables(
 /**
  * Whether the person may read and change the copy of a table here, or why not:
  *
- * - `cloud-required`: the app wants no copy of the table on computers.
+ * - `cloud-required`: the app wants no copy of the table in browsers.
  * - `sign-in`: nobody is signed in, or somebody else than the owner of the copy.
  * - `not-allowed`: the cloud refused the app to the person.
  * - `not-loaded`: the cloud has not answered about the table yet.

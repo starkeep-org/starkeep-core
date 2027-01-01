@@ -1,4 +1,4 @@
-/** The names of a set's people on a computer (STA-463): the question, the answer and the list. */
+/** The names of a set's people in a browser (STA-463): the question, the answer and the list. */
 import {
   LOCAL_TABLES,
   createHLCClock,
@@ -43,7 +43,7 @@ const entryBy = (author: string, id = author): SharedEntry => {
     fieldHlcs: null,
   };
 };
-/** One request and its answer. Comes back with the authors that the computer asked about. */
+/** One request and its answer. Comes back with the authors that the browser asked about. */
 function sync({ by = [], people }: { by?: string[]; people?: SharedPeople } = {}) {
   const { request, sent } = requestOfSet(db, ANNA, { now })!;
   const answer: SharedExchangeAnswer = {
@@ -136,7 +136,7 @@ describe("the names of the people", () => {
     expect(outcome.changed).toBe(true);
     expect(list()).toEqual([{ id: "anna", name: "ANNA" }]);
     expect(list(["cleo"])).toEqual([{ id: "cleo" }]);
-    // Ben's entry keeps its name, also when the computer loses its connection now.
+    // Ben's entry keeps its name, also when the browser loses its connection now.
     expect(list(["ben"])).toEqual([{ id: "ben", name: "BEN" }]);
     // The next question asks for the author's name.
     expect(sync({ people: named(["anna"], [{ id: "ben", name: "Ben" }]) }).asked).toEqual(["ben"]);
