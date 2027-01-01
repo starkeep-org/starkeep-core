@@ -38,7 +38,7 @@ import { isGroupId } from "./group-id";
 import { signedAsk } from "./signed-ask";
 
 /** The signed-in person for whom your app's server calls. */
-export interface ServerCaller {
+export interface SharedDataCaller {
   userToken: string | null;
   creds?: AppCredentials;
   /**
@@ -52,12 +52,12 @@ export interface ServerCaller {
 export interface CopyCaller {
   /** The client of `openOfflineData`. */
   copy: { fetch(path: string, init?: RequestInit): Promise<Response> };
-  /** As in {@link ServerCaller}. */
+  /** As in {@link SharedDataCaller}. */
   group?: string;
 }
 
 /** For whom a call acts. */
-export type SharedDataCaller = ServerCaller | CopyCaller;
+type EntriesCaller = SharedDataCaller | CopyCaller;
 
 /**
  * Why a call was refused.
@@ -150,9 +150,8 @@ export const SET = `/app-data/sets/${EVERYONE_SET_ID}`;
 /** The address of a group. */
 export const groupPath = (group: string) => `/app-data/sets/${encodeURIComponent(group)}`;
 /** The address of what the caller names: a group, or all users of the app. */
-export const setPath = ({ group }: SharedDataCaller) =>
-  group === undefined ? SET : groupPath(group);
-const tablePath = (table: string, caller: SharedDataCaller) =>
+export const setPath = ({ group }: EntriesCaller) => (group === undefined ? SET : groupPath(group));
+const tablePath = (table: string, caller: EntriesCaller) =>
   `${setPath(caller)}/db/${encodeURIComponent(table)}`;
 
 /** A request that changes something, or one that needs a body. */
@@ -165,7 +164,7 @@ interface Write {
 export async function ask(
   appId: string,
   path: string,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   write?: Write,
   { appServer = false }: { appServer?: boolean } = {},
 ): Promise<{ status: number; body: unknown }> {
@@ -189,8 +188,7 @@ export async function ask(
  * another address: `groups` stands for all groups of the person, and
  * `set-everyone` for the entries of all users.
  */
-export const namesNoGroup = ({ group }: SharedDataCaller) =>
-  group !== undefined && !isGroupId(group);
+export const namesNoGroup = ({ group }: EntriesCaller) => group !== undefined && !isGroupId(group);
 
 /** The answer about a group that is not there for the person. */
 export const NO_GROUP = {
@@ -204,7 +202,7 @@ export const NO_GROUP = {
 export async function call<T>(
   appId: string,
   path: string,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   read: (body: unknown) => T,
   write?: Write,
 ): Promise<SharedDataResult<T>> {
@@ -213,11 +211,7 @@ export async function call<T>(
   return status < 300 ? { ok: true, value: read(body) } : refusalOf(status, body, caller);
 }
 
-function refusalOf(
-  status: number,
-  body: unknown,
-  caller: SharedDataCaller,
-): SharedDataResult<never> {
+function refusalOf(status: number, body: unknown, caller: EntriesCaller): SharedDataResult<never> {
   const ofGroup = caller.group !== undefined;
   const { code, skipped, error } = (body ?? {}) as Record<string, unknown>;
   // A row's 404 says "missing". Any other 404 means that the server does not
@@ -258,7 +252,7 @@ function refusalOf(
 export async function listSharedEntries(
   appId: string,
   table: string,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   query: SharedEntryQuery = {},
 ): Promise<SharedDataResult<SharedEntryPage>> {
   return readPage<SharedEntry>(appId, tablePath(table, caller), caller, query);
@@ -267,7 +261,7 @@ export async function listSharedEntries(
 export async function readPage<E extends SharedEntry>(
   appId: string,
   path: string,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   query: SharedEntryQuery,
 ): Promise<SharedDataResult<{ entries: E[]; pageToken: string | null }>> {
   const params = new URLSearchParams();
@@ -293,7 +287,7 @@ export async function addSharedEntry(
   appId: string,
   table: string,
   row: Readonly<Record<string, unknown>>,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
 ): Promise<SharedDataResult<{ added: true } | { added: false; found: "live" | "deleted" }>> {
   const read = (body: unknown) => {
     const { skipped } = body as { skipped?: "live" | "deleted" };
@@ -318,7 +312,7 @@ export async function putSharedEntry(
   appId: string,
   table: string,
   row: Readonly<Record<string, unknown>>,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
 ): Promise<SharedDataResult<null>> {
   return call(appId, tablePath(table, caller), caller, () => null, {
     method: "POST",
@@ -332,7 +326,7 @@ export async function changeSharedEntry(
   table: string,
   key: Key,
   patch: Readonly<Record<string, unknown>>,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   options: { ifUpdatedAt?: string } = {},
 ): Promise<SharedDataResult<null>> {
   return call(appId, tablePath(table, caller), caller, () => null, {
@@ -346,7 +340,7 @@ export async function deleteSharedEntry(
   appId: string,
   table: string,
   key: Key,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   options: { ifUpdatedAt?: string } = {},
 ): Promise<SharedDataResult<null>> {
   return call(appId, tablePath(table, caller), caller, () => null, {
@@ -365,7 +359,7 @@ export async function deleteSharedEntry(
  */
 export async function listPeople(
   appId: string,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   options: { ids?: readonly string[] } = {},
 ): Promise<SharedDataResult<Person[]>> {
   if (namesNoGroup(caller)) return NO_GROUP;
