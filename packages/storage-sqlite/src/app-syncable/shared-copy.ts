@@ -81,12 +81,63 @@ export function whole<T>(db: RawDatabase, work: () => T): T {
   }
 }
 
+/** The databases whose log holds no removed text. Nothing is known about one just opened. */
+const emptyLogs = new WeakSet<RawDatabase>();
+
 /**
- * Write the log beside the database file back and empty it, because it holds the
- * old pages with the removed text until then. Call it outside a transaction.
+ * Write the log beside the database file back and empty it, because the text that
+ * an end of a copy removed stays in the file or in the log until then. Call it
+ * outside a transaction. False means that another program reads the database, or
+ * that the disk is full, and that a later call has to do it.
  */
-export function emptyLog(db: RawDatabase): void {
-  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+export function emptyLog(db: RawDatabase): boolean {
+  if (emptyLogs.has(db)) return true;
+  try {
+    const row = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").all()[0];
+    if ((row as { busy?: unknown } | undefined)?.busy !== 0) return false;
+  } catch {
+    return false;
+  }
+  emptyLogs.add(db);
+  return true;
+}
+
+/** A table that lasts for one call of {@link removeRows}. */
+const STAYING_ROWS = "platform_app_shared_staying";
+
+/**
+ * Remove rows that hold text of other people, as part of a transaction. SQLite can
+ * leave a copy of such a row in a page that it shares with rows that stay, so those
+ * are written anew.
+ */
+function removeRows(
+  db: RawDatabase,
+  table: string,
+  where: Readonly<Record<string, string | null>> = {},
+): void {
+  const some = (of: Readonly<Record<string, string | null>>) => {
+    const query = qb
+      .selectFrom(table)
+      .select((eb) => eb.lit(1).as("one"))
+      .where((eb) => eb.and(of))
+      .limit(1);
+    return runAll(db, query.compile()).length > 0;
+  };
+  if (!some(where)) return;
+  emptyLogs.delete(db);
+  run(
+    db,
+    qb
+      .deleteFrom(table)
+      .where((eb) => eb.and(where))
+      .compile(),
+  );
+  if (!some({})) return;
+  const staying = qb.selectFrom(table).selectAll();
+  run(db, qb.schema.createTable(STAYING_ROWS).as(staying).compile());
+  run(db, qb.deleteFrom(table).compile());
+  run(db, qb.insertInto(table).expression(qb.selectFrom(STAYING_ROWS).selectAll()).compile());
+  run(db, qb.schema.dropTable(STAYING_ROWS).compile());
 }
 
 // ---- The tables ---------------------------------------------------------------
@@ -226,10 +277,8 @@ export function removeSharedCopies(
   refusedTo?: SharedCopyOwner,
 ): void {
   whole(db, () => {
-    for (const table of storedCopyTables(db, appId)) run(db, qb.deleteFrom(table).compile());
-    for (const table of RECORD_TABLES) {
-      run(db, qb.deleteFrom(table).where("app_id", "=", appId).compile());
-    }
+    for (const table of storedCopyTables(db, appId)) removeRows(db, table);
+    for (const table of RECORD_TABLES) removeRows(db, table, { app_id: appId });
     if (refusedTo) startSharedCopy(db, refusedTo, true);
   });
 }
@@ -241,10 +290,7 @@ export function removeSharedCopies(
 export function endSharedCopy(db: RawDatabase, appId: string, setId: string): void {
   whole(db, () => {
     keepOnlyTables(db, appId, setId, []);
-    for (const table of RECORD_TABLES) {
-      const query = qb.deleteFrom(table).where("app_id", "=", appId).where("set_id", "=", setId);
-      run(db, query.compile());
-    }
+    for (const table of RECORD_TABLES) removeRows(db, table, { app_id: appId, set_id: setId });
   });
 }
 
@@ -265,6 +311,7 @@ export function endClosedCopies(db: RawDatabase): string[] {
     }
   });
   // Also without a copy: the program may have ended between a removal and this step.
+  emptyLogs.delete(db);
   emptyLog(db);
   return [...new Set(copies.map(({ appId }) => appId))];
 }
@@ -290,6 +337,7 @@ export function dropSharedCopies(db: RawDatabase, appId: string): void {
       run(db, qb.schema.dropTable(table).compile());
     }
   });
+  emptyLog(db);
 }
 
 /** What the copies of an app hold, also after its uninstall. */
@@ -339,12 +387,10 @@ export function endDeletedEntries(
   setId: string,
   table: string,
 ): void {
-  const query = qb
-    .deleteFrom(sharedCopyTableName(appId, table))
-    .where(COPY_SET_COLUMN, "=", setId)
-    .where(COPY_WAITING_COLUMN, "is", null)
-    .compile();
-  run(db, query);
+  removeRows(db, sharedCopyTableName(appId, table), {
+    [COPY_SET_COLUMN]: setId,
+    [COPY_WAITING_COLUMN]: null,
+  });
 }
 
 /** Remove the entries and the refused changes of one set from every table but these. */
@@ -357,7 +403,7 @@ export function keepOnlyTables(
   const kept = tables.map((table) => sharedCopyTableName(appId, table));
   for (const table of storedCopyTables(db, appId)) {
     if (kept.includes(table)) continue;
-    run(db, qb.deleteFrom(table).where(COPY_SET_COLUMN, "=", setId).compile());
+    removeRows(db, table, { [COPY_SET_COLUMN]: setId });
   }
   const refusals = qb
     .deleteFrom(LOCAL_TABLES.appSharedRefusals)
