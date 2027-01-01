@@ -6,8 +6,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeEach, expect, it, vi } from "vitest";
-import { DELETE_GROUPS_OF_ONE_PERSON } from "../src/groups-of-one-person.js";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DELETED_GROUPS_OF_PERSON,
+  DELETE_GROUPS_OF_ONE_PERSON,
+  GROUPS_TO_EMPTY,
+} from "../src/groups-of-one-person.js";
 
 const USER = "11111111-2222-3333-4444-555555555555";
 const cloud = vi.hoisted(() => ({
@@ -23,6 +27,9 @@ const cloud = vi.hoisted(() => ({
   places: 0 as number | Error,
   /** How many groups the member owns alone, or why the read fails. */
   ownGroups: 0 as number | Error,
+  /** The deleted groups of the member, and the ones that a preview adds. */
+  deletedGroups: [] as { app_id: string; id: string }[],
+  previewGroups: [] as { app_id: string; id: string }[],
   /** The region of each AWS client that the script made. */
   regions: [] as string[],
   /** Whether the member has a name, or why the read fails. */
@@ -94,6 +101,9 @@ vi.mock("pg", () => ({
         if (/app_groups/.test(text)) {
           if (cloud.ownGroups instanceof Error) throw cloud.ownGroups;
           expect(values[0]).toBe(USER);
+          if (text === DELETED_GROUPS_OF_PERSON) return { rows: cloud.deletedGroups };
+          if (text === GROUPS_TO_EMPTY)
+            return { rows: [...cloud.deletedGroups, ...cloud.previewGroups] };
           return { rows: [{ n: cloud.ownGroups }], rowCount: cloud.ownGroups };
         }
         if (/app_group_members/.test(text)) {
@@ -140,6 +150,8 @@ beforeEach(() => {
   cloud.views = 0;
   cloud.places = 0;
   cloud.ownGroups = 0;
+  cloud.deletedGroups = [];
+  cloud.previewGroups = [];
   cloud.regions = [];
   cloud.named = false;
   cloud.statements = [];
@@ -261,6 +273,46 @@ it("deletes the groups that the member owns alone, and says so before (ACCESS-11
   expect(out).toContain("DSQL platform.app_groups: 2 groups without other people");
   expect(out).toContain("deleted 2 groups without other people");
   expect(groupChanges()).toEqual([DELETE_GROUPS_OF_ONE_PERSON]);
+});
+
+describe("the files of the member's deleted groups", () => {
+  const [GONE, LIVING, OTHER_APP] = ["1", "2", "3"].map(
+    (n) => `set-${n.repeat(8)}-0000-4000-8000-000000000000`,
+  ) as [string, string, string];
+  const file = (app: string, group: string) => `apps/${app}/${group}/syncable/a`;
+  beforeEach(() => {
+    Object.assign(cloud, { finished: UPGRADED, running: [] });
+    cloud.keys = [file("todo", GONE), file("todo", LIVING), file("huddle", OTHER_APP)];
+    cloud.deletedGroups = [
+      { app_id: "todo", id: GONE },
+      { app_id: "huddle", id: OTHER_APP },
+      // No group's ID, so it names no folder.
+      { app_id: "todo", id: "set-everyone" },
+    ];
+    cloud.keys.push(file("todo", "set-everyone"));
+    // The preview names it, and somebody joins it before the deletion.
+    cloud.previewGroups = [{ app_id: "todo", id: LIVING }];
+  });
+
+  it("go in the same run, and only when the record says deleted (ACCESS-1190)", async () => {
+    const { out, status } = await run();
+    expect(status).toBe(0);
+    expect(out).toContain("S3 apps/todo/, files of deleted groups: 2 objects");
+    await vi.waitFor(() => expect(cloud.deleted).toHaveLength(2));
+    expect(cloud.deleted).toEqual([file("todo", GONE), file("huddle", OTHER_APP)]);
+  });
+
+  it("go for one app alone with --apps-only, without a change of a group", async () => {
+    expect((await run("--apps-only", "huddle")).status).toBe(0);
+    expect(cloud.deleted).toEqual([file("huddle", OTHER_APP)]);
+    expect(groupChanges()).toEqual([]);
+  });
+
+  it("stay while the member is not shut out", async () => {
+    cloud.listed = ["todo"];
+    expect((await run()).status).toBe(1);
+    expect(cloud.deleted).toEqual([]);
+  });
 });
 
 it("deletes no group while the member is not shut out, and for one app's files alone", async () => {

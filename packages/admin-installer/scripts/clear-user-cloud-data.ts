@@ -19,7 +19,8 @@
  * The user leaves the list of every group of every app (STA-625). A group that the
  * user owns stays with its entries when somebody else is on its list. A group without
  * anybody else is deleted as its owner would delete it. Its entries stay in the
- * database, and the next upload that needs the room deletes its files.
+ * database, no longer reachable. The files of every deleted group of the user go in
+ * the same run, and a second run finishes what a first one left.
  *
  * It runs as the AWS account's administrator, because no Starkeep identity may
  * delete a user's data: the admin role has no common-data access, and every
@@ -54,11 +55,15 @@ import {
   CLOUD_TABLES,
   COMMON_DATA_SCHEMA,
   DATA_GROUP,
+  GROUP_ID_PATTERN,
+  appSyncableObjectPrefix,
 } from "@starkeep/protocol-primitives";
 import { regionFromUserPoolId } from "../src/cognito-auth.js";
 import { requireAppDataMoved } from "../src/dsql-migrations/state.js";
 import {
   COUNT_GROUPS_OF_ONE_PERSON,
+  DELETED_GROUPS_OF_PERSON,
+  GROUPS_TO_EMPTY,
   DELETE_GROUPS_OF_ONE_PERSON,
 } from "../src/groups-of-one-person.js";
 
@@ -182,14 +187,36 @@ const PLACES = `FROM ${CLOUD_TABLES.appGroupMembers} WHERE user_id = $1`;
 
 const countPlaces = (client: pg.Client) => countOf(client, `SELECT count(*)::int AS n ${PLACES}`);
 
-async function countOf(client: pg.Client, statement: string): Promise<number> {
+const countOf = async (client: pg.Client, statement: string) =>
+  ((await rowsOfGroups(client, statement))[0]?.n ?? 0) as number;
+
+async function rowsOfGroups(
+  client: pg.Client,
+  statement: string,
+): Promise<Record<string, unknown>[]> {
   try {
-    return (await client.query(statement, [userId])).rows[0]?.n as number;
+    return (await client.query(statement, [userId])).rows;
   } catch (err) {
     // A cloud from before the groups has none.
-    if ((err as { code?: unknown }).code === "42P01") return 0;
+    if ((err as { code?: unknown }).code === "42P01") return [];
     throw err;
   }
+}
+
+/** The files of the groups that `statement` names, by app. */
+async function filesOfGroups(
+  client: pg.Client,
+  s3: S3Client,
+  statement: string,
+): Promise<Map<string, string[]>> {
+  const files = new Map<string, string[]>();
+  for (const row of await rowsOfGroups(client, statement)) {
+    const [app, group] = [String(row.app_id), String(row.id)];
+    if ((appsOnly && app !== appsOnly) || !GROUP_ID_PATTERN.test(group)) continue;
+    const keys = await s3Keys(s3, appSyncableObjectPrefix(app, group));
+    if (keys.length > 0) files.set(app, [...(files.get(app) ?? []), ...keys]);
+  }
+  return files;
 }
 
 /** Whether an admin typed a name for the user's person. */
@@ -252,6 +279,7 @@ async function main(): Promise<void> {
   let places = 0;
   let ownGroups = 0;
   let named = false;
+  let ofGroups: Map<string, string[]>;
   const client = await connect();
   try {
     if (!appsOnly) {
@@ -292,6 +320,14 @@ async function main(): Promise<void> {
         );
     }
 
+    ofGroups = await filesOfGroups(
+      client,
+      s3,
+      appsOnly ? DELETED_GROUPS_OF_PERSON : GROUPS_TO_EMPTY,
+    );
+    for (const [app, keys] of ofGroups)
+      console.log(`S3 apps/${app}/, files of deleted groups: ${keys.length} objects`);
+
     if (!APPLY) {
       console.log("\nDry run. Pass --yes to delete.");
       return;
@@ -310,6 +346,8 @@ async function main(): Promise<void> {
       const out = await client.query(DELETE_GROUPS_OF_ONE_PERSON, [userId, Date.now()]);
       console.log(`deleted ${out.rowCount} groups without other people`);
     }
+    // Again, because a list that grew since the preview keeps its group and the files.
+    ofGroups = await filesOfGroups(client, s3, DELETED_GROUPS_OF_PERSON);
     for (const { table } of tables) {
       const out = await client.query(`DELETE FROM ${quoted(table)} WHERE user_id = $1`, [userId]);
       console.log(`deleted ${out.rowCount} rows from ${table}`);
@@ -332,11 +370,13 @@ async function main(): Promise<void> {
       `deleted ${commonData.length - refused} of ${commonData.length} objects under common-data/${userId}/ and shared/${userId}/`,
     );
   }
-  for (const [app, keys] of apps) {
+  const ofApps = [
+    ...[...apps].map(([app, keys]) => ({ app, keys, where: `under apps/${app}/${userId}/` })),
+    ...[...ofGroups].map(([app, keys]) => ({ app, keys, where: `of deleted groups in ${app}` })),
+  ];
+  for (const { app, keys, where } of ofApps) {
     const refused = await deleteKeys(s3, keys);
-    console.log(
-      `deleted ${keys.length - refused} of ${keys.length} objects under apps/${app}/${userId}/`,
-    );
+    console.log(`deleted ${keys.length - refused} of ${keys.length} objects ${where}`);
     if (refused > 0) {
       console.log(`  Rerun with --apps-only ${app} as a principal tagged starkeep:appId=${app}.`);
     }

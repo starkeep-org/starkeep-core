@@ -18,7 +18,9 @@ import { EVERYONE_SET_ID, SHARED_FILES_MAX_BYTES } from "@starkeep/protocol-prim
 import { DsqlSharedFiles } from "@starkeep/storage-aurora-dsql";
 import {
   COUNT_GROUPS_OF_ONE_PERSON,
+  DELETED_GROUPS_OF_PERSON,
   DELETE_GROUPS_OF_ONE_PERSON,
+  GROUPS_TO_EMPTY,
 } from "../../../../src/groups-of-one-person.js";
 import { sharedFileKey } from "../../src/app-shared-files.js";
 import { removeFilesOfDeletedGroups } from "../../src/deleted-group-files.js";
@@ -379,6 +381,9 @@ describe("the groups of a person whose account is gone", () => {
     const other = id(8);
     done(await ask("nora", "POST", "/groups", { id: DIARY }));
     done(await ask("olga", "POST", "/groups", { id: other }, GROUPS_ALONE));
+    // A deleted group of somebody else is none of this person's.
+    done(await ask("nora", "POST", "/groups", { id: id(9) }));
+    done(await ask("nora", "DELETE", `/${id(9)}`));
     // A right that this code does not know still belongs to somebody.
     await cloud.database.query(
       `UPDATE platform.app_group_members SET can = 'admire' WHERE group_id = $1`,
@@ -396,7 +401,16 @@ describe("the groups of a person whose account is gone", () => {
       );
     }
     expect(await living()).toHaveLength(4);
+    const named = async (statement: string) =>
+      (await cloud.database.query<{ app_id: string; id: string }>(statement, ["olga"])).rows
+        .map((row) => `${row.app_id} ${row.id}`)
+        .sort();
+    const own = [`${BOTH} ${GARDEN}`, `${GROUPS_ALONE} ${other}`].sort();
+    expect(await named(DELETED_GROUPS_OF_PERSON)).toEqual([]);
+    expect(await named(GROUPS_TO_EMPTY)).toEqual(own);
     expect(await clearAccount("olga")).toBe(2);
+    expect(await named(DELETED_GROUPS_OF_PERSON)).toEqual(own);
+    expect(await named(GROUPS_TO_EMPTY)).toEqual(own);
     expect(await living()).toEqual([`${BOTH} ${TRIP}`, `${BOTH} ${DIARY}`].sort());
     expect(await clearAccount("rita")).toBe(0);
     expect(await living()).toHaveLength(2);
