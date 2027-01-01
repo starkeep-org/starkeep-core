@@ -1255,6 +1255,11 @@ async function openCopy(
   // A follower learns the copy is open from the leader's answer; until then
   // its calls go online.
   channel.postMessage({ kind: "hello", declaration } satisfies Relay);
+  // A tab that holds the copy may say nothing, as one that the browser suspended
+  // or one with an earlier release of this package.
+  void later(RELAY_TIMEOUT_MS).then(() => {
+    if (!leader) ready.settle();
+  });
 
   const data: OfflineData = {
     async fetch(path, init) {
