@@ -53,10 +53,7 @@ import {
 import { answerRowRequest } from "../../packages/common-data-api/src/app-syncable/row-requests.js";
 import { flatOrderDeprecation } from "../../packages/common-data-api/src/query/order-deprecation.js";
 import { appFileListingJson } from "../../packages/common-data-api/src/app-syncable/file-listing.js";
-import {
-  rowRequestRefusal,
-  type RowWriteResponse,
-} from "../../packages/common-data-api/src/app-syncable/row-write-response.js";
+import { rowRequestRefusal } from "../../packages/common-data-api/src/app-syncable/row-write-response.js";
 import {
   planMetadataQuery,
   type CommonDataQueryPlan,
@@ -4287,7 +4284,10 @@ function json(res: import("node:http").ServerResponse, body: unknown) {
 }
 
 /** Send the answer to a request for an app's rows, with the status that it chose. */
-function sendRowAnswer(res: import("node:http").ServerResponse, answer: RowWriteResponse) {
+function sendRowAnswer(
+  res: import("node:http").ServerResponse,
+  answer: { readonly status: number; readonly body: unknown },
+) {
   res.statusCode = answer.status;
   json(res, answer.body);
 }
