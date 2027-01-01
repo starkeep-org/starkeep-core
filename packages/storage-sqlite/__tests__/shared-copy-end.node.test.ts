@@ -168,6 +168,28 @@ it("holds no name of a lost app beside the names of another app", () => {
   }
 });
 
+it("holds no refused change of a lost set beside the refused changes of another app", () => {
+  installShared(db, [sharedTable("todos", "everyone", true)], "other");
+  const add = db.prepare(
+    `INSERT INTO platform_app_shared_refusals
+       (id, app_id, set_id, table_name, key_json, changes_json, code, refused_at)
+     VALUES (?, ?, ?, 'todos', '{}', ?, 'not-author', '2027-01-01T00:00:00.000Z')`,
+  );
+  const stays = () =>
+    db.prepare("SELECT * FROM platform_app_shared_refusals WHERE app_id = 'other'").all();
+  for (let round = 1; round <= 20; round += 1) {
+    for (let n = 0; n < 120; n += 1) {
+      const [app, word] = n % 2 === 0 ? [APP, "Zucchini"] : ["other", "Stays"];
+      const title = `${word} ${"n".repeat((n * 131 * round) % 1500)}`;
+      add.run(`${(n * 7919 * round) % 10007}-${round}-${n}`, app, SET, JSON.stringify({ title }));
+    }
+    const before = stays();
+    take({ member: [], sets: [] });
+    expect(left(), `round ${round}`).toEqual([]);
+    expect(stays()).toEqual(before);
+  }
+});
+
 it("keeps a waiting change to the letter when the entries around it leave", async () => {
   const anna = entriesOf(db, { personId: "anna", mayDeleteAny: false });
   await anna.insertRow("todos", { id: "9", title: "Eggs", done: true, size: 7 });
