@@ -135,12 +135,13 @@ export function takePeople(
     storePerson(db, set, person);
     changed ||= !same;
   }
-  for (const { id, place } of before.values()) {
+  for (const { id, name, place } of before.values()) {
     // An author whom the question did not name keeps the name from before.
     if (place === null) continue;
     changed = true;
     if (authorsInCopy(db, set, id).length > 0) {
-      storePerson(db, set, { id, name: null, place: null, answered: false });
+      // The name stays until the next question has an answer about it.
+      storePerson(db, set, { id, name, place: null, answered: false });
     } else {
       const query = qb
         .deleteFrom(LOCAL_TABLES.appSharedPeople)
