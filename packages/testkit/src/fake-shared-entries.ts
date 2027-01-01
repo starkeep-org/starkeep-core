@@ -168,6 +168,11 @@ export async function createFakeSharedEntries() {
           oneByOne(async () => (await entries()).deleteRow(...args)),
       };
     },
-    close: () => pg.close(),
+    /** PGlite's `close` sets the process's exit code to 0, which would hide a failed test. */
+    close: async () => {
+      const { exitCode } = process;
+      await pg.close();
+      process.exitCode = exitCode;
+    },
   };
 }
