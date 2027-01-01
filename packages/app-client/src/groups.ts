@@ -15,12 +15,19 @@
  * A text that is no group's ID gets the answer `no-group`, and no request leaves.
  * Groups need the app in the cloud. On a computer, every other call reports
  * `cloudRequired`.
+ *
+ * A browser can keep a copy of a group's tables with `"offline": true`. Your page
+ * calls the same functions from `@starkeep/app-client/browser/shared-data`. The copy
+ * answers `listGroups` and every call for entries. A call that changes a group goes
+ * to your app's data proxy and throws without a connection, as `fetch` does. The
+ * copy then syncs within seconds, and `onEntries` tells the page when the list is new.
  */
 import { ALL_GROUPS_ID, type AppGroup, type GroupRight } from "@starkeep/protocol-primitives";
 import {
   call,
   groupPath,
   readPage,
+  type CopyCaller,
   type SharedDataCaller,
   type SharedDataResult,
   type SharedEntry,
@@ -31,8 +38,8 @@ export { isGroupId, newGroupId } from "./group-id";
 export type { AppGroup, GroupRight };
 
 const GROUPS = `/app-data/sets/${ALL_GROUPS_ID}`;
-/** The person who asks, for a call that names its group itself. */
-type Person = Omit<SharedDataCaller, "group">;
+/** The person who asks, or the page's copy, for a call that names its group itself. */
+type Person = Omit<SharedDataCaller, "group"> | Omit<CopyCaller, "group">;
 
 /** Every group that the person owns, writes in or reads, in one request. */
 export async function listGroups(
@@ -44,19 +51,40 @@ export async function listGroups(
   );
 }
 
+/** An entry that a new group starts with, such as the one that holds its name. */
+export interface FirstEntry {
+  readonly table: string;
+  readonly row: Readonly<Record<string, unknown>>;
+}
+
 /**
- * Create a group with an ID of `newGroupId`. The signed-in person becomes
- * its owner. After a lost answer, send the same ID again: you get the same group.
+ * Create a group with an ID of `newGroupId`. The signed-in person becomes its
+ * owner. After a lost answer, send the same request again: you get the same group.
+ *
+ * Nobody ever sees the group without its first entries, of which it takes up to
+ * 20. Name every column of a row, as for `putSharedEntry`.
  */
 export async function createGroup(
   appId: string,
   id: string,
   caller: Person,
+  { entries = [] }: { entries?: readonly FirstEntry[] } = {},
 ): Promise<SharedDataResult<AppGroup>> {
-  const read = (body: unknown) => (body as { group: AppGroup }).group;
-  return knowsGroups(
-    await call(appId, GROUPS, person(caller), read, { method: "POST", body: { id } }),
+  const body = { id, ...(entries.length > 0 ? { entries } : {}) };
+  const read = (answer: unknown) => answer as { group: AppGroup; entries?: number };
+  const created = knowsGroups(
+    await call(appId, GROUPS, person(caller), read, { method: "POST", body }),
   );
+  if (!created.ok) return created;
+  const { group, entries: stored = 0 } = created.value;
+  if (stored === entries.length) return { ok: true, value: group };
+  return {
+    ok: false,
+    cloudRequired: false,
+    reason: "other",
+    status: 200,
+    error: "The cloud created the group without its first entries. Its Starkeep needs an update.",
+  };
 }
 
 /**
@@ -119,7 +147,7 @@ export async function listEntriesOfAllGroups(
 const memberPath = (group: string, personId: string) =>
   `${groupPath(group)}/members/${encodeURIComponent(personId)}`;
 
-const person = (caller: SharedDataCaller): SharedDataCaller => ({ ...caller, group: undefined });
+const person = (caller: Person) => ({ ...caller, group: undefined });
 
 /** The answer, with the reason why a cloud has no address for groups. */
 function knowsGroups<T>(result: SharedDataResult<T>): SharedDataResult<T> {

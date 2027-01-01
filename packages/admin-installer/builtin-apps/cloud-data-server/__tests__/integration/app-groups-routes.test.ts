@@ -478,6 +478,51 @@ describe("the owner of a group", () => {
     expect(await titles("nora", TRIP)).toBe(404);
   });
 
+  it("creates a group with its first entries, which nobody else ever lacks (APP-DATA-1300)", async () => {
+    const first = [
+      { table: "comments", row: { id: "name", title: "Diary" } },
+      { table: "tasks", row: { id: "t1", title: "Write" } },
+    ];
+    const created = await ask("nora", "POST", "/groups", { id: DIARY, entries: first });
+    expect(created).toMatchObject({ status: 200, body: { group: { id: DIARY }, entries: 2 } });
+    const named = { rows: [{ id: "name", title: "Diary", created_by: "nora" }] };
+    expect((await ask("nora", "GET", `/${DIARY}/db/comments`)).body).toMatchObject(named);
+
+    // The database fails before the last step, and the same request completes the group.
+    const late = { id: LATE, entries: first };
+    await cloud.without(/^insert into "platform"\."app_groups"/, async () => {
+      expect((await ask("nora", "POST", "/groups", late)).status).toBe(503);
+    });
+    expect(await groupsOf("nora")).toEqual([DIARY]);
+    expect(await ask("nora", "GET", `/${LATE}/db/tasks`)).toEqual(NOT_FOUND);
+    done(await ask("nora", "POST", "/groups", late));
+    done(await ask("nora", "POST", "/groups", late));
+    expect(await titles("nora", LATE)).toEqual(["Write"]);
+  });
+
+  it("stores no first entry in a group of somebody else, or of another form (APP-DATA-1301)", async () => {
+    const entries = [{ table: "tasks", row: { id: "t1", title: "Nora was here" } }];
+    done(await ask("olga", "POST", "/groups", { id: GARDEN }));
+    done(await ask("olga", "DELETE", `/${GARDEN}`));
+    const before = await everything();
+    for (const taken of [TRIP, GARDEN]) {
+      const answer = await ask("nora", "POST", "/groups", { id: taken, entries });
+      expect(answer).toMatchObject({ status: 409, body: { code: "group-exists" } });
+    }
+    for (const wrong of [
+      "tasks",
+      [{ table: "tasks" }],
+      [{ table: "tasks", row: [] }],
+      [{ table: "unknown", row: { id: "1" } }],
+      [{ table: "labels", row: { id: "1" } }],
+      Array.from({ length: 21 }, (_, n) => ({ table: "tasks", row: { id: `${n}` } })),
+    ]) {
+      const answer = await ask("nora", "POST", "/groups", { id: DIARY, entries: wrong });
+      expect(answer.status, JSON.stringify(wrong)).toBe(400);
+    }
+    expect(await everything()).toEqual(before);
+  });
+
   it("is missed by nobody while the account has no app (ACCESS-960)", async () => {
     await cloud.allow("olga", [OTHER_APP]);
     expect(await groupsOf("will")).toEqual([TRIP]);

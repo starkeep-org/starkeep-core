@@ -297,6 +297,9 @@ type Relay =
  */
 const COPY_PATHS = /^\/*(app-data\/db\/[^/?#]+|app-data\/sets|data\/(records|labels))([/?#]|$)/;
 
+/** A group of app shared data, or its people. A change there leaves the copy's list old. */
+const GROUP_LISTS = /^\/*app-data\/sets\/[^/?#]+(\/members\/[^/?#]+)?$/;
+
 function toResponse(answer: OfflineAnswer): Response {
   return new Response(JSON.stringify(answer.body), {
     status: answer.status,
@@ -948,9 +951,18 @@ async function openCopy(
     void freshRound();
   }
 
-  function soon(): void {
+  /** One sync for everything that a person does within two seconds. */
+  function soon(sync: () => Promise<unknown> = round): void {
     if (roundTimer) clearTimeout(roundTimer);
-    roundTimer = setTimeout(() => void round(), ROUND_AFTER_WRITE_MS);
+    roundTimer = setTimeout(() => void sync(), ROUND_AFTER_WRITE_MS);
+  }
+
+  /** A sync in the tab that holds the copy, this one or another. */
+  async function syncAnywhere(): Promise<SyncOutcome | "not-leader"> {
+    if (leader) return freshRound();
+    // Own rows and common records need no answer here: the leader's timed rounds send them.
+    if (!keepsShared() || !shown || closed || ending || !copyOpen()) return "not-leader";
+    return relaySync();
   }
 
   /** Whether a tab holds the copy open, as far as this tab knows. */
@@ -1314,7 +1326,13 @@ async function openCopy(
       if (!COPY_PATHS.test(path)) return online(path, init);
       const request = await toOfflineRequest(path, init);
       const answer = await localAnswer(request);
-      return answer ? toResponse(answer) : online(path, init);
+      if (answer) return toResponse(answer);
+      const response = await online(path, init);
+      // Several changes of a group in a row share one sync.
+      if (response.ok && writes(request) && GROUP_LISTS.test(path) && keepsShared()) {
+        soon(syncAnywhere);
+      }
+      return response;
     },
     get status() {
       return status;
@@ -1326,12 +1344,7 @@ async function openCopy(
     get persisted() {
       return persisted;
     },
-    async sync() {
-      if (leader) return freshRound();
-      // Own rows and common records need no answer here: the leader's timed rounds send them.
-      if (!keepsShared() || !shown || closed || ending || !copyOpen()) return "not-leader";
-      return relaySync();
-    },
+    sync: syncAnywhere,
     async signOut(opts = {}) {
       const discardPending = opts.discardPending === true;
       if (leader) return signOutAnswer(options, userId, await wipe(discardPending, true));

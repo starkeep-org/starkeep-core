@@ -77,7 +77,10 @@ const GAME = [
 ];
 const shared = { in: "everyone" as const, changeBy: "everyone" as const, columns: GAME };
 
-/** An app whose users keep entries together and that has nothing else. `messages` stays in the cloud. */
+/**
+ * An app whose users keep entries together and that has nothing else. `messages`
+ * stays in the cloud, and the entries of `tasks` belong to groups.
+ */
 export const LEAGUE_MANIFEST = {
   id: "league",
   name: "League",
@@ -89,6 +92,7 @@ export const LEAGUE_MANIFEST = {
       tables: [
         { ...shared, name: "games", offline: true },
         { ...shared, name: "messages" },
+        { ...shared, name: "tasks", in: "groups" as const, offline: true },
       ],
     },
     offline: { replica: true },

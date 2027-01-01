@@ -138,6 +138,20 @@ export async function listGroups(
   });
 }
 
+/** Whether a group of the app has the ID, or had it before its deletion. */
+export async function isGroupIdTaken(
+  client: DatabaseClient,
+  { appId, groupId }: GroupName,
+): Promise<boolean> {
+  const query = postgresCompiler
+    .selectFrom(GROUPS)
+    .select("id")
+    .where("app_id", "=", appId)
+    .where("id", "=", groupId)
+    .compile();
+  return (await run(client, "groups.taken", query)).length > 0;
+}
+
 /**
  * Create the group, or answer the one that an earlier request of the same person
  * created. Null means that another group has the ID, or had it.

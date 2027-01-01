@@ -3,7 +3,7 @@
  * below `/apps/<app>/app-data/sets`, beside those of `app-shared-data.ts`:
  *
  * - `GET /groups` lists the groups of the person, and `POST /groups` creates one
- *   with the ID that the app picked.
+ *   with the ID that the app picked, and with its first entries.
  * - `GET /groups/db/<table>` reads one table over all groups of the person.
  * - `DELETE /<group>` deletes the group.
  * - `PUT` and `DELETE /<group>/members/<person>` give and take a right.
@@ -49,13 +49,19 @@ import {
   answerSetRequest,
   noting,
   refusalOf,
+  sharedEntries,
   type SetConnections,
   type SetRequestInput,
   type SharedTables,
 } from "./app-shared-data.js";
 import { fileRequestOf, removeFilesWithGroup } from "./app-shared-files.js";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
-import type { GroupScope, GroupsScope, SetScope } from "./request-scope.js";
+import {
+  decideNewGroup,
+  type GroupScope,
+  type GroupsScope,
+  type SetScope,
+} from "./request-scope.js";
 
 const notFound = () => clientErr("Not found", 404);
 
@@ -83,12 +89,15 @@ export async function answerSharedDataRequest(
 const tableOf = (rest: string) => /^\/db\/([A-Za-z0-9_-]+)$/.exec(rest)?.[1] ?? null;
 
 async function answerGroups(
-  { appId, personId }: GroupsScope,
+  scope: GroupsScope,
   rest: string,
   { method, query, body }: SetRequestInput,
-  { openPlatform }: SetConnections,
-  { client, namespace }: SharedTables,
+  connections: SetConnections,
+  tables: SharedTables,
 ): Promise<APIGatewayResponse> {
+  const { appId, personId } = scope;
+  const { openPlatform } = connections;
+  const { client, namespace } = tables;
   if (rest === "" && method === "GET") {
     return overTheLists(async () =>
       ok({ groups: await listGroups(await openPlatform(), appId, personId) }),
@@ -99,9 +108,18 @@ async function answerGroups(
     if (typeof groupId !== "string" || !GROUP_ID_PATTERN.test(groupId)) {
       return clientErr('id is "set-" with a random UUID in lower case', 400);
     }
+    const first = firstEntriesOf(body);
+    if (!first) return clientErr(FIRST_ENTRIES_WRONG, 400);
     return overTheLists(async () => {
-      const group = await createGroup(await openPlatform(), { appId, groupId }, personId);
-      return group ? ok({ group }) : clientErr("Pick another id", 409, GROUP_EXISTS);
+      const platform = await openPlatform();
+      // The group comes last, so nobody ever sees it without its first entries. A
+      // request that failed before leaves entries that the next one stores again.
+      const place = first.length > 0 ? await decideNewGroup(scope, groupId, platform) : null;
+      const refusal = place && (await storeFirst(place, first, connections, tables));
+      if (refusal) return refusal;
+      const group = await createGroup(platform, { appId, groupId }, personId);
+      if (!group) return clientErr("Pick another id", 409, GROUP_EXISTS);
+      return ok({ group, entries: first.length });
     });
   }
   const table = tableOf(rest);
@@ -118,6 +136,44 @@ async function answerGroups(
       return refusal;
     }
   });
+}
+
+/** How many entries a request can give a new group. */
+const FIRST_ENTRIES_MAX = 20;
+const FIRST_ENTRIES_WRONG = `entries is a list of at most ${FIRST_ENTRIES_MAX} objects with "table" and "row"`;
+
+interface FirstEntry {
+  readonly table: string;
+  readonly row: Record<string, unknown>;
+}
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isFirstEntry = (value: unknown): value is FirstEntry & Record<string, unknown> =>
+  isObject(value) && typeof value["table"] === "string" && isObject(value["row"]);
+
+/** The first entries that the request names, or null when they have another form. */
+function firstEntriesOf(body: string): readonly FirstEntry[] | null {
+  const entries = fieldOf(body, "entries") ?? [];
+  if (!Array.isArray(entries) || entries.length > FIRST_ENTRIES_MAX) return null;
+  return entries.every(isFirstEntry) ? entries : null;
+}
+
+/** Store the first entries of a group that nobody can see yet. Null without a refusal. */
+async function storeFirst(
+  place: GroupScope,
+  first: readonly FirstEntry[],
+  { clock }: SetConnections,
+  { client, namespace }: SharedTables,
+): Promise<APIGatewayResponse | null> {
+  const entries = sharedEntries(place, client, namespace, await clock(client, place));
+  try {
+    for (const { table, row } of first) await entries.insertRow(table, row);
+    return null;
+  } catch (err) {
+    const refusal = refusalOf(err, client);
+    if (!refusal) throw err;
+    return refusal;
+  }
 }
 
 async function answerGroup(

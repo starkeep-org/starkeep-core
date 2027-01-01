@@ -121,8 +121,8 @@ export interface SetConnections extends FileConnections {
   openApp(): Promise<DatabaseClient>;
   /** A connection of Starkeep Drive with no user, for the names. */
   openPlatform(): Promise<DatabaseClient>;
-  /** The clock of the set in this container. */
-  clock(client: DatabaseClient): Promise<HLCClock>;
+  /** The clock of a set in this container. */
+  clock(client: DatabaseClient, scope: SetScope | GroupScope): Promise<HLCClock>;
 }
 
 export async function answerSetRequest(
@@ -214,7 +214,7 @@ export async function answerEntries(
   connections: SetConnections,
   { client, namespace }: SharedTables,
 ): Promise<APIGatewayResponse> {
-  const entries = sharedEntries(scope, client, namespace, await connections.clock(client));
+  const entries = sharedEntries(scope, client, namespace, await connections.clock(client, scope));
   try {
     const answer = await answerRowRequest(entries, table, {
       method: input.method,

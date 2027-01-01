@@ -24,6 +24,7 @@ import {
 } from "../../../testkit/src/fake-notice-broker.js";
 import {
   createFakeSharedEntries,
+  type FakeGroup,
   type FakeSharedEntries,
 } from "../../../testkit/src/fake-shared-entries.js";
 import {
@@ -42,6 +43,8 @@ const NOTICE_KEY = "browser-test-ticket-key";
 const NOTICE_PREFIX = "sktest";
 const seedClock = createHLCClock({ nodeId: "stand-in-cloud-seed" });
 let server: Server;
+/** Where the data proxy of the league's server takes a new group. */
+const GROUPS_OF_LEAGUE = `/apps/${LEAGUE_MANIFEST.id}/api/local-data/app-data/sets/groups`;
 
 export default async function setup() {
   /** The member the session probe names, who also signs the browser's exchanges. */
@@ -324,14 +327,16 @@ export default async function setup() {
       let body = "";
       req.on("data", (c) => (body += c));
       req.on("end", () => {
-        const { person, op, table, key, values } = JSON.parse(body) as {
+        const { person, op, table, key, values, group } = JSON.parse(body) as {
           person: string;
+          group?: string;
           op: "add" | "change" | "remove";
           table: string;
           key: Record<string, unknown>;
           values?: Record<string, unknown>;
         };
-        const as = entries.as(LEAGUE_MANIFEST.id, { personId: person, mayDeleteAny: false });
+        const writer = { personId: person, mayDeleteAny: false };
+        const as = entries.as(LEAGUE_MANIFEST.id, writer, group);
         const done =
           op === "add"
             ? as.add(table, { ...key, ...values })
@@ -346,10 +351,25 @@ export default async function setup() {
       return;
     }
     if (url.pathname === "/__stand-in-cloud/entries") {
-      const as = entries.as(LEAGUE_MANIFEST.id, { personId: member, mayDeleteAny: false });
+      const as = entries.as(
+        LEAGUE_MANIFEST.id,
+        { personId: member, mayDeleteAny: false },
+        url.searchParams.get("group") ?? undefined,
+      );
       void as
         .list(url.searchParams.get("table") ?? "games")
         .then((found) => json(200, { entries: found }));
+      return;
+    }
+    // The league's groups with their people, as their owners set them in another browser.
+    if (url.pathname === "/__stand-in-cloud/groups" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const { groups } = JSON.parse(body) as { groups: FakeGroup[] };
+        entries.groups.set(LEAGUE_MANIFEST.id, groups);
+        json(200, {});
+      });
       return;
     }
     if (url.pathname === "/__stand-in-cloud/hold-keys" && req.method === "POST") {
@@ -450,6 +470,17 @@ export default async function setup() {
     }
     // The app's data proxy, which these tests reach only for a route the copy
     // leaves online.
+    if (url.pathname === GROUPS_OF_LEAGUE && req.method === "POST" && !offline) {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const group = { id: (JSON.parse(body) as { id: string }).id, owner: member, people: [] };
+        const others = entries.groups.get(LEAGUE_MANIFEST.id) ?? [];
+        entries.groups.set(LEAGUE_MANIFEST.id, [...others, group]);
+        json(200, { group: { ...group, can: "owner" } });
+      });
+      return;
+    }
     if (/^\/apps\/(dice|todo|league)\/api\/local-data\//.test(url.pathname)) {
       proxied++;
       return json(503, { error: "the data proxy" });

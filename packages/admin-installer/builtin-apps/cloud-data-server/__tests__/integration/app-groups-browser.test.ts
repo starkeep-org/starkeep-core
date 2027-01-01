@@ -200,6 +200,40 @@ describe("a person's groups in the browser", () => {
     expect(will.shared!.waiting()).toBe(0);
   });
 
+  it("answer a join, a subquery and a count from one group alone, as the cloud does", async () => {
+    // Both groups have a task "1", and only one has a comment on it.
+    const comment = { row: { id: "2", title: "Which bulbs?", state: "1" } };
+    done(await ask("olga", "POST", `/${GARDEN}/db/comments`, comment));
+    const will = await copyOf("will");
+    await sync(will);
+    const ofTask = { "comments.state": { eq: { col: "tasks.id" } } };
+    const forms = {
+      join: {
+        join: [{ table: "comments", kind: "left", on: ofTask }],
+        select: "title,comments.title",
+      },
+      exists: { where: { exists: [{ table: "comments", where: ofTask }] } },
+      in: { where: { id: { in: { table: "comments", select: "comments.state" } } } },
+      count: { aggregate: { n: { fn: "count" } } },
+    };
+    for (const [form, params] of Object.entries(forms)) {
+      const answers = [];
+      for (const group of [TRIP, GARDEN]) {
+        const query = Object.entries(params).map(([name, value]): [string, string] => [
+          name,
+          typeof value === "string" ? value : JSON.stringify(value),
+        ]);
+        const path = `${group}/db/tasks?${new URLSearchParams(query)}`;
+        const { status, body } = await ask("will", "GET", `/${path}`);
+        expect(status, `${form}: ${JSON.stringify(body)}`).toBe(200);
+        expect((await offline(will, "GET", path))!.body, form).toEqual(body);
+        answers.push(JSON.stringify(body));
+      }
+      if (form !== "count") expect(answers[0], form).not.toContain("bulbs");
+      if (form !== "count") expect(answers[0], form).not.toEqual(answers[1]);
+    }
+  });
+
   it("keep a table to its own kind of address", async () => {
     const will = await copyOf("will");
     await sync(will);

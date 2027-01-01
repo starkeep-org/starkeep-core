@@ -13,10 +13,15 @@ import {
 import {
   addSharedEntry,
   changeSharedEntry,
+  createGroup,
+  listEntriesOfAllGroups,
+  listGroups,
   listPeople,
   listRefusedChanges,
   listSharedEntries,
+  setGroupMember,
 } from "../../src/browser/shared-data.js";
+import { newGroupId } from "../../src/group-id.js";
 import { rememberedMember, withStore } from "../../src/browser/store.js";
 import type { OfflineManifest } from "../../src/browser/manifest.js";
 import { LEAGUE_MANIFEST } from "./fixture.js";
@@ -103,7 +108,8 @@ const inCloud = (
   name: string,
   values?: Record<string, unknown>,
   table = "games",
-) => control("entries", { person, op, table, key: { id: id(name) }, values });
+  group?: string,
+) => control("entries", { person, op, table, key: { id: id(name) }, values, group });
 async function cloudTitles(): Promise<unknown[]> {
   const res = await fetch("/__stand-in-cloud/entries");
   const { entries } = (await res.json()) as { entries: Record<string, unknown>[] };
@@ -162,6 +168,7 @@ afterEach(async () => {
   await control("offline", { offline: false });
   await control("account-apps", { apps: "all" });
   await control("fail-exchanges", { count: 0 });
+  await control("groups", { groups: [] });
   await control("sign-outs", {});
   await control("signed-in", { signedIn: true });
   for (const client of open) client.close();
@@ -433,6 +440,109 @@ describe("what leaves the browser", () => {
     shut(copy);
     await until(async () => (await bytesOf(SAM)).includes(`Final ${run}`));
     expect(await bytesOf(SAM)).not.toContain(secret);
+  });
+});
+
+describe("the groups of a person", () => {
+  let trip = "";
+  let garden = "";
+  const TRIP_TASK = "Book hotel";
+  beforeEach(async () => {
+    [trip, garden] = [newGroupId(), newGroupId()];
+    await kimShares("write");
+    await inCloud(KIM, "add", "1", { title: `${TRIP_TASK} ${run}` }, "tasks", trip);
+    await inCloud(SAM, "add", "1", { title: "Buy seeds" }, "tasks", garden);
+  });
+
+  /** Kim's group, in which Sam has this right or none, and Sam's own one. */
+  const kimShares = (can: "read" | "write" | null) =>
+    control("groups", {
+      groups: [
+        { id: trip, owner: KIM, people: can === null ? [] : [{ id: SAM, can }] },
+        { id: garden, owner: SAM, people: [] },
+      ],
+    });
+  const tasks = async (copy: OfflineData, group: string) => {
+    const answer = await listSharedEntries(APP, "tasks", { copy, group });
+    return answer.ok ? answer.value.entries.map(({ title }) => title) : answer;
+  };
+  const rename = (copy: OfflineData, group: string, title: string) =>
+    changeSharedEntry(APP, "tasks", { id: id("1") }, { title }, { copy, group });
+  const tasksInCloud = async (group: string, person: string) => {
+    await control("member", { userId: person });
+    const res = await fetch(`/__stand-in-cloud/entries?table=tasks&group=${group}`);
+    await control("member", { userId: SAM });
+    return ((await res.json()) as { entries: { title: string }[] }).entries.map((e) => e.title);
+  };
+
+  it("open and change without a connection, with the rights and the names (APP-DATA-1236, APP-DATA-1237, APP-DATA-1238)", async () => {
+    shut(await readyPage());
+    await control("offline", { offline: true });
+    const copy = await readyPage({ fetch: noNetwork });
+    expect(await listGroups(APP, { copy })).toMatchObject({
+      value: expect.arrayContaining([
+        { id: trip, can: "write", owner: KIM, people: [{ id: SAM, can: "write" }] },
+        { id: garden, can: "owner", owner: SAM, people: [] },
+      ]) as unknown,
+    });
+    expect(await listPeople(APP, { copy, group: trip }, { ids: [KIM] })).toMatchObject({
+      value: [{ id: KIM, name: "Kim" }],
+    });
+    const all = await listEntriesOfAllGroups(APP, "tasks", { copy });
+    expect(all.ok && all.value.entries.map((e) => [e.group_id, e.created_by]).sort()).toEqual(
+      [
+        [trip, KIM],
+        [garden, SAM],
+      ].sort(),
+    );
+    expect(await rename(copy, trip, "Book a cabin")).toMatchObject({ ok: true });
+    expect(await tasks(copy, garden)).toEqual(["Buy seeds"]);
+    // A change of the group itself needs the cloud.
+    await expect(setGroupMember(APP, garden, KIM, "read", { copy })).rejects.toThrow();
+    await expect(createGroup(APP, newGroupId(), { copy })).rejects.toThrow();
+    expect(copy.pendingChanges()).toBe(1);
+
+    await control("offline", { offline: false });
+    await copy.sync();
+    await inStep(copy);
+    expect(await tasksInCloud(trip, KIM)).toEqual(["Book a cabin"]);
+  });
+
+  it("leave the browser when the owner takes the person off, and no other group leaves (ACCESS-1242)", async () => {
+    const copy = await readyPage();
+    await until(async () => (await bytesOf(SAM)).includes(`${TRIP_TASK} ${run}`));
+    await control("offline", { offline: true });
+    await rename(copy, trip, "Lost");
+    await rename(copy, garden, "Kept");
+    await kimShares(null);
+    await control("offline", { offline: false });
+    await copy.sync();
+    await inStep(copy);
+    const groups = await listGroups(APP, { copy });
+    expect(groups.ok && groups.value.map((group) => group.id)).toEqual([garden]);
+    expect(await tasks(copy, trip)).toMatchObject({ ok: false });
+    expect(await tasks(copy, garden)).toEqual(["Kept"]);
+    expect(await tasksInCloud(trip, KIM)).toEqual([`${TRIP_TASK} ${run}`]);
+    shut(copy);
+    expect(await bytesOf(SAM)).not.toContain(TRIP_TASK);
+  });
+
+  it("show several new groups after one sync in every tab", async () => {
+    const leader = await readyPage();
+    const copy = await readyPage();
+    await inStep(leader);
+    const since = Date.now();
+    const added = [newGroupId(), newGroupId(), newGroupId()];
+    for (const group of added) {
+      expect(await createGroup(APP, group, { copy })).toMatchObject({ ok: true });
+    }
+    await until(async () => {
+      const listed = await listGroups(APP, { copy: leader });
+      return listed.ok && added.every((group) => listed.value.some((one) => one.id === group));
+    });
+    const syncs = (await requests(since)).filter(({ path }) => path.endsWith("/sync/exchange"));
+    // The first exchange brings the list, and the second one the entries of the new groups.
+    expect(syncs).toHaveLength(2);
   });
 });
 

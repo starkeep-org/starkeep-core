@@ -4848,7 +4848,7 @@ async function handleEvent(
             return client;
           },
           openPlatform: () => platformClient(accountId, toClose),
-          clock: (client) => makeSetClock(client, set),
+          clock: makeSetClock,
           openFiles: async ({ libraryId }) =>
             makeStorage(await getAppCreds(appId, accountId, { libraryId, reaches: "set-files" })),
           openLeftovers: async () => makeStorage(await getAppCreds(appId, accountId, LEFTOVERS)),
