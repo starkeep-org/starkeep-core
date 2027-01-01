@@ -51,7 +51,7 @@ const add = async (page: Page, title: string) => {
 const todos = (page: Page) => page.locator("#todos li span");
 const comeBack = (page: Page) => page.evaluate(() => void dispatchEvent(new Event("focus")));
 
-test("opens and takes changes without a connection, and names what the cloud refused (APP-DATA-1239)", async ({
+test("opens and takes changes without a connection, and names what the cloud refused (APP-DATA-1230, APP-DATA-1276)", async ({
   browser,
 }) => {
   const { page: sam } = await pageOf(browser, "Sam");

@@ -851,7 +851,7 @@ describe("the exchange of a browser's copy", () => {
     const namesIn = (answer: Answer | undefined) =>
       (answer!.sets![0] as { people?: { users: object[]; authors: object[] } }).people;
 
-    it("and gets the ones that the browser shows (APP-DATA-991)", async () => {
+    it("and gets the ones that the browser shows", async () => {
       await add("leo", "todos", { id: "1", title: "Leo's" });
       await add("max", "todos", { id: "2", title: "Max's" });
       await allow("leo", ["planner"]);
@@ -897,7 +897,7 @@ describe("the exchange of a browser's copy", () => {
     });
   });
 
-  it("lets an admin delete another person's entry, and nobody else (APP-DATA-993)", async () => {
+  it("lets an admin delete another person's entry, and nobody else", async () => {
     await add("kim", "results", { id: "1", title: "42 points" });
     const deletes = part(change("results", "1", { deleted_at: at() }));
     expect((await sync("sam", deletes)).shared).toMatchObject({
@@ -919,7 +919,7 @@ describe("the exchange of a browser's copy", () => {
     expect(await seen("kim", "todos")).toEqual(["1 Buy bread (kim)"]);
   });
 
-  it("opens for no other door, and for no person without the app (ACCESS-994)", async () => {
+  it("opens for no other door, and for no person without the app (ACCESS-635, ACCESS-1244)", async () => {
     await add("kim", "todos", { id: "1", title: "Buy milk" });
     const before = await everything();
     const sent = part(change("todos", "1", { title: "changed" }));
@@ -980,7 +980,7 @@ describe("the exchange of a browser's copy", () => {
     expect((await sync("sam", part())).status).toBe(200);
   });
 
-  it("keeps the personal rows when the shared part fails (ACCESS-998)", async () => {
+  it("keeps the personal rows when the shared part fails", async () => {
     await add("kim", "todos", { id: "1", title: "Buy milk" });
     const sent = part(change("todos", "1", { title: "Buy bread" }));
     for (const pattern of [
@@ -998,7 +998,7 @@ describe("the exchange of a browser's copy", () => {
     }
   });
 
-  it("answers an error when the person loses the app between the two parts (ACCESS-998)", async () => {
+  it("answers an error when the person loses the app between the two parts", async () => {
     await add("kim", "todos", { id: "1", title: "Buy milk" });
     const answers = state.answer;
     let gone = false;
@@ -1032,7 +1032,7 @@ describe("the exchange of a browser's copy", () => {
     expect(await sync("sam", part())).toMatchObject({ status: 403, code: "APP_NOT_ALLOWED" });
   });
 
-  it("holds personal rows and shared entries below one limit, and brings both (SYNC-1016)", async () => {
+  it("holds personal rows and shared entries below one limit, and brings both", async () => {
     // An entry has at most 16 KiB. Text such as JSON holds many quotation marks,
     // and each one takes four bytes in the reply.
     const limit = 3_000_000;
@@ -1207,7 +1207,7 @@ describe("the copies of two people's browsers", () => {
 
   beforeEach(() => installMarked());
 
-  it("come to one result with the cloud after changes without a connection", async () => {
+  it("come to one result with the cloud after changes without a connection (APP-DATA-1231)", async () => {
     await add("sam", "todos", { id: "1", title: "Buy milk" });
     const [sam, kim] = [await copyOf("sam"), await copyOf("kim")];
     await round(sam);
@@ -1227,7 +1227,22 @@ describe("the copies of two people's browsers", () => {
     expect(people!.body).toContainEqual({ id: "kim", name: "Kim" });
   });
 
-  it("name a change that the cloud refused, and show the cloud's entry again", async () => {
+  it("refuse a change of another person's result at once, and nothing waits (APP-DATA-1233)", async () => {
+    await add("sam", "results", { id: "1", title: "42" });
+    const kim = await copyOf("kim");
+    await round(kim);
+    const patch = { where: { id: "1" }, patch: { title: "7" } };
+    for (const refused of [
+      await ask(kim, "PATCH", "db/results", patch),
+      await ask(kim, "DELETE", "db/results", { where: { id: "1" } }),
+    ]) {
+      expect(refused).toMatchObject({ status: 403, body: { code: "not-author" } });
+    }
+    expect(kim.shared!.waiting()).toBe(0);
+    expect((await ask(kim, "GET", "db/results"))!.body).toMatchObject({ rows: [{ title: "42" }] });
+  });
+
+  it("name a change that the cloud refused, and show the cloud's entry again (APP-DATA-1276)", async () => {
     await add("sam", "todos", { id: "1", title: "Buy milk" });
     const kim = await copyOf("kim");
     await round(kim);
@@ -1240,7 +1255,7 @@ describe("the copies of two people's browsers", () => {
     });
   });
 
-  it("lose every entry when the person may no longer use the app", async () => {
+  it("lose every entry when the person may no longer use the app (ACCESS-1244)", async () => {
     await add("sam", "todos", { id: "1", title: "Buy milk" });
     const kim = await copyOf("kim");
     await round(kim);

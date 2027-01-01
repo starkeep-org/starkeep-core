@@ -5,7 +5,11 @@
  * clients in one page stand in for several tabs.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { openOfflineData, type OfflineData } from "../../src/browser/client.js";
+import {
+  drainRememberedCopy,
+  openOfflineData,
+  type OfflineData,
+} from "../../src/browser/client.js";
 import {
   addSharedEntry,
   changeSharedEntry,
@@ -14,6 +18,7 @@ import {
   listSharedEntries,
 } from "../../src/browser/shared-data.js";
 import { rememberedMember, withStore } from "../../src/browser/store.js";
+import type { OfflineManifest } from "../../src/browser/manifest.js";
 import { LEAGUE_MANIFEST } from "./fixture.js";
 
 const APP = LEAGUE_MANIFEST.id;
@@ -38,7 +43,12 @@ const noNetwork: typeof fetch = async (input, init) => {
 };
 
 async function page(
-  over: { roundEveryMs?: number; workerUrl?: URL; fetch?: typeof fetch } = {},
+  over: {
+    manifest?: OfflineManifest;
+    roundEveryMs?: number;
+    workerUrl?: URL;
+    fetch?: typeof fetch;
+  } = {},
 ): Promise<OfflineData> {
   const client = await openOfflineData({
     manifest: LEAGUE_MANIFEST,
@@ -157,7 +167,7 @@ afterEach(async () => {
 });
 
 describe("shared entries without a connection", () => {
-  it("open, change and wait in the browser, and reach the cloud later (APP-DATA-1239)", async () => {
+  it("open, change and wait in the browser, and reach the cloud later (APP-DATA-1230, APP-DATA-1239)", async () => {
     await inCloud(KIM, "add", "g1", { title: "Final", place: "Park" });
     const first = await readyPage();
     expect(await titles(first)).toEqual(["Final"]);
@@ -216,7 +226,7 @@ describe("shared entries without a connection", () => {
     expect(copy.pendingChanges()).toBe(kept);
   });
 
-  it("tell the person that a change came after a deletion", async () => {
+  it("tell the person that a change came after a deletion (APP-DATA-1276)", async () => {
     await inCloud(SAM, "add", "g1", { title: "Final" });
     const copy = await readyPage();
     await control("offline", { offline: true });
@@ -319,6 +329,48 @@ describe("what leaves the browser", () => {
     await expect(titles(copy)).rejects.toThrow("no entries");
     shut(copy);
     expect(await bytesOf(SAM)).not.toContain(run);
+  });
+
+  it("is the whole copy at a sign-out, after the waiting changes reached the cloud (ACCESS-1247)", async () => {
+    await inCloud(KIM, "add", "g1", { title: `Final ${run}` });
+    const copy = await readyPage();
+    const other = await readyPage();
+    await add(other, "g2", "Semi-final");
+    expect(await copy.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect((await cloudTitles()).sort()).toEqual([`Final ${run}`, "Semi-final"]);
+    for (const tab of [copy, other]) await expect(titles(tab)).rejects.toThrow("no entries");
+    expect(await bytesOf(SAM)).not.toContain(run);
+  });
+
+  it("is the whole copy when the app moved, after the waiting changes reached the cloud (APP-LIFE-1256)", async () => {
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    const copy = await readyPage();
+    await control("offline", { offline: true });
+    await add(copy, "g2", "Semi-final");
+    shut(copy);
+    expect(await drainRememberedCopy(APP, false)).toMatchObject({ wiped: false, pending: 1 });
+    await control("offline", { offline: false });
+    expect(await drainRememberedCopy(APP, false)).toMatchObject({ wiped: true, pending: 0 });
+    expect((await cloudTitles()).sort()).toEqual(["Final", "Semi-final"]);
+    expect(await bytesOf(SAM)).not.toContain(run);
+  });
+
+  it("is every entry of a table that an update no longer marks (APP-LIFE-1257)", async () => {
+    await inCloud(KIM, "add", "g1", { title: `Final ${run}` });
+    shut(await readyPage());
+    await until(async () => (await bytesOf(SAM)).includes(`Final ${run}`));
+    const [games, messages] = LEAGUE_MANIFEST.infraRequirements.appSharedData.tables;
+    const tables = [
+      { ...games!, offline: false },
+      { ...messages!, offline: true },
+    ];
+    const infraRequirements = { ...LEAGUE_MANIFEST.infraRequirements, appSharedData: { tables } };
+    const copy = await readyPage({ manifest: { ...LEAGUE_MANIFEST, infraRequirements } });
+    await copy.sync();
+    // The app's page asks the cloud for such a table, which this test's data proxy does not answer.
+    await expect(titles(copy)).rejects.toThrow("no entries");
+    shut(copy);
+    expect(await bytesOf(SAM)).not.toContain(`Final ${run}`);
   });
 
   it("never was an entry of a table without the mark (ACCESS-1249)", async () => {

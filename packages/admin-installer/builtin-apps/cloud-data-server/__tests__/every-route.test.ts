@@ -1637,7 +1637,7 @@ describe("a route of an app, below the address of the set of all users", () => {
     }
   });
 
-  it("answers shared entries in a sync to a browser's copy alone (ACCESS-994, ACCESS-1273)", async () => {
+  it("answers shared entries in a sync to a browser's copy alone (ACCESS-635, ACCESS-1273)", async () => {
     const body = JSON.stringify({
       watermarks: {},
       appSyncableWatermarks: {},
