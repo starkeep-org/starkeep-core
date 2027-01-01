@@ -20,7 +20,7 @@ import type { RawDatabase } from "@starkeep/storage-adapter";
 import type { CompiledQuery } from "kysely";
 import { compiler as qb } from "../query-builder.js";
 import { toSqliteParam } from "../row-values.js";
-import { appSyncableTableName, getSharedNamespace } from "./namespace.js";
+import { appSyncableTableName, getAppSyncableNamespace, getSharedNamespace } from "./namespace.js";
 import { createAppSyncableTables, type SyncableTableDeclaration } from "./tables.js";
 
 /** Whose copy a request means. */
@@ -79,6 +79,14 @@ export function whole<T>(db: RawDatabase, work: () => T): T {
     db.exec("RELEASE copy_change");
     throw error;
   }
+}
+
+/**
+ * Write the log beside the database file back and empty it, because it holds the
+ * old pages with the removed text until then. Call it outside a transaction.
+ */
+export function emptyLog(db: RawDatabase): void {
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
 }
 
 // ---- The tables ---------------------------------------------------------------
@@ -250,14 +258,14 @@ export function endClosedCopies(db: RawDatabase): string[] {
   const query = qb.selectFrom(LOCAL_TABLES.appSharedCopies).select(["app_id", "set_id"]).compile();
   const copies = runAll(db, query)
     .map((row) => ({ appId: String(row["app_id"]), setId: String(row["set_id"]) }))
-    .filter(({ appId }) => copiedTables(db, appId).length > 0);
+    .filter(({ appId }) => getAppSyncableNamespace(db, appId) !== null);
   whole(db, () => {
     for (const { appId, setId } of copies) {
       if (!hasWaiting(db, appId, setId)) endSharedCopy(db, appId, setId);
     }
   });
-  // The log beside the file holds the old pages until SQLite writes it back.
-  if (copies.length > 0) db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  // Also without a copy: the program may have ended between a removal and this step.
+  emptyLog(db);
   return [...new Set(copies.map(({ appId }) => appId))];
 }
 
