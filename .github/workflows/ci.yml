@@ -161,7 +161,7 @@ jobs:
 
   # The TLA+ model of the offline copy of shared entries (specs/shared-copy). It
   # has jobs of its own, because the job above already takes most of its time. The
-  # models take about 30 minutes in one job, so three share them.
+  # models take about 25 minutes in one job, so three share them.
   # Advisory; branch protection requires the two Tier 1 jobs only.
   shared-copy-model:
     name: Shared-copy model (TLC, part ${{ matrix.part }})
