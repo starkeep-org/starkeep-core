@@ -585,6 +585,7 @@ describe("stopAppAndDrain()", () => {
 describe("the library of an account that gets and loses common data (STA-634)", () => {
   const APP = "aaa-app";
   let hasCommonData = true;
+  let installed = [{ appId: APP }];
 
   /** A cloud that holds each exchange until the test releases its channel. */
   async function holdingCloud() {
@@ -654,8 +655,10 @@ describe("the library of an account that gets and loses common data (STA-634)", 
   async function start(initially: boolean) {
     cloud = await holdingCloud();
     hasCommonData = initially;
+    installed = [{ appId: APP }];
     supervisor = await build({
-      apps: [{ appId: APP }],
+      apps: installed,
+      installed: () => installed,
       cloudUrl: cloud.url,
       librarySyncs: () => hasCommonData,
     });
@@ -746,6 +749,47 @@ describe("the library of an account that gets and loses common data (STA-634)", 
     await stopping;
     expect(runs(), "an engine started after stop()").toEqual([]);
     await sendsNoMore();
+  });
+
+  it("starts an app that comes back during its last round only once that round has ended", async () => {
+    await start(false);
+    cloud.held.add(APP);
+    supervisor!.start();
+    await waitFor(() => expect(cloud.requests(APP)).toBe(1));
+    const setInstalled = (is: boolean) => {
+      installed = is ? [{ appId: APP }] : [];
+      supervisor!.rescan();
+    };
+    for (const is of [false, true, false, true]) setInstalled(is);
+    await aMoment();
+    expect(runs()).toEqual([]);
+    expect(cloud.requests(APP)).toBe(1);
+    expect((await supervisor!.exchangeAll()).complete).toBe(false);
+    expect((await supervisor!.exchangeAll({ rowsFor: APP })).perApp).toEqual([
+      { appId: DRIVE_APP_ID, rowsComplete: false },
+      { appId: APP, rowsComplete: false },
+    ]);
+
+    cloud.release(APP);
+    await waitFor(() => expect(runs()).toEqual([APP]));
+    const before = cloud.requests(APP);
+    await waitFor(() => expect(cloud.requests(APP)).toBeGreaterThan(before));
+    expect(cloud.peak[APP]).toBe(1);
+  });
+
+  it("starts no app after stop(), although it waited for its last round", async () => {
+    await start(false);
+    cloud.held.add(APP);
+    supervisor!.start();
+    await waitFor(() => expect(cloud.requests(APP)).toBe(1));
+    installed = [];
+    supervisor!.rescan();
+    installed = [{ appId: APP }];
+    supervisor!.rescan();
+    const stopping = supervisor!.stop();
+    cloud.release(APP);
+    await stopping;
+    expect(runs()).toEqual([]);
   });
 
   it("answers a sync of the rows with an entry for common data that is never complete", async () => {
