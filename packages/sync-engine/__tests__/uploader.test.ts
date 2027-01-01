@@ -104,15 +104,17 @@ async function setup(makeStore: () => UploadQueueStore, store = makeStore()) {
   const cloud = fakeCloud();
   const clock = createTestUploaderClock();
   let cloudBytes: Watermarks | null = {};
-  const internals = createUploader({
-    sources: { records: db, fileTables: [] },
-    records: db,
-    localObjectStorage: local,
-    target: cloud.target,
-    store,
-    loadCloudBytes: async () => cloudBytes,
-    timers: clock,
-  });
+  const makeUploader = () =>
+    createUploader({
+      sources: { records: db, fileTables: [] },
+      records: db,
+      localObjectStorage: local,
+      target: cloud.target,
+      store,
+      loadCloudBytes: async () => cloudBytes,
+      timers: clock,
+    });
+  const internals = makeUploader();
   let wall = 0;
   /** A record by `AUTHOR` at a given time, with its bytes on this node unless told otherwise. */
   async function seed(
@@ -160,6 +162,8 @@ async function setup(makeStore: () => UploadQueueStore, store = makeStore()) {
     uploader: internals.uploader,
     afterExchange: internals.afterExchange,
     readAgain: internals.readAgain,
+    /** The uploader of the channel's next engine, over the same store. */
+    nextUploader: makeUploader,
     seed,
     setCloudBytes(marks: Watermarks | null) {
       cloudBytes = marks;
@@ -630,6 +634,72 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     await w.uploader.drain();
     expect(w.cloud.started).toEqual([lost.key]);
   });
+
+  it("keeps a repair floor of the next uploader while a stopped one still reads a page", async () => {
+    const w = await setup(makeStore);
+    const older = await w.seed(2 * MB);
+    const lost = await w.seed(2 * MB);
+    await w.uploader.drain();
+    w.cloud.holds.delete(lost.key);
+    w.cloud.started.length = 0;
+
+    const newer = await w.seed(2 * MB);
+    const next = w.nextUploader();
+    const has = w.local.has.bind(w.local);
+    let told = false;
+    w.local.has = async (key: string) => {
+      if (key === newer.key && !told) {
+        told = true;
+        w.uploader.stop();
+        next.readAgain({ [AUTHOR]: older.hlc }, { [AUTHOR]: newer.hlc });
+        w.setCloudBytes({ [AUTHOR]: newer.hlc });
+      }
+      return has(key);
+    };
+    w.uploader.start();
+    await settle();
+    expect(told).toBe(true);
+    expect(w.cloud.started).toEqual([]);
+    await next.uploader.drain();
+    expect(w.cloud.started.sort()).toEqual([lost.key, newer.key].sort());
+  });
+
+  it.each([
+    { ends: "the stopped one fails last", fails: [0], order: [1, 0], sent: true },
+    { ends: "the stopped one fails first", fails: [0], order: [0, 1], sent: true },
+    { ends: "the next one fails last", fails: [1], order: [0, 1], sent: true },
+    { ends: "the next one fails first", fails: [1], order: [1, 0], sent: true },
+    { ends: "both fail", fails: [0, 1], order: [0, 1], sent: false },
+  ])(
+    "counts a file as sent only when the cloud took it, with two uploaders on it: $ends",
+    async ({ fails, order, sent }) => {
+      const w = await setup(makeStore);
+      const file = await w.seed(3 * MB);
+      const gates: Array<() => void> = [];
+      let ended = 0;
+      w.cloud.gateSends(() => new Promise<void>((resolve) => gates.push(resolve)));
+      w.cloud.failSendWith(() =>
+        fails.includes(order[ended++]!) ? new Error("S3 PUT x failed: 500 — InternalError") : null,
+      );
+
+      w.uploader.start();
+      await settle();
+      w.uploader.stop();
+      const next = w.nextUploader();
+      next.uploader.start();
+      await settle();
+      expect(w.cloud.started).toEqual([file.key, file.key]);
+      for (const which of order) {
+        gates[which]!();
+        await settle();
+      }
+      next.uploader.stop();
+
+      expect(w.cloud.holds.has(file.key)).toBe(sent);
+      expect(w.store.sent(file.key) !== null).toBe(sent);
+      expect(w.store.get(file.key) !== null).toBe(!sent);
+    },
+  );
 
   it("sends again a file the cloud's walk stopped at after it was sent (rule 2)", async () => {
     const w = await setup(makeStore);

@@ -1047,8 +1047,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
    * next engine goes on where the last one stopped, as after a restart of the
    * process. It starts only once the last work of the old one has ended: two
    * engines on one channel would write each other's positions back
-   * (`engine-runner.ts`). An upload that still runs holds nothing up. It writes
-   * no position, and a file that goes up twice is the same file.
+   * (`engine-runner.ts`). An upload that still runs holds nothing up. A file that
+   * goes up twice is the same file, and an uploader compares its stored cursors
+   * before it moves them.
    */
   function reconcileLibrary(): void {
     if (!started || !hasCredential()) return;

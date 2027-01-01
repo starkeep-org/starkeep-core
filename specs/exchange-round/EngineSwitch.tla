@@ -15,8 +15,9 @@
 (* lost a row and its file. BytesWatermark.tla has the rest of a round of  *)
 (* one engine, and its rules and names hold here as well.                  *)
 (*                                                                         *)
-(* Not modelled: the uploader, which stores no position and sends files by *)
-(* their content, and the outbound half. Its saves have the same shape.    *)
+(* Not modelled: the outbound half, whose saves have the same shape, and   *)
+(* the uploader, which goes on beside the next one. It sends files by      *)
+(* their content, and compares its stored cursors before it moves them.    *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
