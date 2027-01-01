@@ -525,7 +525,7 @@ Residual risks:
 
 ### A browser's copy of shared entries
 
-An app with an offline copy can mark a table of all its users with `"offline": true` (STA-675). Each user's browser then keeps the entries of this table, with other people's entries and names, in the same copy as the person's own rows (see "A browser's offline copy"). The code is `app-shared-data.ts` in `cloud-data-server/src/` and `browser/shared-copy.ts` in `app-client/src/`.
+An app with an offline copy can mark a table of all its users with `"offline": true` (STA-675). Each user's browser then keeps the entries of this table, with other people's entries and names, in the same copy as the person's own rows (see "A browser's offline copy"). The code is `app-shared-data.ts` in `cloud-data-server/src/`, `app-syncable/shared-exchange.ts` in `storage-aurora-dsql/src/`, `browser/shared-copy.ts` in `app-client/src/`, `app-syncable/shared-copy.ts`, `shared-sync.ts` and `shared-people.ts` in `storage-sqlite/src/`, and `transports/shared-entries-transport.ts` in `sync-engine/src/`.
 
 - **The way in.** The exchange on the app's own channel carries a part `shared`. The broker answers the part only on the browser branch, so the key, the session and the account's right to the app are checked as for every exchange. Common data plays no part. A computer, a phone, a delegation and a job get the exchange without the part, and an app on a computer gets `cloudRequired` for each shared entry.
 - **What leaves the cloud.** The broker takes the set from its own decision and never from the request. It answers the marked tables alone, and never says that another shared table exists. Groups have no copy yet: the manifest check refuses the mark beside `"in": "groups"`.
@@ -533,9 +533,7 @@ An app with an offline copy can mark a table of all its users with `"offline": t
 - **What removes the copy.** The entries and the waiting changes go when the cloud says that the account may not use the app. After the end of a session, and when another person signs in, only the entries with a waiting change of the person stay, and no page shows them before the same person signs in again. A sign-out, a move to another address and an update that takes the mark away remove them as the person's own rows or the table go. A sign-out ends the session first and needs a connection. Without one, the person stays signed in and the copy stays. A failed removal deletes the whole copy. Without a connection, nothing can reach the browser, so a copy stays readable until the next contact.
 - **What the install says.** The consent names each marked table. On the shared address, it also says that other apps there can read the copy with the entries that other people added. An update that adds a mark asks again.
 
-The code of such a copy stands in the repository for the browser (STA-675), and nothing calls it in a running Starkeep: `app-syncable/shared-exchange.ts` in `storage-aurora-dsql/src/`, `app-syncable/shared-copy.ts`, `shared-sync.ts` and `shared-people.ts` in `storage-sqlite/src/`, and `transports/shared-entries-transport.ts` in `sync-engine/src/`. A change that connects one of these parts adds its callers to this document first.
-
-The cloud already names the stored data of each shared table by a random ID in the app's registry entry. An update and a reinstall keep the ID. "Delete data" writes new IDs before the first table goes, so a later copy can tell deleted entries from new ones. A table from before the IDs counts as `first`.
+The cloud names the stored data of each shared table by a random ID in the app's registry entry. An update and a reinstall keep the ID. "Delete data" writes new IDs before the first table goes, so a copy can tell deleted entries from new ones. A table from before the IDs counts as `first`.
 
 ### Files that all users of an app keep together
 
