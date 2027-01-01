@@ -165,6 +165,14 @@ describe("bytesNoticeTarget", () => {
     });
   });
 
+  it("names the group, and no person, for a file of a group (STA-625)", () => {
+    const group = "set-00000000-0000-4000-8000-000000000001";
+    expect(bytesNoticeTarget(`apps/league/${group}/syncable/a`)).toEqual({
+      libraryId: group,
+      channelId: "league",
+    });
+  });
+
   it("names nothing for a key outside both namespaces", () => {
     expect(bytesNoticeTarget("_starkeep/inventory/manifest.checksum")).toBeNull();
     expect(bytesNoticeTarget("apps/photos/u5/private/a")).toBeNull();

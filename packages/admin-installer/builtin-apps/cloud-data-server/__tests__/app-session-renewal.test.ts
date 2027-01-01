@@ -14,7 +14,12 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
-import { S3Client, HeadBucketCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  HeadBucketCommand,
+  HeadObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { signRequest } from "@starkeep/app-client";
 import { sharedTableInfo } from "@starkeep/common-data-api";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
@@ -114,6 +119,7 @@ beforeEach(() => {
   };
   s3Mock.on(HeadBucketCommand).callsFake(recordS3Session);
   s3Mock.on(HeadObjectCommand).callsFake(recordS3Session);
+  s3Mock.on(DeleteObjectCommand).callsFake(recordS3Session);
   db.refusedSessions.clear();
   db.connectError = null;
   db.connects.length = 0;
@@ -193,18 +199,23 @@ function registerEvent(appId: string): APIGatewayEvent {
   };
 }
 
-/** A marked request of `appId`'s server for the link of one shared file. */
-function linksEvent(appId: string, file: string, owner: string): APIGatewayEvent {
+/** A marked request of `appId`'s server about the shared files of `owner`. */
+function filesEvent(
+  appId: string,
+  owner: string,
+  method: "POST" | "DELETE",
+  below: string,
+  body = "",
+): APIGatewayEvent {
   const hmacSecret = `secret-${appId}`;
   ssmMock
     .on(GetParameterCommand, { Name: `/teststack/app-creds/${appId}`, WithDecryption: true })
     .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret }) } });
-  const path = `/app-data/sets/${owner}/files/links`;
-  const body = JSON.stringify({ files: [{ id: file, name: "x.png" }] });
-  const headers = signRequest({ appId, hmacSecret, method: "POST", path, body, appServer: true });
+  const path = `/app-data/sets/${owner}/files${below}`;
+  const headers = signRequest({ appId, hmacSecret, method, path, body, appServer: true });
   return {
     rawPath: `/apps/${appId}${path}`,
-    requestContext: { http: { method: "POST" } },
+    requestContext: { http: { method } },
     headers: { "X-Starkeep-User-Token": userToken, ...headers },
     body,
   };
@@ -233,14 +244,15 @@ async function answerWithOneSharedFile(): Promise<void> {
     .on(/^select .*"platform"\."app_groups"/s, ({ values }) => [
       { owner_user_id: values[0], can: null },
     ])
-    .on(/_starkeep_shared_files"/, [{ id: SHARED_FILE, mime_type: "image/png" }])
+    .on(/_starkeep_shared_files"/, [{ user_id: TRIP, id: SHARED_FILE, mime_type: "image/png" }])
     .createClient({ hostname: "dsql.test.localdomain", region: "us-east-1" });
   db.query = (text, values) => sql.query(text, values);
 }
 
 /** The session that signs a new link of the shared file. */
 async function sessionOfLink(appId: string, owner = "set-everyone"): Promise<string | null> {
-  const res = await handler(linksEvent(appId, SHARED_FILE, owner), context);
+  const body = JSON.stringify({ files: [{ id: SHARED_FILE, name: "x.png" }] });
+  const res = await handler(filesEvent(appId, owner, "POST", "/links", body), context);
   expect(res.statusCode, res.body).toBe(200);
   const { links } = JSON.parse(res.body) as { links: { url: string }[] };
   return new URL(links[0]!.url).searchParams.get("X-Amz-Security-Token");
@@ -364,6 +376,31 @@ describe("a cached app session that the database refuses (STA-305)", () => {
     // The request for "Trip" renewed the entries, and the session of "Garden" went, too.
     expect(await sessionOfLink(app, GARDEN)).toBe("new-garden");
     expect(await sessionOfLink(app, TRIP)).toBe("new-trip");
+  });
+
+  it("deletes leftovers with a new session, too (STA-625)", async () => {
+    const app = "app-recreated-leftovers";
+    scriptAppSessions(
+      app,
+      "old-set",
+      "old-trip",
+      "old-cleanup",
+      "new-set",
+      "new-trip",
+      "new-cleanup",
+    );
+    await answerWithOneSharedFile();
+    // A removal deletes the bytes of the file, and then those of a leftover.
+    const removal = async () => {
+      db.s3Sessions.length = 0;
+      const event = filesEvent(app, TRIP, "DELETE", `/${SHARED_FILE}`);
+      expect((await handler(event, context)).statusCode).toBe(200);
+      return [...db.s3Sessions];
+    };
+    expect(await removal()).toEqual(["old-trip", "old-cleanup"]);
+    expect(await removal()).toEqual(["old-trip", "old-cleanup"]);
+    db.refusedSessions.add("old-set");
+    expect(await removal()).toEqual(["new-trip", "new-cleanup"]);
   });
 
   it("leaves the sessions of another app alone when one app's role is new (STA-625)", async () => {
@@ -498,17 +535,23 @@ describe("a cached app session that the database refuses (STA-305)", () => {
 });
 
 describe("the session of a link to a shared file (STA-463)", () => {
-  it("outlives the link, which ends with its session", async () => {
-    // Each session lives 15 minutes, and each link five.
-    scriptAppSessions("app-with-links", "the-set", "first-files", "second-files");
-    await answerWithOneSharedFile();
-    const start = Date.now();
-    const after = async (minutes: number) => {
-      vi.useFakeTimers({ toFake: ["Date"], now: start + minutes * 60_000 });
-      return sessionOfLink("app-with-links");
-    };
-    expect(await after(0)).toBe("first-files");
-    expect(await after(8)).toBe("first-files");
-    expect(await after(10.5)).toBe("second-files");
-  });
+  it.each([
+    ["all users", "app-with-links", "set-everyone"],
+    ["a group", "app-with-group-links", TRIP],
+  ])(
+    "outlives the link of a file of %s, which ends with its session",
+    async (_whose, app, owner) => {
+      // Each session lives 15 minutes, and each link five.
+      scriptAppSessions(app, "the-set", "first-files", "second-files");
+      await answerWithOneSharedFile();
+      const start = Date.now();
+      const after = async (minutes: number) => {
+        vi.useFakeTimers({ toFake: ["Date"], now: start + minutes * 60_000 });
+        return sessionOfLink(app, owner);
+      };
+      expect(await after(0)).toBe("first-files");
+      expect(await after(8)).toBe("first-files");
+      expect(await after(10.5)).toBe("second-files");
+    },
+  );
 });

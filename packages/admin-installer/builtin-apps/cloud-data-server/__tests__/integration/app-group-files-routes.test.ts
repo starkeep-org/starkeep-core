@@ -5,7 +5,7 @@
  * with the needed right at the moment of the request.
  */
 import { randomUUID } from "node:crypto";
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   keepSharedFile,
@@ -21,6 +21,7 @@ import {
   DELETE_GROUPS_OF_ONE_PERSON,
 } from "../../../../src/groups-of-one-person.js";
 import { sharedFileKey } from "../../src/app-shared-files.js";
+import { removeFilesOfDeletedGroups } from "../../src/deleted-group-files.js";
 import { setFilesSessionPolicy } from "../../src/view-session.js";
 import { sha256 } from "../fake-s3.js";
 import { openLocalCloud, type Answer, type LocalCloud } from "../local-cloud.js";
@@ -125,6 +126,14 @@ async function open(who: Person, group: string, file: string, app = BOTH): Promi
   const res = await fetch(link.url);
   return res.ok ? res.text() : null;
 }
+
+/** The database, past the cloud data server. */
+const client = {
+  query: async (text: string, values?: unknown[]) => ({
+    rows: (await cloud.database.query(text, values)).rows as Record<string, unknown>[],
+  }),
+  end: async () => {},
+};
 
 /** Every file row and all bytes of the cloud. */
 const everything = async () => {
@@ -500,12 +509,6 @@ describe("a request that names another group than the file's own", () => {
   it("stops at the row, at the key and at the session, each without the others (APP-DATA-1185)", async () => {
     const file = await attach("olga", TRIP);
     const everyones = await attach("olga", EVERYONE_SET_ID);
-    const client = {
-      query: async (text: string, values?: unknown[]) => ({
-        rows: (await cloud.database.query(text, values)).rows as Record<string, unknown>[],
-      }),
-      end: async () => {},
-    };
     // The row.
     for (const [owner, id] of [
       [GARDEN, file],
@@ -644,8 +647,10 @@ describe("a request about files that nothing fits", () => {
   );
 });
 
+/** So full that no file of a test fits. */
+const FULL = SHARED_FILES_MAX_BYTES - 5;
+
 describe("the files of a deleted group", () => {
-  const FULL = SHARED_FILES_MAX_BYTES - 5;
   const removedRows = async (group: string) =>
     (
       await cloud.database.query(
@@ -718,6 +723,35 @@ describe("the files of a deleted group", () => {
     await wait(121);
     await start("olga", GARDEN);
     expect(cloud.s3.bucket.size).toBe(0);
+  });
+
+  it("include one that its uploader confirms while the group goes", async () => {
+    await right(GARDEN, "will", "write");
+    const inGarden = await attach("will", GARDEN);
+    const halfway = await start("will", TRIP);
+    await upload(halfway);
+    // The confirmation has passed the decision, and looks at the bytes now.
+    cloud.files.on(HeadObjectCommand).callsFake(async () => {
+      await cloud.database.exec("RESET ROLE");
+      await cloud.database.query(
+        `UPDATE platform.app_groups SET deleted_at_ms = 1790000000000 WHERE id = $1`,
+        [TRIP],
+      );
+      const marked = await removeFilesOfDeletedGroups(
+        { appId: BOTH!, candidate: TRIP },
+        { client, openPlatform: async () => client },
+      );
+      expect(marked).toEqual([{ ownerId: TRIP, id: halfway.id }]);
+      await cloud.database.exec(`SET ROLE "teststack_app_league"`);
+      const bytes = bytesOf(SKETCH);
+      return { ContentLength: bytes.length, ChecksumSHA256: sha256(bytes).digest("base64") };
+    });
+    expect(await keep("will", TRIP, halfway.id)).toMatchObject(NO_FILE);
+    cloud.s3.answer(cloud.files);
+    expect(await removedRows(TRIP)).toBe(1);
+    await wait(121);
+    await start("will", GARDEN);
+    expect([...cloud.s3.bucket.keys()]).toEqual([`apps/league/${GARDEN}/syncable/${inGarden}`]);
   });
 
   it("stay when somebody else than the owner asks for the deletion", async () => {
@@ -794,6 +828,61 @@ describe("the room of an app's files", () => {
         expect(reach(action, name), `${action} ${name}`).toBe(false);
       }
     }
+  });
+
+  it("never deletes below another name than that of a set or a group", async () => {
+    const file = await fill("olga", 7);
+    await cloud.database.query(`UPDATE ${FILES} SET kept_at = NULL WHERE id = $1`, [file]);
+    await wait(121);
+    cloud.s3.named.length = 0;
+    await start("olga", GARDEN);
+    expect(cloud.s3.named).toEqual([]);
+  });
+
+  it("gets back a few files at a time, so a request ends soon", async () => {
+    await cloud.database.query(
+      `INSERT INTO ${FILES} (user_id, id, mime_type, size_bytes, content_hash, created_by, created_at)
+       SELECT $1, gen_random_uuid()::text, 'image/png', 7, 'h', 'olga', now() - interval '3 hours'
+         FROM generate_series(1, 30)`,
+      [TRIP],
+    );
+    const left = async () =>
+      (await cloud.database.query(`SELECT 1 FROM ${FILES} WHERE user_id = $1`, [TRIP])).rows.length;
+    await start("olga", GARDEN);
+    expect(await left()).toBe(10);
+    await start("olga", GARDEN);
+    expect(await left()).toBe(0);
+  });
+
+  it("costs an upload the same number of statements with 10 and with 2,000 groups", async () => {
+    const statements = async () => {
+      cloud.sent.length = 0;
+      await start("olga", GARDEN);
+      return cloud.sent.length;
+    };
+    const addGroups = async (from: number, to: number) => {
+      const made = `SELECT 'set-00000000-0000-4000-9000-' || lpad(n::text, 12, '0') AS id
+        FROM generate_series($1::int, $2::int) AS n`;
+      await cloud.database.query(
+        `INSERT INTO platform.app_groups (app_id, id, owner_user_id)
+         SELECT 'league', id, 'olga' FROM (${made}) AS made`,
+        [from, to],
+      );
+      await cloud.database.query(
+        `INSERT INTO ${FILES} (user_id, id, mime_type, size_bytes, content_hash, created_by, created_at, kept_at)
+         SELECT id, 'a', 'image/png', 7, 'h', 'olga', now(), now() FROM (${made}) AS made`,
+        [from, to],
+      );
+    };
+    await addGroups(1, 10);
+    const few = await statements();
+    await addGroups(11, 2000);
+    expect(await statements()).toBe(few);
+    // A full app reads the lists once for all groups, and a living group costs nothing more.
+    await fill(TRIP, FULL);
+    cloud.sent.length = 0;
+    expect((await ask("olga", "POST", `/${GARDEN}/files`, announce())).status).toBe(409);
+    expect(cloud.sent.length).toBeLessThanOrEqual(few + 1);
   });
 
   it("keeps the request alive when the cleanup fails", async () => {
