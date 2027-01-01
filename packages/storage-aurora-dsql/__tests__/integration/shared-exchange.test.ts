@@ -292,6 +292,60 @@ describe("a change", () => {
     expect(await rowOf("results", "2")).toMatchObject({ created_by: "ben" });
   });
 
+  it("of an entry that somebody deleted is refused with the deleted entry", async () => {
+    await add("todos", "1", "Milk");
+    await sync([change("todos", "1", { deleted_at: at() })], { writer: ANNA });
+    const before = await rowOf("todos", "1");
+    for (const [when, values] of [
+      // Before the deletion and after it: the order of arrival decides.
+      [at(now - 60_000), { title: "Bread" }],
+      [at(now + 60_000), { title: "Bread", done: 1 }],
+      [at(now - 60_000), { title: "Bread", deleted_at: null }],
+    ] as const) {
+      const { answers } = await sync([change("todos", "1", values, when)]);
+      expect(answers[0]).toMatchObject({
+        result: "refused",
+        refused: Object.keys(values),
+        code: "after-deletion",
+        entry: { row: { title: "Milk", deleted_at: before!["deleted_at"] } },
+      });
+      expect(await rowOf("todos", "1")).toEqual(before);
+    }
+    // The same key may return after the deletion, as a new entry.
+    now += 1000;
+    const again = await sync([fresh("todos", "1", { title: "New" })]);
+    expect(again.answers[0]).toMatchObject({ result: "kept" });
+    expect(await rowOf("todos", "1")).toMatchObject({ title: "New", deleted_at: null });
+  });
+
+  it("of a deleted entry counts as kept when it deletes the entry too, or arrives a second time", async () => {
+    await add("todos", "1", "Milk");
+    await add("todos", "2", "Tea");
+    const rename = change("todos", "1", { title: "Bread" });
+    expect((await sync([rename])).answers[0]).toMatchObject({ result: "kept" });
+    now += 1000;
+    await sync([change("todos", "1", { deleted_at: at() })], { writer: ANNA });
+    expect((await sync([rename])).answers[0]).toMatchObject({ result: "kept" });
+    now += 1000;
+    const both = change("todos", "1", { title: "Eggs", deleted_at: at() });
+    expect((await sync([both])).answers[0]).toMatchObject({ result: "kept" });
+    // A repeated field stands beside a later one.
+    const mixed = {
+      ...rename,
+      fields: { ...rename.fields, done: { value: 1, at: at(now + 1000) } },
+    };
+    const { answers } = await sync([{ ...mixed, key: { id: "2" } }]);
+    expect(answers[0]).toMatchObject({ result: "kept" });
+    now += 2000;
+    await sync([change("todos", "2", { deleted_at: at() })], { writer: ANNA });
+    const late = { ...mixed.fields, size: { value: 3, at: at() } };
+    expect((await sync([{ ...mixed, key: { id: "2" }, fields: late }])).answers[0]).toMatchObject({
+      result: "refused",
+      code: "after-deletion",
+      refused: ["size"],
+    });
+  });
+
   it("of an admin deletes another person's entry, and changes no other field of it", async () => {
     await add("results", "1", "42 points");
     const mixed = change("results", "1", { title: "0", deleted_at: at() });

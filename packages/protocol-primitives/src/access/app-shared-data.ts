@@ -118,6 +118,13 @@ export const SHARED_NOT_LOADED = "not-loaded";
 export const SHARED_ENTRY_MISSING = "missing";
 
 /**
+ * The code of a refused change that came after a deletion. The deleted entry is
+ * the changed one, or one without which the change has no place. So a text for
+ * the person must not say that the changed entry itself was deleted.
+ */
+export const AFTER_DELETION = "after-deletion";
+
+/**
  * The code of a refused change to a table that computers keep no copy of. An
  * unknown table gets the same one, so the answer tells nothing about a table
  * without a copy.

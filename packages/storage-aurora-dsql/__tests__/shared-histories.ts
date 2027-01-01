@@ -336,7 +336,8 @@ export class World {
       userId: () => SET,
     })({ subjectType: "app", subjectId: APP })!;
     await write(entries, key, kind, value).catch(() => {});
-    this.arrive({ id: value, by: who, key, t: this.minute, ...effect(kind, value) });
+    const action = { id: value, by: who, key, t: this.minute, ...effect(kind, value) };
+    this.arrive(action);
   }
 
   private async exchange(who: Person, onlyOne = false): Promise<Flight | null> {
@@ -364,7 +365,12 @@ export class World {
     const keys = landed.map(({ key }) => KEYS.indexOf(key["id"] as never));
     const arriving = offered.filter(({ key }) => keys.includes(key));
     const added = changes.filter((one) => one.added).map(({ key }) => key["id"]);
-    for (const action of arriving) this.arrive(action, added.includes(KEYS[action.key]));
+    for (const key of new Set(arriving.map((action) => action.key))) {
+      // The actions of one entry travel as one change, and the cloud judges them together.
+      const change = arriving.filter((action) => action.key === key);
+      const late = this.isLate(key, change);
+      for (const action of change) this.arrive(action, { adds: added.includes(KEYS[key]), late });
+    }
     return { sent, answer, offered, arrived: arriving.map(({ id }) => id) };
   }
 
@@ -458,7 +464,7 @@ export class World {
   // ---- The list of actions ----
 
   /** `adds`: the change brings a whole new entry. Any other one needs an entry in the cloud. */
-  private arrive(action: Action, adds = true): void {
+  private arrive(action: Action, { adds = true, late = false } = {}): void {
     // A change whose answer got lost goes again. One that the cloud refused may
     // pass by then, because the rule changed, and the last judgment counts.
     const refused = this.truth.refused.filter(({ id }) => id !== action.id);
@@ -471,15 +477,34 @@ export class World {
       (this.rule === "everyone" ||
         authors[key] === by ||
         (by === C && action.d === 1 && !("x" in action) && !("y" in action)));
-    const counted = action.far ? { ...action, t: this.minute + action.t / 1e6 } : action;
-    this.truth = allowed
-      ? { ...truth, authors, taken: [...truth.taken, counted] }
-      : { ...truth, refused: [...truth.refused, action] };
+    const counted = this.counted(action);
+    this.truth =
+      allowed && !late
+        ? { ...truth, authors, taken: [...truth.taken, counted] }
+        : { ...truth, refused: [...truth.refused, action] };
+  }
+
+  /** The cloud counts a time from a clock that runs far ahead as its own present time. */
+  private counted(action: Action): Action {
+    return action.far ? { ...action, t: this.minute + action.t / 1e6 } : action;
+  }
+
+  /** A deleted entry takes another deletion, or a later change that adds the entry again. */
+  private isLate(key: number, change: readonly Action[]): boolean {
+    const { value, at } = this.latest(key);
+    const last = change.filter(({ d }) => d !== undefined).at(-1);
+    if (value.d !== 1 || last?.d === 1) return false;
+    return last === undefined || this.counted(last).t <= at.d;
   }
 
   /** What an entry must hold by the list of actions, or null for none. */
   private expected(key: number) {
     if (!(key in this.truth.authors)) return null;
+    return { ...this.latest(key).value, by: PEOPLE[this.truth.authors[key]!] };
+  }
+
+  /** The latest value of each field among the actions that the cloud took, with its time. */
+  private latest(key: number) {
     const value: Record<Field, number | null> = { x: null, y: null, d: 0 };
     const at: Record<Field, number> = { x: -1, y: -1, d: -1 };
     for (const action of this.truth.taken.filter((a) => a.key === key)) {
@@ -490,7 +515,7 @@ export class World {
         value[field] = set;
       }
     }
-    return { ...value, by: PEOPLE[this.truth.authors[key]!] };
+    return { value, at };
   }
 
   // ---- The checks ----
