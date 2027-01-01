@@ -574,7 +574,12 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     copy.show();
     void asking.then(async (probe) => {
       if (probe.kind === "unreachable") return;
-      if (probe.kind !== "member" || !own(probe)) return copy.end();
+      if (probe.kind !== "member" || !own(probe)) {
+        await copy.end();
+        // The next opening shows the copy of the person who is signed in now.
+        if (probe.kind === "member") await remember(probe.userId);
+        return;
+      }
       copy.show(probe.access);
       await remember(probe.userId);
     });

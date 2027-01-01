@@ -482,6 +482,10 @@ describe("the opening", () => {
     // A round can learn of the end of the session before the answer comes.
     await until(() => copy.userId === null);
     await expect(titles(copy)).rejects.toThrow("no entries");
+    shut(copy);
+    // The next page shows the copy of the person who is signed in, also on a slow network.
+    await until(async () => (await rememberedMember(APP))?.userId === KIM);
+    expect((await readyPage()).userId).toBe(KIM);
   });
 });
 
