@@ -1826,7 +1826,7 @@ const setClocks = new Map<string, Promise<HLCClock>>();
 
 function makeSetClock(
   client: DatabaseClient,
-  { appId, libraryId }: SetScope | GroupScope | GroupsScope,
+  { appId, libraryId }: { readonly appId: string; readonly libraryId: string },
 ): Promise<HLCClock> {
   const key = `${appId} ${libraryId}`;
   const known = setClocks.get(key);
@@ -1885,7 +1885,7 @@ function makeCloudClock(client: DatabaseClient, libraryId: LibraryId): Promise<H
 // the clock is one per container, and every user's rows are stamped by it.
 async function seedCloudClock(
   client: DatabaseClient,
-  libraryId: LibraryId,
+  libraryId: string,
   watermarkTables: readonly string[],
 ): Promise<HLCClock> {
   let highest: string | undefined;

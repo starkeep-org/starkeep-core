@@ -7,6 +7,7 @@ import {
   createHLCClock,
   serializeHLC,
   type SharedExchangeAnswer,
+  type SharedPeople,
 } from "@starkeep/protocol-primitives";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -42,9 +43,13 @@ let db: RawDatabase;
 const take = (answer: SharedExchangeAnswer) =>
   takeForSet(db, ANNA, requestOfSet(db, ANNA)!.sent, answer, clock);
 type Part = Exclude<SharedExchangeAnswer, { error: string }>["sets"][number];
-const answerWith = (part: Partial<Part>): SharedExchangeAnswer => ({
+const answerWith = ({
+  people,
+  ...part
+}: Partial<Part> & { people?: SharedPeople }): SharedExchangeAnswer => ({
   member: [{ id: SET, kind: "everyone" }],
   sets: [{ id: SET, tables: ["todos"], answers: [], news: [], mark: "m", more: false, ...part }],
+  ...(people ? { people } : {}),
 });
 /** Which words of other people the file and the log hold. */
 const left = () => {
@@ -120,7 +125,7 @@ it("holds the entries with a waiting change alone after a sign-out, and loads th
   const { copyId, data } = readSharedCopy(db, APP, SET)!;
   expect(endClosedCopies(db)).toEqual([APP]);
   expect(left()).toEqual([]);
-  expect(listSharedPeople(db, ANNA)).toEqual([]);
+  expect(listSharedPeople(db, APP)).toEqual([]);
   expect(readSharedCopy(db, APP, SET)).toMatchObject({
     copyId,
     data,

@@ -1,49 +1,48 @@
 /**
- * The names of a set's people in a browser's copy (STA-675): everybody who may use the app, and
- * the authors of the entries who may use it no longer. The names belong to the
- * copy of the set and leave with it.
+ * The names in the browser's copy (STA-675): everybody who may use the app, and
+ * the others whom an entry or a group of the copy names. One list serves all sets
+ * of the app. It stands with the copy for all users and leaves with it.
  *
- * A row without `place` is such an author. `answered` is 0 until the cloud has
- * said whether the author has a name.
+ * A row without `place` is a person of the second kind. `answered` is 0 until the cloud has
+ * said whether this person has a name.
  */
 import {
   AUTHOR_COLUMN,
-  COPY_SET_COLUMN,
+  EVERYONE_SET_ID,
   LOCAL_TABLES,
   SHARED_PEOPLE_MAX_ASKED,
+  peopleOfGroup,
   type SharedPeople,
 } from "@starkeep/protocol-primitives";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { compiler as qb } from "../query-builder.js";
 import {
   copiedTables,
+  groupsInCopy,
   run,
   runAll,
   sharedCopyTableName,
   updateSharedCopy,
   type SharedCopy,
-  type SharedCopyOwner,
 } from "./shared-copy.js";
 
 /** After how long a sync asks for the names again. */
 const MAX_AGE_MS = 10 * 60 * 1000;
 
-type SetOfApp = Pick<SharedCopyOwner, "appId" | "setId">;
-
 interface StoredPerson {
   readonly id: string;
   readonly name: string | null;
-  /** The place among the people who may use the app, or null for an author of old. */
+  /** The place among the people who may use the app, or null for anybody else. */
   readonly place: number | null;
   readonly answered: boolean;
 }
 
-function storedPeople(db: RawDatabase, { appId, setId }: SetOfApp): StoredPerson[] {
+function storedPeople(db: RawDatabase, appId: string): StoredPerson[] {
   const query = qb
     .selectFrom(LOCAL_TABLES.appSharedPeople)
     .selectAll()
     .where("app_id", "=", appId)
-    .where("set_id", "=", setId)
+    .where("set_id", "=", EVERYONE_SET_ID)
     .orderBy("place")
     .orderBy("person_id")
     .compile();
@@ -55,58 +54,69 @@ function storedPeople(db: RawDatabase, { appId, setId }: SetOfApp): StoredPerson
   }));
 }
 
-function storePerson(db: RawDatabase, { appId, setId }: SetOfApp, person: StoredPerson): void {
+function storePerson(db: RawDatabase, appId: string, person: StoredPerson): void {
   const { id, name, place } = person;
   const columns = { name, place, answered: person.answered ? 1 : 0 };
   const query = qb
     .insertInto(LOCAL_TABLES.appSharedPeople)
-    .values({ app_id: appId, set_id: setId, person_id: id, ...columns })
+    .values({ app_id: appId, set_id: EVERYONE_SET_ID, person_id: id, ...columns })
     .onConflict((oc) => oc.columns(["app_id", "set_id", "person_id"]).doUpdateSet(columns))
     .compile();
   run(db, query);
 }
 
-/** The authors of the entries in the copy, or of one person whether the copy names them. */
-function authorsInCopy(db: RawDatabase, { appId, setId }: SetOfApp, person?: string): string[] {
+function removePerson(db: RawDatabase, appId: string, id: string): void {
+  const query = qb
+    .deleteFrom(LOCAL_TABLES.appSharedPeople)
+    .where("app_id", "=", appId)
+    .where("set_id", "=", EVERYONE_SET_ID)
+    .where("person_id", "=", id)
+    .compile();
+  run(db, query);
+}
+
+/** Whom an entry or a group of the copies names: everybody, or `person` alone. */
+function namedInCopies(db: RawDatabase, appId: string, person?: string): string[] {
   const authors = copiedTables(db, appId).flatMap(({ name }) => {
     const query = qb
       .selectFrom(sharedCopyTableName(appId, name))
       .select(AUTHOR_COLUMN)
       .distinct()
-      .where(COPY_SET_COLUMN, "=", setId)
       .$if(person !== undefined, (one) => one.where(AUTHOR_COLUMN, "=", person!).limit(1))
       .compile();
     return runAll(db, query).map((row) => String(row[AUTHOR_COLUMN]));
   });
-  return [...new Set(authors)];
+  const inGroups = (groupsInCopy(db, appId) ?? []).flatMap(peopleOfGroup);
+  const named = [...new Set([...authors, ...inGroups])];
+  return person === undefined ? named : named.filter((id) => id === person);
 }
 
 /**
- * Note the authors of entries that arrived. The next question names the new ones.
+ * Note the people whom an answer names. The next question asks for the new ones.
  * True means that there is one.
  */
-export function noteAuthors(db: RawDatabase, set: SetOfApp, authors: Iterable<string>): boolean {
-  const known = new Set(storedPeople(db, set).map(({ id }) => id));
-  const unknown = [...new Set(authors)].filter((id) => !known.has(id));
+export function notePeople(db: RawDatabase, appId: string, people: Iterable<string>): boolean {
+  const known = new Set(storedPeople(db, appId).map(({ id }) => id));
+  const unknown = [...new Set(people)].filter((id) => !known.has(id));
   for (const id of unknown) {
-    storePerson(db, set, { id, name: null, place: null, answered: false });
+    storePerson(db, appId, { id, name: null, place: null, answered: false });
   }
   return unknown.length > 0;
 }
 
 /**
- * The question for the names, or null while the browser knows every author and
+ * The question for the names, or null while the copy knows everybody whom it names and
  * its list is less than ten minutes old.
  */
 export function peopleToAsk(
   db: RawDatabase,
-  set: SetOfApp,
+  appId: string,
   { peopleAt }: SharedCopy,
   now: number,
 ): { readonly ids: readonly string[] } | null {
   // A copy from before the names has noted nobody.
-  if (peopleAt === null) noteAuthors(db, set, authorsInCopy(db, set));
-  const old = storedPeople(db, set).filter(({ place }) => place === null);
+  if (peopleAt === null) notePeople(db, appId, namedInCopies(db, appId));
+  const old = storedPeople(db, appId).filter(({ place }) => place === null);
   const unknown = old.filter(({ answered }) => !answered);
   const age = peopleAt === null ? Infinity : Math.abs(now - Date.parse(peopleAt));
   if (age < MAX_AGE_MS && unknown.length === 0) return null;
@@ -117,11 +127,11 @@ export function peopleToAsk(
 /** Take the cloud's names. True means that an app has other names to show. */
 export function takePeople(
   db: RawDatabase,
-  set: SetOfApp,
+  appId: string,
   { users, authors }: SharedPeople,
   now: number,
 ): boolean {
-  const before = new Map(storedPeople(db, set).map((person) => [person.id, person]));
+  const before = new Map(storedPeople(db, appId).map((person) => [person.id, person]));
   const next = [
     ...users.map(({ id, name }, place) => ({ id, name, place, answered: true })),
     ...authors.map(({ id, name }) => ({ id, name: name ?? null, place: null, answered: true })),
@@ -132,27 +142,29 @@ export function takePeople(
     before.delete(person.id);
     const same = held?.name === person.name && held.place === person.place;
     if (same && held.answered) continue;
-    storePerson(db, set, person);
+    storePerson(db, appId, person);
     changed ||= !same;
   }
   for (const { id, name, place } of before.values()) {
-    // An author whom the question did not name keeps the name from before.
+    // Somebody whom the question did not name keeps the name from before.
     if (place === null) continue;
     changed = true;
-    if (authorsInCopy(db, set, id).length > 0) {
+    if (namedInCopies(db, appId, id).length > 0) {
       // The name stays until the next question has an answer about it.
-      storePerson(db, set, { id, name, place: null, answered: false });
+      storePerson(db, appId, { id, name, place: null, answered: false });
     } else {
-      const query = qb
-        .deleteFrom(LOCAL_TABLES.appSharedPeople)
-        .where("app_id", "=", set.appId)
-        .where("set_id", "=", set.setId)
-        .where("person_id", "=", id);
-      run(db, query.compile());
+      removePerson(db, appId, id);
     }
   }
-  updateSharedCopy(db, set.appId, set.setId, { peopleAt: new Date(now).toISOString() });
+  updateSharedCopy(db, appId, EVERYONE_SET_ID, { peopleAt: new Date(now).toISOString() });
   return changed;
+}
+
+/** Forget those who may not use the app and whom nothing names any more, as after a lost group. */
+export function forgetPeople(db: RawDatabase, appId: string): void {
+  for (const { id, place } of storedPeople(db, appId)) {
+    if (place === null && namedInCopies(db, appId, id).length === 0) removePerson(db, appId, id);
+  }
 }
 
 /**
@@ -161,10 +173,10 @@ export function takePeople(
  */
 export function listSharedPeople(
   db: RawDatabase,
-  set: SetOfApp,
+  appId: string,
   ids?: readonly string[],
 ): { id: string; name?: string }[] {
-  const people = storedPeople(db, set);
+  const people = storedPeople(db, appId);
   if (ids === undefined) {
     return people.flatMap(({ id, name, place }) =>
       place === null || name === null ? [] : [{ id, name }],

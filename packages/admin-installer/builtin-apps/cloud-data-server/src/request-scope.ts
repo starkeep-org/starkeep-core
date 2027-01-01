@@ -40,6 +40,7 @@ import {
   userIdFromObjectKey,
   type AppGroup,
 } from "@starkeep/protocol-primitives";
+import { writerInGroup } from "@starkeep/storage-adapter";
 import {
   AccountAppsUnavailable,
   appNameOf,
@@ -388,13 +389,11 @@ async function decideGroup(
     ok: true,
     scope: {
       appId,
-      personId,
+      ...writerInGroup(personId, can),
       libraryId: id as LibraryId,
       commonData: false,
       reaches: "group",
       can,
-      mayWrite: can === "owner" || can === "write",
-      mayDeleteAny: can === "owner",
     } as GroupScope,
   };
 }

@@ -18,6 +18,7 @@ import {
   authorsOfAnswer,
   deserializeHLC,
   isTooFarAhead,
+  peopleOfGroup,
   serializeHLC,
   utf8Encode,
   type HLCClock,
@@ -47,7 +48,7 @@ import {
   type HeldEntry,
   type WaitingChanges,
 } from "./apply-shared.js";
-import { noteAuthors, peopleToAsk, takePeople } from "./shared-people.js";
+import { forgetPeople, notePeople, peopleToAsk, takePeople } from "./shared-people.js";
 import {
   addSharedRefusal,
   copiedTables,
@@ -83,14 +84,16 @@ export interface SentSharedRequest {
   readonly changes: readonly SharedChange[];
   /** Whether more changes waited, of any set, than the request holds. */
   readonly rest: boolean;
-  /** Whether the request asked for the names of the people. */
-  readonly people: boolean;
   /** The entries whose changes the cloud has put off in this sync. An answer adds its own. */
   readonly tried: Set<string>;
 }
 
-/** What a request sent about each set, by the ID of the set. */
-export type SentSharedSets = ReadonlyMap<string, SentSharedRequest>;
+/** What a request sent. */
+export interface SentSharedSets {
+  readonly sets: ReadonlyMap<string, SentSharedRequest>;
+  /** Whether the request asked for the names of the people. */
+  readonly people: boolean;
+}
 
 /** A person in one app, whose copies can hold several sets. */
 export type SharedCopyPerson = Omit<SharedCopyOwner, "setId">;
@@ -117,6 +120,7 @@ export function buildSharedRequest(
   if (readSharedCopy(db, appId, EVERYONE_SET_ID) === null) {
     startSharedCopy(db, { appId, setId: EVERYONE_SET_ID, personId });
   }
+  const own = readSharedCopy(db, appId, EVERYONE_SET_ID)!;
   const copies = sharedCopySets(db, appId).flatMap((setId) => {
     const copy = readSharedCopy(db, appId, setId)!;
     return copy.personId === personId ? [{ setId, copy }] : [];
@@ -126,14 +130,16 @@ export function buildSharedRequest(
     copies.flatMap(({ setId }) => waitingChanges(db, { appId, setId }, tables, tried)),
   );
   const sent = new Map<string, SentSharedRequest>();
-  const sets = copies.map(({ setId, copy }) => {
-    const { mark, copyId } = copy;
-    const own = changes.flatMap((one) => (one.setId === setId ? [one.change] : []));
-    const people = peopleToAsk(db, { appId, setId }, copy, now);
-    sent.set(setId, { copyId, mark, changes: own, rest, people: people !== null, tried });
-    return { id: setId, mark, changes: own, ...(people ? { people } : {}) };
+  const sets = copies.map(({ setId, copy: { mark, copyId } }) => {
+    const ofSet = changes.flatMap((one) => (one.setId === setId ? [one.change] : []));
+    sent.set(setId, { copyId, mark, changes: ofSet, rest, tried });
+    return { id: setId, mark, changes: ofSet };
   });
-  return { request: { sets }, sent };
+  const people = peopleToAsk(db, appId, own, now);
+  return {
+    request: { sets, ...(people ? { people } : {}) },
+    sent: { sets: sent, people: people !== null },
+  };
 }
 
 interface WaitingChange {
@@ -237,11 +243,12 @@ export function takeSharedAnswer(
   now = Date.now(),
 ): SharedAnswerOutcome {
   if ("error" in answer) return NOTHING;
-  const sets = whole(db, () =>
-    [...sent].map(([setId, part]) =>
-      takeSet(db, { appId, setId, personId }, part, answer, clock, now),
-    ),
-  );
+  const sets = whole(db, () => {
+    const taken = [...sent.sets].map(([setId, part]) =>
+      takeSet(db, { appId, setId, personId }, part, answer, clock),
+    );
+    return [...taken, takeApp(db, { appId, personId }, sent, answer, now)];
+  });
   // It does nothing unless something left, now or before an attempt that failed.
   emptyLog(db);
   return {
@@ -252,6 +259,44 @@ export function takeSharedAnswer(
   };
 }
 
+/**
+ * Take what the answer says beside the sets: the person's groups, with a new copy
+ * for each group without one, and the names.
+ */
+function takeApp(
+  db: RawDatabase,
+  { appId, personId }: SharedCopyPerson,
+  sent: SentSharedSets,
+  answer: Exclude<SharedExchangeAnswer, { error: string }>,
+  now: number,
+): SharedAnswerOutcome {
+  const copy = readSharedCopy(db, appId, EVERYONE_SET_ID);
+  if (copy === null || copy.copyId !== sent.sets.get(EVERYONE_SET_ID)?.copyId) return NOTHING;
+  if (getAppSyncableNamespace(db, appId) === null) return NOTHING;
+  const groups = answer.member.flatMap((member) => {
+    if (member.kind !== "group") return [];
+    const { kind: _kind, ...group } = member;
+    return [group];
+  });
+  for (const { id } of groups) {
+    if (readSharedCopy(db, appId, id) === null) startSharedCopy(db, { appId, setId: id, personId });
+  }
+  const before = JSON.stringify(copy.groups);
+  if (before !== JSON.stringify(groups)) updateSharedCopy(db, appId, EVERYONE_SET_ID, { groups });
+  const people = [...answer.sets.flatMap(authorsOfAnswer), ...groups.flatMap(peopleOfGroup)];
+  // A new person's name comes in the same sync, unless the cloud could not send it.
+  const unnamed = notePeople(db, appId, people) && !sent.people;
+  const named = answer.people !== undefined && takePeople(db, appId, answer.people, now);
+  forgetPeople(db, appId);
+  // The next request loads each group that this one did not name.
+  const unasked = groups.some(({ id }) => !sent.sets.has(id));
+  return {
+    changed: named || before !== JSON.stringify(groups),
+    moved: unasked || unnamed,
+    more: unasked || unnamed,
+  };
+}
+
 /** Lay the answer about one set over its copy, as part of a transaction. */
 function takeSet(
   db: RawDatabase,
@@ -259,7 +304,6 @@ function takeSet(
   sent: SentSharedRequest,
   answer: Exclude<SharedExchangeAnswer, { error: string }>,
   clock: HLCClock,
-  now: number,
 ): SharedAnswerOutcome {
   const { appId, setId, personId } = owner;
   const copy = readSharedCopy(db, appId, setId);
@@ -272,9 +316,10 @@ function takeSet(
   const member = answer.member.find(({ id }) => id === setId);
   if (member === undefined) {
     endSharedCopy(db, appId, setId);
-    return { changed: true, moved: false, more: false };
+    // The changes of the set may have filled the request, so those of the others go next.
+    return { changed: true, moved: true, more: false };
   }
-  const mayDeleteAny = member.mayDeleteAny === true;
+  const mayDeleteAny = member.kind === "everyone" && member.mayDeleteAny === true;
   if (mayDeleteAny !== copy.mayDeleteAny) updateSharedCopy(db, appId, setId, { mayDeleteAny });
   const part = answer.sets.find(({ id }) => id === setId);
   if (part === undefined) return NOTHING;
@@ -301,30 +346,26 @@ function takeSet(
     const table = tables.get(entry.table);
     if (table) take.news(table, entry);
   }
-  const newAuthor = noteAuthors(db, owner, authorsOfAnswer(part));
-  const named = part.people !== undefined && takePeople(db, owner, part.people, now);
-  const names = [...tables.keys()];
+  // A page shows the entries of all users as they arrive, and a group once it is whole.
+  const arrives = member.kind === "group" && part.more && copy.loaded.length === 0;
+  const names = arrives ? [] : [...tables.keys()];
   updateSharedCopy(db, appId, setId, {
     // An update of the app since the request asks for every entry again.
     mark: copy.mark === sent.mark ? part.mark : copy.mark,
     notAllowed: false,
     lastGivenTime: take.lastGivenTime,
-    // An app shows what has arrived, and hears of the rest.
     loaded: names,
-    data: Object.fromEntries(names.flatMap((name) => (data[name] ? [[name, data[name]]] : []))),
+    data: Object.fromEntries(
+      [...tables.keys()].flatMap((name) => (data[name] ? [[name, data[name]]] : [])),
+    ),
   });
   return {
     changed:
-      take.changed ||
-      named ||
-      deleted.length > 0 ||
-      names.length !== copy.loaded.length ||
-      copy.notAllowed,
+      take.changed || deleted.length > 0 || names.length !== copy.loaded.length || copy.notAllowed,
     // Each waiting change gets one try in a sync, also when the cloud puts off all
     // changes of this request.
     moved: take.moved || part.news.length > 0 || (take.triedMore && (sent.rest || part.more)),
-    // A new author's name comes in the same sync, unless the cloud could not send it.
-    more: part.more || sent.rest || take.putOff || (newAuthor && !sent.people),
+    more: part.more || sent.rest || take.putOff,
   };
 }
 
@@ -392,10 +433,10 @@ class AnswerTaker {
     const { code = INVALID_SHARED_CHANGE } = answer;
     // The cloud holds no entry, and the person has changed the new one since. The
     // whole entry goes again, because its later part alone would be half an entry.
+    this.moved = true;
     if (entry === null && held.waiting.added && fields.size > 0 && code !== SHARED_ENTRY_MISSING) {
       return;
     }
-    this.moved = true;
     if (answer.result === "refused") {
       const refused = answer.refused ?? Object.keys(change.fields);
       this.refuse(

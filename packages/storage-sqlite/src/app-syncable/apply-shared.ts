@@ -7,16 +7,19 @@ import {
   AUTHOR_COLUMN,
   COPY_SET_COLUMN,
   COPY_WAITING_COLUMN,
+  EVERYONE_SET_ID,
   FIELD_HLCS_COLUMN,
+  GROUP_COLUMN,
   deserializeHLC,
   serializeHLC,
   type HLCClock,
 } from "@starkeep/protocol-primitives";
-import type {
-  AppSyncableApplier,
-  AppSyncableApplyOutcome,
-  AppSyncableRowEntry,
-  AppSyncableWriteConditions,
+import {
+  parseQueryOverGroups,
+  type AppSyncableApplier,
+  type AppSyncableApplyOutcome,
+  type AppSyncableRowEntry,
+  type AppSyncableWriteConditions,
 } from "@starkeep/common-data-api";
 import {
   buildStoredRowRead,
@@ -26,23 +29,29 @@ import {
   sharedEntryKey,
   sharedEntryValues,
   storedRowOf,
+  writerInGroup,
   type ParsedQuery,
   type ParsedQueryResult,
+  type QueryParams,
   type RawDatabase,
+  type RowQueryResult,
+  type SharedEntryWriter,
   type StoredRow,
 } from "@starkeep/storage-adapter";
-import { compiler as qb } from "../query-builder.js";
+import { compiler as qb, setsReadCompiler } from "../query-builder.js";
 import { runSqliteAppQuery } from "./apply.js";
 import {
   copiedTables,
+  groupsInCopy,
+  loadedGroups,
   readSharedCopy,
   run,
   runAll,
   sharedCopyAccess,
   sharedCopyTableName,
   whole,
-  type SharedCopy,
   type SharedCopyAccess,
+  type SharedCopyOwner,
 } from "./shared-copy.js";
 
 /** The changes of one entry for which no answer of the cloud has arrived. */
@@ -156,7 +165,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     entry: AppSyncableRowEntry,
     conditions: AppSyncableWriteConditions,
   ): AppSyncableApplyOutcome {
-    const { personId, mayDeleteAny } = this.openCopy(entry.appId, entry.table);
+    const writer = this.openCopy(entry.appId, entry.table);
     const table = copiedTables(this.db, entry.appId).find(({ name }) => name === entry.table)!;
     const key = sharedEntryKey(entry, table);
     const values = sharedEntryValues(entry, key);
@@ -168,13 +177,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     const stored = readHeldEntry(this.db, name, this.setId, key);
     const held = stored.row;
     const { op } = entry;
-    const skipped = judgeSharedWrite(
-      table,
-      { op, key, values, conditions },
-      // Computers keep copies for all users of an app alone, and each of them may write.
-      { personId, mayWrite: true, mayDeleteAny },
-      stored,
-    );
+    const skipped = judgeSharedWrite(table, { op, key, values, conditions }, writer, stored);
     if (skipped !== null) return { changes: 0, skipped };
 
     const time = held
@@ -192,7 +195,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     ].filter(([, at]) => at === updatedAt);
     storeHeldEntry(this.db, name, this.setId, key, !held, {
       ...row,
-      ...(held ? {} : { [AUTHOR_COLUMN]: personId }),
+      ...(held ? {} : { [AUTHOR_COLUMN]: writer.personId }),
       node_id: time.nodeId,
       [FIELD_HLCS_COLUMN]: hlcs,
       [COPY_WAITING_COLUMN]: writeWaiting({
@@ -205,27 +208,69 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
 
   async runQuery(appId: string, table: string, query: ParsedQuery): Promise<ParsedQueryResult> {
     this.openCopy(appId, table);
-    const tables = copiedTables(this.db, appId);
-    const result = await runSqliteAppQuery(
-      this.db,
-      {
-        physicalName: (name) => sharedCopyTableName(appId, name),
-        columnsOf: (name) => tables.find((t) => t.name === name)?.columns,
-      },
-      table,
-      query,
-    );
+    const result = await runSharedQuery(this.db, appId, [this.setId], table, query);
     if (result.mode !== "rows") return result;
-    const rows = result.rows.map(
-      ({ [COPY_SET_COLUMN]: _set, [COPY_WAITING_COLUMN]: _waiting, ...row }) => row,
-    );
-    return { ...result, rows };
+    return { ...result, rows: result.rows.map(withoutCopyColumns) };
   }
 
-  private openCopy(appId: string, table: string): SharedCopy {
+  /** The person with the right of the cloud's last answer. */
+  private openCopy(appId: string, table: string): SharedEntryWriter {
     const owner = { appId, setId: this.setId, personId: this.writer.personId };
     const access = sharedCopyAccess(this.db, owner, table);
     if (access !== "open") throw new SharedCopyClosedError(access, table);
-    return readSharedCopy(this.db, appId, this.setId)!;
+    const { personId, mayDeleteAny } = readSharedCopy(this.db, appId, this.setId)!;
+    if (this.setId === EVERYONE_SET_ID) return { personId, mayWrite: true, mayDeleteAny };
+    const group = groupsInCopy(this.db, appId)?.find(({ id }) => id === this.setId);
+    if (group === undefined) throw new SharedCopyClosedError("not-loaded", table);
+    return writerInGroup(personId, group.can);
   }
+}
+
+function withoutCopyColumns(row: Record<string, unknown>): Record<string, unknown> {
+  const { [COPY_SET_COLUMN]: _set, [COPY_WAITING_COLUMN]: _waiting, ...rest } = row;
+  return rest;
+}
+
+/** Run a query over the entries of some sets. The rows keep the columns of the copy. */
+async function runSharedQuery(
+  db: RawDatabase,
+  appId: string,
+  setIds: readonly string[],
+  table: string,
+  query: ParsedQuery,
+): Promise<ParsedQueryResult> {
+  const tables = copiedTables(db, appId);
+  return runSqliteAppQuery(
+    db,
+    {
+      physicalName: (name) => sharedCopyTableName(appId, name),
+      columnsOf: (name) => tables.find((t) => t.name === name)?.columns,
+      compiler: setsReadCompiler(setIds),
+    },
+    table,
+    query,
+  );
+}
+
+/**
+ * One table with groups over every group whose entries have arrived, as the
+ * cloud's address for all groups answers. Null for a table without a copy here.
+ */
+export async function readGroupsInCopy(
+  db: RawDatabase,
+  { appId, personId }: Omit<SharedCopyOwner, "setId">,
+  table: string,
+  params: QueryParams,
+): Promise<RowQueryResult | null> {
+  const groups = loadedGroups(db, { appId, personId });
+  const tables = copiedTables(db, appId).filter((one) => one.in === "groups");
+  if (groups === null || !tables.some(({ name }) => name === table)) return null;
+  const query = parseQueryOverGroups({ appId, tables }, table, COPY_SET_COLUMN, params);
+  const ids = groups.map(({ id }) => id);
+  const result = (await runSharedQuery(db, appId, ids, table, query)) as RowQueryResult;
+  const rows = result.rows.map((row) => ({
+    ...withoutCopyColumns(row),
+    [GROUP_COLUMN]: row[COPY_SET_COLUMN],
+  }));
+  return { ...result, rows };
 }

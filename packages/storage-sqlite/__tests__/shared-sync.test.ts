@@ -12,6 +12,7 @@ import {
   type SharedAnswer,
   type SharedEntry,
   type SharedExchangeAnswer,
+  type SharedMember,
 } from "@starkeep/protocol-primitives";
 import { createAppSpecificFactory } from "@starkeep/common-data-api";
 import type { RawDatabase } from "@starkeep/storage-adapter";
@@ -416,7 +417,7 @@ describe("an answer", () => {
     expect(everything()).toEqual(before);
     // Another set, a result and a change that nobody here knows.
     take({ ...answerWith(), sets: [{ ...answerWith()["sets" as never][0], id: "set-9" }] }, sent);
-    take({ member: [{ id: SET, kind: "a kind of later" }], sets: [] }, sent);
+    take({ member: [{ id: SET, kind: "a kind of later" as never }], sets: [] }, sent);
     expect(everything()).toEqual(before);
     take(answerTo({ result: "postponed" as never }), sent);
     take(answerTo({ result: "later" }), sent);
@@ -521,7 +522,10 @@ describe("an answer", () => {
     expect(countSharedCopies(db, APP)).toEqual({ kept: false, tables: [], waiting: 0 });
     installShared(db, TABLES);
     const next = request();
-    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [], people: { ids: [] } }]);
+    expect(next.request).toEqual({
+      sets: [{ id: SET, mark: null, changes: [] }],
+      people: { ids: [] },
+    });
     expect(take(late, sent)).toEqual(nothing);
     expect(storedRow(db, "todos", "2")).toBeUndefined();
   });
@@ -635,6 +639,10 @@ describe("an answer about other data", () => {
 
 describe("two sets of one app", () => {
   const TEAM = { ...ANNA, setId: "set-team" };
+  const member = (id: string): SharedMember =>
+    id === SET
+      ? { id, kind: "everyone" }
+      : { id, kind: "group", can: "owner", owner: "anna", people: [] };
   const team = () =>
     createAppSpecificFactory({
       namespace: { get: (id) => getSharedNamespace(db, id), list: () => [] },
@@ -649,14 +657,21 @@ describe("two sets of one app", () => {
     members: readonly string[],
     part: Parameters<typeof answerWith>[0] = {},
   ): SharedExchangeAnswer => ({
-    member: members.map((id) => ({ id, kind: "everyone" })),
+    member: members.map(member),
     sets: (answerWith(part) as { sets: { id: string }[] }).sets.map((one) => ({
       ...one,
       id: setId,
     })) as never,
   });
-  const takeTeam = (answer: SharedExchangeAnswer, sent = requestOfSet(db, TEAM)!.sent) =>
-    takeForSet(db, TEAM, sent, answer, clock);
+  const takeTeam = (answer: SharedExchangeAnswer) =>
+    takeSharedAnswer(db, ANNA, buildSharedRequest(db, ANNA)!.sent, answer, clock);
+  const takeSet = (part: Parameters<typeof answerWith>[0]) => takeTeam(about(SET, BOTH, part));
+  const keepBread = () =>
+    takeSet({
+      answers: [
+        { table: "todos", key: { id: "1" }, result: "kept", entry: cloudEntry("1", "Bread") },
+      ],
+    });
   /** Everything of a set: its entries, its record and its refused changes. */
   const all = (owner: typeof ANNA) => [
     ...["todos", "results"].map((table) =>
@@ -673,8 +688,7 @@ describe("two sets of one app", () => {
 
   // Both sets hold an entry of the same key, a waiting change and a refused one.
   beforeEach(async () => {
-    startSharedCopy(db, TEAM);
-    take(answerWith({ news: [cloudEntry("1", "Milk"), cloudEntry("1", "9", {}, "results")] }));
+    takeSet({ news: [cloudEntry("1", "Milk"), cloudEntry("1", "9", {}, "results")] });
     takeTeam(
       about(TEAM.setId, BOTH, {
         news: [cloudEntry("1", "Plan"), cloudEntry("1", "7", {}, "results")],
@@ -683,14 +697,8 @@ describe("two sets of one app", () => {
     for (const entries of [anna, team()]) {
       await entries.insertRow("todos", { id: "bad", title: "x" });
     }
-    take(answerTo({ result: "refused", code: "invalid", entry: null }, "bad"));
-    takeTeam(
-      about(TEAM.setId, BOTH, {
-        answers: [
-          { table: "todos", key: { id: "bad" }, result: "refused", code: "invalid", entry: null },
-        ],
-      }),
-    );
+    const bad = { table: "todos", key: { id: "bad" }, result: "refused", code: "invalid" } as const;
+    for (const id of BOTH) takeTeam(about(id, BOTH, { answers: [{ ...bad, entry: null }] }));
     await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
     await team().updateRow("todos", { id: "1" }, { title: "Trip" });
     expect(all(TEAM)[3]).toHaveLength(1);
@@ -702,12 +710,12 @@ describe("two sets of one app", () => {
       [SET, 1],
       [TEAM.setId, 1],
     ]);
-    expect([...sent.keys()]).toEqual([SET, TEAM.setId]);
+    expect([...sent.sets.keys()]).toEqual([SET, TEAM.setId]);
     for (let n = 0; n < 70; n += 1) await team().insertRow("todos", { id: `t${n}`, title: "x" });
     for (let n = 0; n < 70; n += 1) await anna.insertRow("todos", { id: `a${n}`, title: "x" });
     const full = buildSharedRequest(db, ANNA)!;
     expect(full.request.sets.map(({ changes }) => changes.length)).toEqual([29, 71]);
-    expect([...full.sent.values()].map(({ rest }) => rest)).toEqual([true, true]);
+    expect([...full.sent.sets.values()].map(({ rest }) => rest)).toEqual([true, true]);
   });
 
   it("take one answer whole or not at all, and keep a put-off change of each apart", () => {
@@ -717,10 +725,10 @@ describe("two sets of one app", () => {
       (about(id, BOTH, { answers: [later], ...more }) as { sets: never[] }).sets[0]!;
     const answer = { ...about(SET, BOTH), sets: [part(SET), part(TEAM.setId)] } as never;
     expect(takeSharedAnswer(db, ANNA, sent, answer, clock)).toMatchObject({ more: true });
-    const [{ tried }] = [...sent.values()] as [{ tried: Set<string> }];
+    const [{ tried }] = [...sent.sets.values()] as [{ tried: Set<string> }];
     expect(tried.size).toBe(2);
     // The next request of the sync sends the put-off changes last.
-    expect(buildSharedRequest(db, ANNA, { tried })!.sent.get(SET)!.changes).toHaveLength(1);
+    expect(buildSharedRequest(db, ANNA, { tried })!.sent.sets.get(SET)!.changes).toHaveLength(1);
 
     const before = [all(ANNA), all(TEAM)];
     const broken = [part(SET, { mark: "m9" }), { ...(part(TEAM.setId) as object), news: [null] }];
@@ -739,18 +747,15 @@ describe("two sets of one app", () => {
 
   it("lose one of them alone when an answer names the other one only", () => {
     const before = all(ANNA);
-    expect(takeTeam(about(TEAM.setId, [SET]))).toEqual({
-      changed: true,
-      moved: false,
-      more: false,
-    });
+    // The loss counts as progress, so a sync goes on with the changes of the others.
+    expect(takeTeam(about(SET, [SET]))).toEqual({ changed: true, moved: true, more: false });
     expect(all(TEAM)).toEqual([[], [], null, []]);
-    expect(all(ANNA)).toEqual(before);
+    expect(all(ANNA)).toEqual(before.with(2, { ...readSharedCopy(db, APP, SET)!, groups: [] }));
     expect(waits()).toMatchObject([{ key: { id: "1" }, fields: { title: { value: "Bread" } } }]);
   });
 
   it("end at a sign-out, but for the one with a waiting change", async () => {
-    take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
+    keepBread();
     expect(waits()).toEqual([]);
     const waiting = () => requestOfSet(db, TEAM)!.sent.changes;
     const changes = waiting();
@@ -766,7 +771,7 @@ describe("two sets of one app", () => {
   });
 
   it("stay through a sign-out while the app is not installed", () => {
-    take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
+    keepBread();
     deleteAppSyncableNamespace(db, APP);
     const before = all(ANNA);
     expect(endClosedCopies(db)).toEqual([]);
@@ -775,7 +780,7 @@ describe("two sets of one app", () => {
 
   it("lose one table of one set when its answer names the other table only", () => {
     const before = all(TEAM);
-    take(answerWith({ tables: ["results"] }));
+    takeSet({ tables: ["results"] });
     expect(all(ANNA)[0]).toEqual([]);
     expect(all(ANNA)[1]).toHaveLength(1);
     expect(refusals()).toEqual([]);
@@ -783,22 +788,24 @@ describe("two sets of one app", () => {
   });
 
   it("lose the deleted data of one set alone", () => {
-    take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
-    take(answerWith({ news: [cloudEntry("2", "Salt")], data: { todos: "a", results: "a" } }));
+    keepBread();
+    takeSet({ news: [cloudEntry("2", "Salt")], data: { todos: "a", results: "a" } });
     takeTeam(about(TEAM.setId, BOTH, { news: [cloudEntry("2", "Map")] }));
     const before = all(TEAM);
-    take(answerWith({ data: { todos: "b", results: "b" } }));
+    takeSet({ data: { todos: "b", results: "b" } });
     expect(all(ANNA).slice(0, 2)).toEqual([[], []]);
     expect(all(TEAM)).toEqual(before);
   });
 
   it("stay as they are when an answer comes that the lost set's earlier copy asked for", () => {
     const { sent } = requestOfSet(db, TEAM)!;
-    takeTeam(about(TEAM.setId, [SET]));
-    requestOfSet(db, TEAM);
+    takeTeam(about(SET, [SET]));
+    takeTeam(about(SET, BOTH));
     const before = [all(ANNA), all(TEAM)];
-    takeTeam(about(TEAM.setId, BOTH, { news: [cloudEntry("2", "Late")] }), sent);
-    takeTeam(about(TEAM.setId, [SET]), sent);
+    const late = (members: string[]) =>
+      about(TEAM.setId, members, { news: [cloudEntry("2", "Late")] });
+    takeForSet(db, TEAM, sent, late(BOTH), clock);
+    takeForSet(db, TEAM, sent, late([SET]), clock);
     expect([all(ANNA), all(TEAM)]).toEqual(before);
   });
 
@@ -823,7 +830,10 @@ describe("a refusal of the app", () => {
     take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }), sent);
     expect(storedRow(db, "todos", "1")).toBeUndefined();
     const next = request();
-    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [], people: { ids: [] } }]);
+    expect(next.request).toEqual({
+      sets: [{ id: SET, mark: null, changes: [] }],
+      people: { ids: [] },
+    });
     expect(take(answerWith({ news: [cloudEntry("1", "Milk")] })).changed).toBe(true);
     expect(sharedCopyAccess(db, ANNA, "todos")).toBe("open");
   });

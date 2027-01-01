@@ -271,6 +271,7 @@ export {
   sharedEntryKey,
   sharedEntryValues,
   type SharedEntryWrite,
+  writerInGroup,
   type SharedEntryWriter,
 } from "./database/shared-entry-rules.js";
 

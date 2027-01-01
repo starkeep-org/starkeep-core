@@ -38,7 +38,7 @@ export async function installSharedTables(
     CREATE SCHEMA IF NOT EXISTS platform;
     CREATE TABLE IF NOT EXISTS platform.app_syncable_namespaces
       (app_id text PRIMARY KEY, tables_json text NOT NULL, files_enabled boolean NOT NULL,
-       shared_tables_json text, shared_files_enabled boolean);
+       shared_tables_json text, shared_files_enabled boolean, group_tables_json text);
   `);
   for (const declared of tables) {
     const table = sharedTableToCreate(declared);
@@ -67,11 +67,19 @@ export async function registerSharedTables(
   tables: readonly DeclaredSharedTable[],
   data?: string,
 ): Promise<void> {
-  const infos = tables.map((t) => ({ ...sharedTableInfo(t), data }));
+  const listed = (groups: boolean) => {
+    const infos = tables
+      .filter((t) => (t.in === "groups") === groups)
+      .map((t) => ({ ...sharedTableInfo(t), data }));
+    return infos.length > 0 ? JSON.stringify(infos) : null;
+  };
   await pg.query(
-    `INSERT INTO platform.app_syncable_namespaces (app_id, tables_json, files_enabled, shared_tables_json)
-     VALUES ($1, '[]', false, $2)
-     ON CONFLICT (app_id) DO UPDATE SET shared_tables_json = excluded.shared_tables_json`,
-    [appId, tables.length > 0 ? JSON.stringify(infos) : null],
+    `INSERT INTO platform.app_syncable_namespaces
+       (app_id, tables_json, files_enabled, shared_tables_json, group_tables_json)
+     VALUES ($1, '[]', false, $2, $3)
+     ON CONFLICT (app_id) DO UPDATE SET
+       shared_tables_json = excluded.shared_tables_json,
+       group_tables_json = excluded.group_tables_json`,
+    [appId, listed(false), listed(true)],
   );
 }

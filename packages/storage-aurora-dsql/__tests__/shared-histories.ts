@@ -346,7 +346,7 @@ export class World {
   private async exchange(who: Person, onlyOne = false): Promise<Flight | null> {
     const owner = { appId: APP, setId: SET, personId: PEOPLE[who] };
     const built = buildSharedRequest(this.computers[who]!, owner)!;
-    const all = built.sent.get(SET)!;
+    const all = built.sent.sets.get(SET)!;
     const changes = onlyOne ? all.changes.slice(0, 1) : all.changes;
     const sent = { ...all, changes };
     const offered = this.truth.waiting[who]!;
@@ -355,7 +355,7 @@ export class World {
       JSON.parse(JSON.stringify({ sets: [{ ...built.request.sets[0], changes }] })),
       {
         appId: APP,
-        sets: [{ id: SET, writer: this.writer(who) }],
+        setsOf: async () => [{ id: SET, writer: this.writer(who) }],
         client: this.client,
         clockOf: async () => this.cloudClock(),
         roomBytes: Infinity,

@@ -4,16 +4,18 @@
  * `app-data/sets`.
  *
  * Every read of the copy by an app goes through `answer`. It answers null for
- * everything that needs the cloud: another set, a file, a table without the mark,
- * and a copy whose entries have not arrived or that is closed to the person. The
- * page then asks its data proxy.
+ * everything that needs the cloud: a group that the copy lacks, a change of a
+ * group's people, a file, a table without the mark, and a copy whose entries have
+ * not arrived or that is closed to the person. The page then asks its data proxy.
  */
 import {
+  ALL_GROUPS_ID,
   ASKED_PEOPLE_WRONG,
   ENTRY_TOO_LARGE,
   EVERYONE_SET_ID,
   NOT_AUTHOR,
   NOT_STORED,
+  READ_ONLY,
   askedPeople,
   createHLCClock,
   deserializeHLC,
@@ -21,6 +23,7 @@ import {
 import {
   answerRowRequest,
   createAppSpecificFactory,
+  queryParamsFrom,
   type AppSyncableNamespace,
 } from "@starkeep/common-data-api";
 import type { RawDatabase } from "@starkeep/storage-adapter";
@@ -32,9 +35,12 @@ import {
   countSharedCopies,
   endClosedCopies,
   getSharedNamespace,
+  groupsInCopy,
   listSharedPeople,
   listSharedRefusals,
+  loadedGroups,
   newestSharedTime,
+  readGroupsInCopy,
   removeSharedRefusal,
   takeSharedAnswer,
   takeSharedRefusal,
@@ -96,22 +102,22 @@ export function createSharedCopyOfBrowser(options: {
 }): SharedCopyOfBrowser {
   const { db, appId, personId, nodeId, onChange } = options;
   const person = { appId, personId };
-  const owner = { ...person, setId: EVERYONE_SET_ID };
   // The times of shared entries come from other people, so they have a clock of their own.
   const newest = newestSharedTime(db, appId);
   const clock = createHLCClock({
     nodeId,
     ...(newest ? { initialState: deserializeHLC(newest) } : {}),
   });
-  const entries = createAppSpecificFactory({
-    namespace: {
-      get: (id): AppSyncableNamespace | null => getSharedNamespace(db, id),
-      list: () => [],
-    },
-    applier: new SqliteSharedEntryApplier(db, EVERYONE_SET_ID, { personId }, clock),
-    clock,
-    userId: () => EVERYONE_SET_ID,
-  });
+  const entriesOf = (setId: string) =>
+    createAppSpecificFactory({
+      namespace: {
+        get: (id): AppSyncableNamespace | null => getSharedNamespace(db, id),
+        list: () => [],
+      },
+      applier: new SqliteSharedEntryApplier(db, setId, { personId }, clock),
+      clock,
+      userId: () => setId,
+    })({ subjectType: "app", subjectId: appId });
   let tried = new Set<string>();
   let removalFailed = false;
   /**
@@ -131,16 +137,26 @@ export function createSharedCopyOfBrowser(options: {
   };
 
   async function rows(
+    setId: string,
     table: string,
     { method, search, body }: OfflineRequest,
   ): Promise<OfflineAnswer | null> {
-    const view = entries({ subjectType: "app", subjectId: appId });
+    const view = entriesOf(setId);
     if (!view || !getSharedNamespace(db, appId)?.tableNames.includes(table)) return null;
-    try {
-      const query = new URLSearchParams(search);
+    const query = new URLSearchParams(search);
+    return refusing(async () => {
       const answer = await answerRowRequest(view, table, { method, query, body: body || "{}" });
       if (answer && method !== "GET" && answer.status < 300) onChange();
       return answer;
+    });
+  }
+
+  /** The answer, or the refusal that an error of the copy stands for. */
+  async function refusing(
+    answer: () => Promise<OfflineAnswer | null>,
+  ): Promise<OfflineAnswer | null> {
+    try {
+      return await answer();
     } catch (error) {
       if (error instanceof SharedCopyClosedError) return null;
       const { message, code } = error as { message: string; code?: unknown };
@@ -152,22 +168,63 @@ export function createSharedCopyOfBrowser(options: {
           NOT_STORED,
         );
       }
-      if (code === NOT_AUTHOR) return refusal(403, message, NOT_AUTHOR);
+      if (code === NOT_AUTHOR || code === READ_ONLY) return refusal(403, message, code);
       return refusal(400, message, code === ENTRY_TOO_LARGE ? ENTRY_TOO_LARGE : undefined);
     }
   }
 
-  function people(search: string): OfflineAnswer | null {
+  function people(setId: string, search: string): OfflineAnswer | null {
     const ids = askedPeople(new URLSearchParams(search).get("ids") ?? undefined);
     if (ids === null) return refusal(400, ASKED_PEOPLE_WRONG);
-    const copy = copyFor(db, owner);
+    // The people of the app stand at the address of all users alone.
+    if (setId !== EVERYONE_SET_ID && ids === undefined) return null;
+    const copy = copyFor(db, { ...person, setId: EVERYONE_SET_ID });
     if (typeof copy === "string" || copy.peopleAt === null) return null;
-    return answered(listSharedPeople(db, owner, ids));
+    return answered(listSharedPeople(db, appId, ids));
   }
 
-  const isOpen = () => {
-    const copy = copyFor(db, owner);
+  /** What stands at the address of all groups together. */
+  async function allGroups(
+    kind: string | undefined,
+    table: string | undefined,
+    { method, search }: OfflineRequest,
+  ): Promise<OfflineAnswer | null> {
+    if (method !== "GET") return null;
+    if (kind === undefined) {
+      const { tables = [] } = getSharedNamespace(db, appId) ?? {};
+      // Without a copy of a group's entries, the cloud's answers name no group.
+      const keeps = tables.some((one) => one.in === "groups" && one.offline === true);
+      const groups = keeps ? loadedGroups(db, person) : null;
+      return groups && answered({ groups });
+    }
+    if (kind !== "db" || table === undefined) return null;
+    return refusing(async () => {
+      const params = queryParamsFrom(new URLSearchParams(search));
+      const page = await readGroupsInCopy(db, person, table, params);
+      if (page === null) return null;
+      return answered({
+        rows: page.rows,
+        truncated: page.truncated,
+        page_token: page.pageToken,
+      });
+    });
+  }
+
+  /** Whether the entries of the set have arrived, and the person may see them. */
+  const isOpen = (setId: string) => {
+    if (setId !== EVERYONE_SET_ID) {
+      return loadedGroups(db, person)?.some(({ id }) => id === setId) === true;
+    }
+    const copy = copyFor(db, { ...person, setId });
     return typeof copy !== "string" && copy.loaded.length > 0;
+  };
+  /**
+   * Whether the page has something to show. A new group whose entries have not
+   * arrived holds back nothing, unless the person has no other.
+   */
+  const isLoaded = () => {
+    const shown = loadedGroups(db, person);
+    return shown !== null && (shown.length > 0 || groupsInCopy(db, appId)?.length === 0);
   };
 
   return {
@@ -183,7 +240,7 @@ export function createSharedCopyOfBrowser(options: {
         const lay = () => takeSharedAnswer(db, person, sent, answer, clock);
         const loses =
           !("error" in answer) &&
-          [...sent.keys()].some((setId) => !answer.member.some(({ id }) => id === setId));
+          [...sent.sets.keys()].some((setId) => !answer.member.some(({ id }) => id === setId));
         const outcome = loses ? removing(lay) : lay();
         if (outcome.changed) onChange();
         return outcome;
@@ -196,9 +253,9 @@ export function createSharedCopyOfBrowser(options: {
       return removalFailed;
     },
     waiting: () => countSharedCopies(db, appId).waiting,
-    loaded: isOpen,
+    loaded: isLoaded,
     close() {
-      const shown = isOpen();
+      const shown = loadedGroups(db, person) !== null;
       ends += 1;
       removing(() => endClosedCopies(db));
       if (shown) onChange();
@@ -210,16 +267,20 @@ export function createSharedCopyOfBrowser(options: {
         .map(decodeURIComponent);
       if (`${app}/${sets}` !== SETS || more.length > 0) return null;
       if (setId === undefined) {
-        if (method !== "GET" || !isOpen()) return null;
+        if (method !== "GET" || !isOpen(EVERYONE_SET_ID)) return null;
         return answered({ sets: [{ id: EVERYONE_SET_ID, kind: "everyone" }] });
       }
-      if (setId !== EVERYONE_SET_ID) return null;
-      if (kind === "db" && name) return rows(name, request);
-      if (kind === "people" && name === undefined && method === "GET") return people(search);
+      if (setId === ALL_GROUPS_ID) return allGroups(kind, name, request);
+      const held = setId === EVERYONE_SET_ID || isOpen(setId);
+      if (held && kind === "db" && name) return rows(setId, name, request);
+      if (held && kind === "people" && name === undefined && method === "GET") {
+        return people(setId, search);
+      }
       if (kind !== "refused") return null;
+      const owner = { ...person, setId };
       // The cloud keeps no list of refused changes, so the copy always answers.
       if (method === "GET" && name === undefined) {
-        return answered({ refused: isOpen() ? listSharedRefusals(db, owner) : [] });
+        return answered({ refused: isOpen(setId) ? listSharedRefusals(db, owner) : [] });
       }
       if (method !== "DELETE" || !name) return null;
       removeSharedRefusal(db, owner, name);

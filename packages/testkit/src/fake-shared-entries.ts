@@ -16,16 +16,21 @@ import {
 import {
   EVERYONE_SET_ID,
   createHLCClock,
+  type AppGroup,
   type SharedExchangeAnswer,
   type SharedPeople,
 } from "@starkeep/protocol-primitives";
+import { writerInGroup } from "@starkeep/storage-adapter";
 import {
   guardedClient,
   installSharedTables,
   registerSharedTables,
 } from "../../storage-aurora-dsql/__tests__/shared-entries-cloud.js";
 import { DsqlSharedEntryApplier } from "../../storage-aurora-dsql/src/app-syncable/apply-shared.js";
-import { loadSharedNamespace } from "../../storage-aurora-dsql/src/app-syncable/namespace.js";
+import {
+  loadGroupNamespace,
+  loadSharedNamespace,
+} from "../../storage-aurora-dsql/src/app-syncable/namespace.js";
 import { answerSharedExchange } from "../../storage-aurora-dsql/src/app-syncable/shared-exchange.js";
 
 export interface FakeSharedWriter {
@@ -40,6 +45,9 @@ export interface FakeSharedPerson {
   name: string | null;
   mayUseApp: boolean;
 }
+
+/** A group as the fake cloud's list holds it, for everybody in it alike. */
+export type FakeGroup = Omit<AppGroup, "can">;
 
 export type FakeSharedEntries = Awaited<ReturnType<typeof createFakeSharedEntries>>;
 
@@ -63,6 +71,14 @@ export async function createFakeSharedEntries() {
     });
     return { users, authors };
   };
+  /** The groups of each app, by the ID of the app. */
+  const groups = new Map<string, readonly FakeGroup[]>();
+  const groupsOf = (appId: string, personId: string): AppGroup[] =>
+    (groups.get(appId) ?? []).flatMap((group) => {
+      const can =
+        group.owner === personId ? "owner" : group.people.find(({ id }) => id === personId)?.can;
+      return can === undefined ? [] : [{ can, ...group }];
+    });
   /** While true, each shared part answers that the cloud could not serve it. */
   const failures = { shared: false };
 
@@ -77,6 +93,8 @@ export async function createFakeSharedEntries() {
   return {
     failures,
     names,
+    groups,
+    groupsOf,
     /** Create the shared tables of an app, or take over what a new version declares. */
     install: (appId: string, tables: readonly DeclaredSharedTable[]) =>
       oneByOne(async () => {
@@ -95,7 +113,14 @@ export async function createFakeSharedEntries() {
         if (failures.shared) return { error: "injected failure of the shared part" };
         return answerSharedExchange(request, {
           appId,
-          sets: [{ id: EVERYONE_SET_ID, writer: { ...writer, mayWrite: true } }],
+          setsOf: async (ofGroups) => [
+            { id: EVERYONE_SET_ID, writer: { ...writer, mayWrite: true } },
+            ...(ofGroups ? groupsOf(appId, writer.personId) : []).map((group) => ({
+              id: group.id,
+              writer: writerInGroup(writer.personId, group.can),
+              group,
+            })),
+          ],
           client,
           clockOf: async () => clock,
           roomBytes,
@@ -103,21 +128,25 @@ export async function createFakeSharedEntries() {
           ...(names.people === null ? {} : { peopleOf: (_set, ids) => namesFor(ids) }),
         });
       }),
-    /** Reads and changes entries as a person does in a browser. */
-    as: (appId: string, writer: FakeSharedWriter) => {
+    /** Reads and changes entries as a person does in a browser, in `group` or for all users. */
+    as: (appId: string, writer: FakeSharedWriter, group?: string) => {
       const entries = async () => {
-        const namespace = (await loadSharedNamespace(client, appId))!;
+        const load = group === undefined ? loadSharedNamespace : loadGroupNamespace;
+        const namespace = (await load(client, appId))!;
+        const setId = group ?? EVERYONE_SET_ID;
+        const can = groupsOf(appId, writer.personId).find(({ id }) => id === group)?.can;
+        const mayWrite = { ...writer, mayWrite: true };
         return createAppSpecificFactory({
           namespace: { get: () => namespace, list: () => [namespace] },
           applier: new DsqlSharedEntryApplier(
             client,
             namespace,
-            EVERYONE_SET_ID,
-            { ...writer, mayWrite: true },
+            setId,
+            can === undefined ? mayWrite : writerInGroup(writer.personId, can),
             clock,
           ),
           clock,
-          userId: () => EVERYONE_SET_ID,
+          userId: () => setId,
         })({ subjectType: "app", subjectId: appId })!;
       };
       type Entries = Awaited<ReturnType<typeof entries>>;

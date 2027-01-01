@@ -10,6 +10,7 @@ import {
   READ_ONLY,
   SHARED_ENTRY_MAX_BYTES,
   sharedEntryBytes,
+  type AppGroup,
 } from "@starkeep/protocol-primitives";
 import { appRowFields, type AppRowTable } from "./app-row-merge.js";
 import {
@@ -31,6 +32,13 @@ export interface SharedEntryWriter {
    */
   readonly mayDeleteAny: boolean;
 }
+
+/** What the list of a group lets the person do with its entries. */
+export const writerInGroup = (personId: string, can: AppGroup["can"]): SharedEntryWriter => ({
+  personId,
+  mayWrite: can === "owner" || can === "write",
+  mayDeleteAny: can === "owner",
+});
 
 /** The person can only read the group. */
 export class ReadOnly extends Error {

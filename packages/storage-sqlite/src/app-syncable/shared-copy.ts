@@ -3,13 +3,17 @@
  * own record, and the changes that the cloud refused.
  *
  * A copy belongs to one person and one set. Its random ID tells an answer for
- * this copy from one that was under way to an earlier copy.
+ * this copy from one that was under way to an earlier copy. The copy for all users
+ * of the app always exists first. It also holds what counts for the whole app: the
+ * person's groups, the names, and whether the cloud refused the app.
  */
 import {
   COPY_SET_COLUMN,
   COPY_WAITING_COLUMN,
   LOCAL_TABLES,
+  EVERYONE_SET_ID,
   sharedTableStoredAs,
+  type AppGroup,
 } from "@starkeep/protocol-primitives";
 import {
   sharedTableToCreate,
@@ -45,6 +49,11 @@ export interface SharedCopy {
   readonly mayDeleteAny: boolean;
   /** The last time that a change with a clock too far ahead got, or null. */
   readonly lastGivenTime: string | null;
+  /**
+   * The person's groups by the cloud's last answer, or null before the first one.
+   * Only the copy for all users of the app has them.
+   */
+  readonly groups: readonly AppGroup[] | null;
   /** When the names of the people came, in ISO 8601 and UTC, or null without them. */
   readonly peopleAt: string | null;
   /** The ID of the cloud's data from which the entries of each table come. */
@@ -142,7 +151,10 @@ function removeRows(
 
 // ---- The tables ---------------------------------------------------------------
 
-/** The table of a browser behind a shared table's name. */
+/**
+ * The table of the copy behind a shared table's name. The entries of groups stand
+ * under the same name, because no app gives a table of each kind one name.
+ */
 export function sharedCopyTableName(appId: string, table: string): string {
   return appSyncableTableName(appId, sharedTableStoredAs(table));
 }
@@ -205,6 +217,7 @@ export function readSharedCopy(db: RawDatabase, appId: string, setId: string): S
     notAllowed: row["not_allowed"] === 1,
     mayDeleteAny: row["may_delete_any"] === 1,
     lastGivenTime: row["last_given_time"] as string | null,
+    groups: JSON.parse(String(row["groups_json"] ?? "null")) as AppGroup[] | null,
     peopleAt: row["people_at"] as string | null,
     data: JSON.parse(String(row["data_json"] ?? "{}")) as Record<string, string>,
   };
@@ -219,6 +232,24 @@ export function sharedCopySets(db: RawDatabase, appId: string): string[] {
     .orderBy("set_id")
     .compile();
   return runAll(db, query).map((row) => String(row["set_id"]));
+}
+
+/** The person's groups by the cloud's last answer, or null before the first one. */
+export const groupsInCopy = (db: RawDatabase, appId: string): readonly AppGroup[] | null =>
+  readSharedCopy(db, appId, EVERYONE_SET_ID)?.groups ?? null;
+
+/**
+ * The groups whose entries have arrived, or null before the first answer and for
+ * another person than the owner of the copies. A group without its entries stays
+ * out, so that no page shows it as empty.
+ */
+export function loadedGroups(
+  db: RawDatabase,
+  { appId, personId }: Omit<SharedCopyOwner, "setId">,
+): readonly AppGroup[] | null {
+  const copy = copyFor(db, { appId, personId, setId: EVERYONE_SET_ID });
+  if (typeof copy === "string" || copy.groups === null) return null;
+  return copy.groups.filter(({ id }) => readSharedCopy(db, appId, id)?.loaded.length);
 }
 
 /** Start an empty copy. The caller has made sure that no other one exists. */
@@ -241,6 +272,7 @@ export function startSharedCopy(
       last_given_time: null,
       people_at: null,
       data_json: null,
+      groups_json: null,
     })
     .compile();
   run(db, query);
@@ -252,7 +284,7 @@ export function updateSharedCopy(
   setId: string,
   change: Partial<Omit<SharedCopy, "personId" | "copyId">>,
 ): void {
-  const { mark, loaded, notAllowed, mayDeleteAny, lastGivenTime, peopleAt, data } = change;
+  const { mark, loaded, notAllowed, mayDeleteAny, lastGivenTime, groups, peopleAt, data } = change;
   const query = qb
     .updateTable(LOCAL_TABLES.appSharedCopies)
     .set({
@@ -261,6 +293,7 @@ export function updateSharedCopy(
       ...(notAllowed === undefined ? {} : { not_allowed: notAllowed ? 1 : 0 }),
       ...(mayDeleteAny === undefined ? {} : { may_delete_any: mayDeleteAny ? 1 : 0 }),
       ...(lastGivenTime === undefined ? {} : { last_given_time: lastGivenTime }),
+      ...(groups === undefined ? {} : { groups_json: groups && JSON.stringify(groups) }),
       ...(peopleAt === undefined ? {} : { people_at: peopleAt }),
       ...(data === undefined ? {} : { data_json: JSON.stringify(data) }),
     })
@@ -342,7 +375,7 @@ function closeSharedCopy(db: RawDatabase, appId: string, setId: string): void {
   for (const table of [LOCAL_TABLES.appSharedRefusals, LOCAL_TABLES.appSharedPeople]) {
     removeRows(db, table, { app_id: appId, set_id: setId });
   }
-  updateSharedCopy(db, appId, setId, { mark: null, loaded: [], peopleAt: null });
+  updateSharedCopy(db, appId, setId, { mark: null, loaded: [], groups: null, peopleAt: null });
 }
 
 function hasWaiting(db: RawDatabase, appId: string, setId: string): boolean {

@@ -221,6 +221,19 @@ const APP_SHARED_PEOPLE: Migration = defineMigration({
   ],
 });
 
+/** The groups of the person, on the record of the copy for all users of the app (STA-675). */
+const APP_SHARED_GROUPS: Migration = defineMigration({
+  id: "0007_app_shared_groups",
+  steps: [
+    {
+      kind: "addColumn",
+      table: "platform_app_shared_copies",
+      column: "groups_json",
+      type: "TEXT",
+    },
+  ],
+});
+
 export const LOCAL_MIGRATIONS: readonly Migration[] = [
   defineMigration({ id: BASELINE_ID, steps: [{ kind: "baseline" }] }),
   COMMON_DATA,
@@ -228,4 +241,5 @@ export const LOCAL_MIGRATIONS: readonly Migration[] = [
   RECORD_LIVE_SINCE,
   APP_SHARED_COPIES,
   APP_SHARED_PEOPLE,
+  APP_SHARED_GROUPS,
 ];

@@ -12,6 +12,7 @@ import {
   FIELD_HLCS_COLUMN,
   INVALID_SHARED_CHANGE,
   NO_SHARED_COPY,
+  READ_ONLY,
   SHARED_ENTRY_MISSING,
   SHARED_EXCHANGE_MAX_CHANGES,
   SHARED_EXCHANGE_MAX_NEWS,
@@ -19,13 +20,16 @@ import {
   FIRST_DATA_ID,
   SHARED_PEOPLE_MAX_ASKED,
   authorsOfAnswer,
+  peopleOfGroup,
   deserializeHLC,
   isTooFarAhead,
   serializeHLC,
+  type AppGroup,
   type HLCClock,
   type SharedAnswer,
   type SharedEntry,
   type SharedExchangeAnswer,
+  type SharedMember,
   type SharedPeople,
 } from "@starkeep/protocol-primitives";
 import { checkValue, type AppSyncableTableInfo } from "@starkeep/common-data-api";
@@ -50,36 +54,43 @@ import { withOccRetry } from "../occ-retry.js";
 import { fromPgRows, pgConvertersFor } from "../pg-timestamps.js";
 import { ownerScopedCompiler, type PostgresCompiler } from "../query-builder.js";
 import { sharedTableName, storeSharedEntry } from "./apply-shared.js";
-import { loadSharedTables } from "./namespace.js";
+import { loadTablesOfSets } from "./namespace.js";
 import { markOf, nextMark, parseMark, serializeMark, type SharedMark } from "./shared-mark.js";
 
 /** One set of the person, with what the person may do in it. */
 export interface SetOfPerson {
   readonly id: string;
   readonly writer: SharedEntryWriter;
+  /** The group that the set is. All users of the app have none. */
+  readonly group?: AppGroup;
 }
 
 export interface SharedExchangeInput {
   readonly appId: string;
   /**
-   * Every set of the person, which the cloud has read during this request. A set
-   * that the request names and this list lacks gets no answer.
+   * Reads every set of the person, before the judgment. A set that the request
+   * names and this list lacks gets no answer. `groups` is false for an app whose
+   * browsers keep no entry of a group.
    */
-  readonly sets: readonly SetOfPerson[];
+  readonly setsOf: (groups: boolean) => Promise<readonly SetOfPerson[]>;
   /** A connection of the app's role. */
   readonly client: DatabaseClient;
   /** The clock of a set. Only a change needs it. */
   readonly clockOf: (setId: string) => Promise<HLCClock>;
   /** How many bytes of the function's reply the answers and the news may take. Changes without room go on waiting. */
   readonly roomBytes: number;
-  /** Reads the names that the app may show in a set, with those of the authors `ids`. */
-  readonly peopleOf?: (setId: string, ids: readonly string[]) => Promise<SharedPeople>;
+  /** Reads the names that the app may show in these sets, with those of the people `ids`. */
+  readonly peopleOf?: (
+    sets: readonly SetOfPerson[],
+    ids: readonly string[],
+  ) => Promise<SharedPeople>;
   readonly now?: () => number;
 }
 
 /** What the judgment of a change needs to know about its set. */
 interface JudgedSet extends Pick<SharedExchangeInput, "appId" | "client" | "now"> {
   readonly setId: string;
+  readonly tables: readonly AppSyncableTableInfo[];
   readonly writer: SharedEntryWriter;
   readonly clock: HLCClock;
 }
@@ -103,70 +114,74 @@ export async function answerSharedExchange(
   input: SharedExchangeInput,
 ): Promise<SetsAnswer> {
   const { client, appId, clockOf, now } = input;
+  const tables = await tablesWithCopy(client, appId);
+  // Without an entry in the registry, nobody knows which copies may go.
+  const own = await input.setsOf(tables === null || tables.groups.length > 0);
   const sent = isObject(request) && Array.isArray(request["sets"]) ? request["sets"] : [];
   const parts = sent.filter(isObject);
-  const asked = input.sets.flatMap((set) => {
+  const asked = own.flatMap((set) => {
     const named = parts.filter((part) => part["id"] === set.id);
     // A set that comes twice has two marks, and nobody knows which one is true.
     if (named.length !== 1) return [];
-    const { changes, mark, people } = named[0]!;
+    const { changes, mark } = named[0]!;
     const list = Array.isArray(changes) ? (changes as unknown[]) : [];
-    return [{ set, changes: list, mark, people, answers: [] as SharedAnswer[] }];
+    return [{ set, changes: list, mark, answers: [] as SharedAnswer[] }];
   });
-  const member = input.sets.map(({ id, writer: { mayDeleteAny } }) => ({
-    id,
-    kind: "everyone",
-    ...(mayDeleteAny ? { mayDeleteAny } : {}),
-  }));
+  const member = own.map(
+    ({ id, group, writer: { mayDeleteAny } }): SharedMember =>
+      group
+        ? { kind: "group", ...group }
+        : { id, kind: "everyone", ...(mayDeleteAny ? { mayDeleteAny } : {}) },
+  );
   // A set without its part ends no copy and no waiting change.
   const nothing = { member, sets: [] };
   const noTables = { member: [], sets: [] };
-  if (asked.length === 0) {
-    return (await tablesWithCopy(client, appId))?.length === 0 ? noTables : nothing;
-  }
+  if (tables === null) return nothing;
+  if (isEmpty(tables)) return noTables;
+  if (asked.length === 0) return nothing;
 
   let { roomBytes } = input;
-  if (asked.some(({ changes }) => changes.length > 0)) {
-    const tables = await tablesWithCopy(client, appId);
-    if (tables === null) return nothing;
-    // The copy sends the rest again: no answer names it, and the news says `more` without room.
-    let left = SHARED_EXCHANGE_MAX_CHANGES;
-    for (const { set, changes, answers } of asked) {
-      if (changes.length === 0 || roomBytes <= 0 || left <= 0) continue;
-      const clock = await clockOf(set.id);
-      const judged = { appId, client, now, setId: set.id, writer: set.writer, clock };
-      for (const change of changes.slice(0, left)) {
-        if (roomBytes <= 0) break;
-        const answer = await judge(change, tables, judged);
-        roomBytes -= bytesInReply(answer);
-        answers.push(answer);
-      }
-      left -= answers.length;
+  // The copy sends the rest again: no answer names it, and the news says `more` without room.
+  let left = SHARED_EXCHANGE_MAX_CHANGES;
+  for (const { set, changes, answers } of asked) {
+    if (changes.length === 0 || roomBytes <= 0 || left <= 0) continue;
+    const judged = {
+      appId,
+      client,
+      now,
+      setId: set.id,
+      tables: tablesOf(set, tables),
+      writer: set.writer,
+      clock: await clockOf(set.id),
+    };
+    for (const change of changes.slice(0, left)) {
+      if (roomBytes <= 0) break;
+      const answer = await judge(change, judged);
+      roomBytes -= bytesInReply(answer);
+      answers.push(answer);
     }
+    left -= answers.length;
   }
   const read = await readNews(
-    asked.map(({ set, mark }) => ({ id: set.id, mark })),
+    asked.map(({ set, mark }) => ({ set, mark })),
     { ...input, roomBytes },
   );
   if (read === null) return nothing;
   if (read.noTables) return noTables;
-  roomBytes = read.leftBytes;
-  const sets: SetsAnswer["sets"][number][] = [];
-  for (const [i, { set, answers, people: wanted }] of asked.entries()) {
-    const news = read.sets[i]!;
-    // A cut answer leaves the names to the last one, so a first load reads them once.
-    const people = news.more
-      ? null
-      : await readPeople(
-          wanted,
-          authorsOfAnswer({ answers, news: news.news }),
-          roomBytes,
-          input.peopleOf && ((ids) => input.peopleOf!(set.id, ids)),
-        );
-    if (people) roomBytes -= bytesInReply(people);
-    sets.push({ id: set.id, answers, ...news, ...(people ? { people } : {}) });
-  }
-  return { member, sets };
+  const sets = asked.map(({ set, answers }, i) => ({ id: set.id, answers, ...read.sets[i]! }));
+  // A cut answer leaves the names to the last one, so a first load reads them once.
+  const people = sets.some(({ more }) => more)
+    ? null
+    : await readPeople(
+        isObject(request) ? request["people"] : undefined,
+        [
+          ...sets.flatMap(authorsOfAnswer),
+          ...own.flatMap(({ group }) => (group ? peopleOfGroup(group) : [])),
+        ],
+        read.leftBytes,
+        input.peopleOf && ((ids) => input.peopleOf!(own, ids)),
+      );
+  return { member, sets, ...(people ? { people } : {}) };
 }
 
 /**
@@ -175,14 +190,14 @@ export async function answerSharedExchange(
  */
 async function readPeople(
   asked: unknown,
-  /** The authors of the entries in the answer, so that no name needs a second request. */
-  authors: readonly string[],
+  /** The people whom the answer itself names, so that no name needs a second request. */
+  named: readonly string[],
   roomBytes: number,
   read: ((ids: readonly string[]) => Promise<SharedPeople>) | undefined,
 ): Promise<SharedPeople | null> {
   if (!read || !isObject(asked) || roomBytes <= 0) return null;
   const ids = Array.isArray(asked["ids"]) ? (asked["ids"] as unknown[]) : [];
-  const texts = [...ids.filter((id) => typeof id === "string"), ...authors];
+  const texts = [...ids.filter((id) => typeof id === "string"), ...named];
   try {
     const names = await read([...new Set(texts)].slice(0, SHARED_PEOPLE_MAX_ASKED));
     return bytesInReply(names) > roomBytes ? null : names;
@@ -192,18 +207,24 @@ async function readPeople(
   }
 }
 
+type TablesOfSets = NonNullable<Awaited<ReturnType<typeof loadTablesOfSets>>>;
+
 /**
  * The shared tables of which browsers keep a copy. Only the mark `true` counts.
  * Null means that the registry has no entry for the app, which says nothing
  * about marks.
  */
-async function tablesWithCopy(
-  client: DatabaseClient,
-  appId: string,
-): Promise<AppSyncableTableInfo[] | null> {
-  const tables = await loadSharedTables(client, appId);
-  return tables && tables.filter((table) => table.offline === true);
+async function tablesWithCopy(client: DatabaseClient, appId: string): Promise<TablesOfSets | null> {
+  const tables = await loadTablesOfSets(client, appId);
+  const marked = (of: AppSyncableTableInfo[]) => of.filter((table) => table.offline === true);
+  return tables && { everyone: marked(tables.everyone), groups: marked(tables.groups) };
 }
+
+const isEmpty = ({ everyone, groups }: TablesOfSets) => everyone.length + groups.length === 0;
+
+/** A group holds no entry of all users, and the reverse. */
+const tablesOf = ({ group }: SetOfPerson, tables: TablesOfSets) =>
+  group ? tables.groups : tables.everyone;
 
 // ---- The changes ------------------------------------------------------------
 
@@ -294,11 +315,7 @@ function checkChange(entry: NamedEntry, { fields, added }: JsonObject): CheckedC
 }
 
 /** Judge one change in a transaction of its own. It never throws. */
-async function judge(
-  change: unknown,
-  tables: readonly AppSyncableTableInfo[],
-  input: JudgedSet,
-): Promise<SharedAnswer> {
+async function judge(change: unknown, input: JudgedSet): Promise<SharedAnswer> {
   const sent = isObject(change) ? change : {};
   const named = {
     table: typeof sent["table"] === "string" ? sent["table"] : "",
@@ -307,7 +324,7 @@ async function judge(
   let entryKey: NamedEntry | null = null;
   let checked: CheckedChange;
   try {
-    entryKey = namedEntry(change, tables);
+    entryKey = namedEntry(change, input.tables);
     checked = checkChange(entryKey, sent);
   } catch (error) {
     // The cloud may get the newer version of the app, as for a person's own rows.
@@ -409,14 +426,9 @@ async function judgeStored(
   const stored = storedRowOf((await run(buildStoredRowRead(qb, name, key))).rows[0]);
   const held = stored.row;
   const all = [...values.keys()];
-  if (!held && !added) {
-    return {
-      result: "refused",
-      refused: all,
-      code: SHARED_ENTRY_MISSING,
-      entry: null,
-      wrote: false,
-    };
+  const refusal = !writer.mayWrite ? READ_ONLY : !held && !added ? SHARED_ENTRY_MISSING : null;
+  if (refusal !== null) {
+    return { result: "refused", refused: all, code: refusal, entry: held ?? null, wrote: false };
   }
 
   const deletes = (field: string) =>
@@ -534,7 +546,7 @@ type NewsOfSet = Pick<SetsAnswer["sets"][number], "tables" | "data" | "news" | "
  * and the entries, so no entry leaves a table that has just lost its mark.
  */
 async function readNews(
-  sets: readonly { readonly id: string; readonly mark: unknown }[],
+  sets: readonly { readonly set: SetOfPerson; readonly mark: unknown }[],
   { client, appId, roomBytes, now = Date.now }: SharedExchangeInput,
 ): Promise<{
   readonly sets: readonly NewsOfSet[];
@@ -554,12 +566,13 @@ async function readNews(
       const room: NewsRoom = { bytes, entries: SHARED_EXCHANGE_MAX_NEWS };
       const wall = now();
       const news: NewsOfSet[] = [];
-      for (const set of sets) {
-        news.push(await newsOfSet(set, tables, room, { client, appId, wall }));
+      for (const { set, mark } of sets) {
+        const from = { id: set.id, mark };
+        news.push(await newsOfSet(from, tablesOf(set, tables), room, { client, appId, wall }));
       }
       await client.query("COMMIT");
       const leftBytes = roomBytes - (bytes - room.bytes);
-      return { sets: news, noTables: tables.length === 0, leftBytes };
+      return { sets: news, noTables: isEmpty(tables), leftBytes };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;

@@ -22,6 +22,7 @@ import {
   takeSharedAnswer,
   upsertAppSyncableNamespace,
   type SentSharedRequest,
+  type SentSharedSets,
   type SharedCopyOwner,
 } from "../../src/index.js";
 import {
@@ -115,19 +116,25 @@ export function requestOfSet(
   db: RawDatabase,
   owner: SharedCopyOwner,
   options?: Parameters<typeof buildSharedRequest>[2],
-): { readonly request: SharedExchangeRequest; readonly sent: SentSharedRequest } | null {
+): { readonly request: SharedExchangeRequest; readonly sent: SentForSet } | null {
   const built = buildSharedRequest(db, owner, options);
-  const sent = built?.sent.get(owner.setId);
+  const sent = built?.sent.sets.get(owner.setId);
   if (!built || !sent) return null;
-  return { request: { sets: built.request.sets.filter(({ id }) => id === owner.setId) }, sent };
+  const sets = built.request.sets.filter(({ id }) => id === owner.setId);
+  return { request: { ...built.request, sets }, sent: { ...sent, people: built.sent.people } };
 }
+
+type SentForSet = SentSharedRequest & Pick<SentSharedSets, "people">;
 
 /** Lay an answer to {@link requestOfSet} over the copy. */
 export const takeForSet = (
   db: RawDatabase,
   owner: SharedCopyOwner,
-  sent: SentSharedRequest,
+  { people, ...sent }: SentForSet,
   answer: SharedExchangeAnswer,
   clock: HLCClock,
   now?: number,
-) => takeSharedAnswer(db, owner, new Map([[owner.setId, sent]]), answer, clock, now);
+) => {
+  const sets = new Map([[owner.setId, sent]]);
+  return takeSharedAnswer(db, owner, { sets, people }, answer, clock, now);
+};

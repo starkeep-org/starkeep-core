@@ -1,4 +1,4 @@
-/** The names of a set's people in a browser (STA-463): the question, the answer and the list. */
+/** The names in the browser's copy (STA-675): the question, the answer and the list. */
 import {
   LOCAL_TABLES,
   createHLCClock,
@@ -11,6 +11,7 @@ import type { RawDatabase } from "@starkeep/storage-adapter";
 import { beforeEach, describe, expect, it } from "vitest";
 import { listSharedPeople, takeSharedRefusal } from "../src/index.js";
 import {
+  APP,
   SET,
   installShared,
   openStore,
@@ -56,18 +57,18 @@ function sync({ by = [], people }: { by?: string[]; people?: SharedPeople } = {}
         news: by.map((author) => entryBy(author)),
         mark: "m",
         more: false,
-        ...(people ? { people } : {}),
       },
     ],
+    ...(people ? { people } : {}),
   };
   const outcome = takeForSet(db, ANNA, sent, answer, clock, now);
-  return { asked: request.sets[0]!.people?.ids, outcome };
+  return { asked: request.people?.ids, outcome };
 }
 const named = (ids: string[], authors: SharedPeople["authors"] = []): SharedPeople => ({
   users: ids.map((id) => ({ id, name: id.toUpperCase() })),
   authors,
 });
-const list = (ids?: string[]) => listSharedPeople(db, ANNA, ids);
+const list = (ids?: string[]) => listSharedPeople(db, APP, ids);
 
 describe("the names of the people", () => {
   it("come with the first answer, and again after ten minutes", () => {

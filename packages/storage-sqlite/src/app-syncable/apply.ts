@@ -555,22 +555,31 @@ export async function runSqliteAppQuery(
     /** Where a table of the manifest lives, also for a joined one. */
     physicalName(table: string): string;
     columnsOf(table: string): AppSyncableTableInfo["columns"] | undefined;
+    /** The compiler of the statement. A read of shared entries has one of its own. */
+    compiler?: typeof qb;
   },
   table: string,
   query: ParsedQuery,
   options: BuildOptions = {},
 ): Promise<ParsedQueryResult> {
+  const select = tables.compiler ?? qb;
   const fullName = tables.physicalName(table);
   // Joins and subqueries name the app's other tables by manifest name.
   const build: BuildOptions = { ...options, physicalName: (other) => tables.physicalName(other) };
   const booleanColumns = booleanColumnNames(outputColumns(query, (name) => tables.columnsOf(name)));
 
   if (query.mode === "aggregate") {
-    const compiled = buildAppAggregateQuery(qb, fullName, query, SQLITE_APP_QUERY_DIALECT, build);
+    const compiled = buildAppAggregateQuery(
+      select,
+      fullName,
+      query,
+      SQLITE_APP_QUERY_DIALECT,
+      build,
+    );
     return collectAggregatePage(query, fromSqliteRows(allCompiled(db, compiled), booleanColumns));
   }
 
-  const compiled = buildAppRowQuery(qb, fullName, query, build);
+  const compiled = buildAppRowQuery(select, fullName, query, build);
   // `node:sqlite` has no streaming cursor, so the fetch budget is applied
   // over an array rather than over an iterator here. The row limit bounds what
   // that array can hold, and the response budget engages only on pathological

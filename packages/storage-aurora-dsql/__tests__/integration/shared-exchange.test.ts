@@ -69,7 +69,7 @@ const at = (wallTime = now, nodeId = "computer", counter = 0) =>
 const exchange = (request: unknown, writer = BEN, roomBytes = Infinity) =>
   answerSharedExchange(request, {
     appId: "app",
-    sets: [{ id: SET, writer }],
+    setsOf: async () => [{ id: SET, writer }],
     client,
     clockOf: async () => clock,
     roomBytes,
@@ -116,7 +116,6 @@ describe("what leaves the cloud", () => {
     const group = "set-00000000-0000-4000-8000-000000000001";
     // An install stores a table with groups under another name and in another column.
     await pg.exec(`
-      ALTER TABLE platform.app_syncable_namespaces ADD COLUMN group_tables_json text;
       CREATE TABLE app_data.app___starkeep_group_tasks (LIKE ${stored("todos")} INCLUDING ALL);
       INSERT INTO app_data.app___starkeep_group_tasks
         (user_id, id, title, updated_at, node_id, created_by) VALUES ('${group}', '1', 'secret', '${at()}', 'c', 'ben')`);
@@ -611,21 +610,21 @@ describe("the news", () => {
     const asked: unknown[] = [];
     const ask = async (roomBytes: number, people: unknown = { ids: ["anna"] }) => {
       const answer = await answerSharedExchange(
-        { sets: [{ id: SET, mark: null, changes: [], people }] },
+        { sets: [{ id: SET, mark: null, changes: [] }], people },
         {
           appId: "app",
-          sets: [{ id: SET, writer: BEN }],
+          setsOf: async () => [{ id: SET, writer: BEN }],
           client,
           clockOf: async () => clock,
           roomBytes,
           now: () => now,
-          peopleOf: async (_set, ids) => {
+          peopleOf: async (_sets, ids) => {
             asked.push(ids);
             return names;
           },
         },
       );
-      return answer.sets[0]!;
+      return { ...answer, news: answer.sets[0]!.news };
     };
     expect(await ask(20_000)).toMatchObject({ news: [{}, {}], people: names });
     const small = await ask(11_000);
@@ -728,14 +727,14 @@ describe("several sets in one request", () => {
   let clocks: string[];
   beforeEach(() => void (clocks = []));
   const ask = (
-    sets: readonly { id: string; changes?: readonly unknown[]; mark?: unknown; people?: unknown }[],
-    { roomBytes = Infinity, second = BEN } = {},
+    sets: readonly { id: string; changes?: readonly unknown[]; mark?: unknown }[],
+    { roomBytes = Infinity, second = BEN, people = undefined as unknown } = {},
   ) =>
     answerSharedExchange(
-      { sets: sets.map((set) => ({ mark: null, changes: [], ...set })) },
+      { sets: sets.map((set) => ({ mark: null, changes: [], ...set })), people },
       {
         appId: "app",
-        sets: [
+        setsOf: async () => [
           { id: SET, writer: BEN },
           { id: SECOND, writer: second },
         ],
@@ -822,7 +821,8 @@ describe("several sets in one request", () => {
     let rounds = 0;
     for (let more = true; more; rounds += 1) {
       const answer = await ask(
-        [SET, SECOND].map((id) => ({ id, mark: marks[id], people: { ids: [] } })),
+        [SET, SECOND].map((id) => ({ id, mark: marks[id] })),
+        { people: { ids: [] } },
       );
       const news = answer.sets.flatMap((set) => set.news);
       expect(news.length).toBeLessThanOrEqual(1000);
@@ -830,10 +830,10 @@ describe("several sets in one request", () => {
       for (const set of answer.sets) {
         marks[set.id] = set.mark;
         seen.push(...set.news.map((entry) => `${set.id} ${String(entry.row["id"])}`));
-        // The names wait for the last part of their set.
-        expect(set.people === undefined).toBe(set.more);
       }
       more = answer.sets.some((set) => set.more);
+      // The names of both sets come once, with the last part.
+      expect(answer.people).toEqual(more ? undefined : names);
       expect(rounds).toBeLessThan(20);
     }
     expect(seen).toHaveLength(1400);

@@ -337,7 +337,11 @@ describe("migration 0005_app_shared_copies", () => {
     old.exec(`INSERT INTO platform_app_syncable_namespaces (app_id, tables_json, files_enabled)
       VALUES ('photos', '[]', 1)`);
     const { ran } = migrateLocalStore(old as never, { migrations: LOCAL_MIGRATIONS });
-    expect(ran).toEqual(["0005_app_shared_copies", "0006_app_shared_people"]);
+    expect(ran).toEqual([
+      "0005_app_shared_copies",
+      "0006_app_shared_people",
+      "0007_app_shared_groups",
+    ]);
     expect(old.prepare("SELECT * FROM platform_app_syncable_namespaces").all()).toMatchObject([
       { app_id: "photos", tables_json: "[]", files_enabled: 1, shared_tables_json: null },
     ]);

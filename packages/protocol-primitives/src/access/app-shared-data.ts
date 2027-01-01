@@ -36,6 +36,12 @@ export interface AppGroup {
   readonly people: readonly { readonly id: string; readonly can: GroupRight }[];
 }
 
+/** The IDs of everybody in a group. */
+export const peopleOfGroup = ({ owner, people }: AppGroup): string[] => [
+  owner,
+  ...people.map(({ id }) => id),
+];
+
 /** The code of the 403 for a write by a person who can only read the group. */
 export const READ_ONLY = "read-only";
 
@@ -194,7 +200,7 @@ export const ASKED_PEOPLE_WRONG = "ids is a list of people's IDs, with commas be
 export const SHARED_PEOPLE_MAX_ASKED = 100;
 
 /**
- * The names that an app may show for a set. They are the same that the app gets
+ * The names that an app may show. They are the same that the app gets
  * in the browser, and they hold no email address.
  */
 export interface SharedPeople {
@@ -224,22 +230,28 @@ export interface SharedExchangeRequest {
     /** What the last answer for the set held in `mark`, or null for a new copy. */
     readonly mark: string | null;
     readonly changes: readonly SharedChange[];
-    /** Asks for the names, and for those of these authors, who may use the app no longer. */
-    readonly people?: { readonly ids: readonly string[] };
   }[];
+  /** Asks for the names, and for those of these authors, who may use the app no longer. */
+  readonly people?: { readonly ids: readonly string[] };
 }
+
+/** A set of the person, as an answer names it. */
+export type SharedMember =
+  | {
+      readonly id: string;
+      readonly kind: "everyone";
+      /** Whether the person may delete another person's entry, as an admin may. */
+      readonly mayDeleteAny?: boolean;
+    }
+  /** With the right and the people, because a new person in a group moves no entry. */
+  | ({ readonly kind: "group" } & AppGroup);
 
 /** The field `shared` of the answer. After an `error`, the browser changes nothing. */
 export type SharedExchangeAnswer =
   | { readonly error: string }
   | {
       /** Every set of the person. A copy of any other set leaves the browser. */
-      readonly member: readonly {
-        readonly id: string;
-        readonly kind: string;
-        /** Whether the person may delete another person's entry, as an admin may. */
-        readonly mayDeleteAny?: boolean;
-      }[];
+      readonly member: readonly SharedMember[];
       readonly sets: readonly {
         readonly id: string;
         /** The tables of which browsers keep a copy. Any other one leaves the browser. */
@@ -252,9 +264,12 @@ export type SharedExchangeAnswer =
         readonly mark: string;
         /** Whether the cloud holds more news than this answer. */
         readonly more: boolean;
-        /** Missing when the request did not ask, when the answer had no room, and after a failure. */
-        readonly people?: SharedPeople;
       }[];
+      /**
+       * The names for all sets together. Missing when the request did not ask, when
+       * the answer had no room, and after a failure.
+       */
+      readonly people?: SharedPeople;
     };
 
 /** To whom the shared files of an app belong: to all its users, or to groups of them. */

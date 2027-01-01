@@ -3,6 +3,7 @@ export {
   buildPostgresQuery,
   compiler as postgresCompiler,
   ownerScopedCompiler,
+  ownersReadCompiler,
   typeScopedCompiler,
   type PostgresCompiler,
 } from "./query-builder.js";
@@ -26,6 +27,7 @@ export {
   keepsSharedFiles,
   loadGroupNamespace,
   loadSharedNamespace,
+  loadTablesOfSets,
 } from "./app-syncable/namespace.js";
 export { DsqlSharedFiles, type AnnouncedSharedFile } from "./app-syncable/shared-files.js";
 export { DsqlFileRoom, type StoredFile } from "./app-syncable/file-room.js";

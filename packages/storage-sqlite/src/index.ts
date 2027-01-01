@@ -36,6 +36,8 @@ export {
   emptyLog,
   endClosedCopies,
   listSharedRefusals,
+  groupsInCopy,
+  loadedGroups,
   newestSharedTime,
   removeSharedCopies,
   removeSharedRefusal,
@@ -50,7 +52,11 @@ export {
   type SharedRefusal,
 } from "./app-syncable/shared-copy.js";
 export { listSharedPeople } from "./app-syncable/shared-people.js";
-export { SharedCopyClosedError, SqliteSharedEntryApplier } from "./app-syncable/apply-shared.js";
+export {
+  SharedCopyClosedError,
+  SqliteSharedEntryApplier,
+  readGroupsInCopy,
+} from "./app-syncable/apply-shared.js";
 export {
   buildSharedRequest,
   takeSharedAnswer,
