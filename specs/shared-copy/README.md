@@ -414,7 +414,7 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | action-parts-late                  | 1 comment, a late request                                                                                  | pass                     | 299,582         | 26    |
 | action-parts-server                | 2 writes of the app's server beside the copies                                                             | pass                     | 826,054         | 30    |
 | action-refused                     | a person is set to reading alone                                                                           | pass                     | 439,345         | 24    |
-| action-refused-lost                | the same with 1 comment and a lost answer                                                                  | pass                     | 2,287,701       | 28    |
+| action-refused-lost                | the same with 1 comment and a lost answer                                                                  | pass                     | 2,051,327       | 27    |
 | action-large                       | the comments go in several transactions                                                                    | pass                     | 1,777,651       | 35    |
 | action-numbers                     | 2 new tasks, overlapping transactions, a lost answer                                                       | pass                     | 1,306,547       | 33    |
 | action-numbers-old                 | a task from before the numbers, and a new one                                                              | pass                     | 295,540         | 26    |

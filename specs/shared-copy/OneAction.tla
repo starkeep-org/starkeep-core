@@ -170,6 +170,7 @@ Judgment(rows, ch, allowed) ==
       deletes == ch.dt > 0 /\ ch.del
       returns == ch.dt > h.dt /\ ~ch.del
       same    == {f \in sent : (f = "val" /\ ch.val = h.val) \/ (f = "dt" /\ ch.dt = h.dt)}
+      fresh   == sent \ same
       new     == Merge(h, ch)
       child   == e \in Comments /\ ~new.del
       orphan  == child /\ ~parent.there
@@ -179,13 +180,15 @@ Judgment(rows, ch, allowed) ==
       \* A very large task: some parts go first, and the same change comes up again.
       first   == IF Batches /\ Cardinality(parts) > 1 THEN {CHOOSE c \in parts : TRUE} ELSE {}
   IN
-  IF ~allowed THEN Refused(h, sent, "read-only")
-  ELSE IF ~h.there /\ ~ch.add THEN Refused(h, sent, "missing")
-  ELSE IF Gone(h) /\ ~deletes /\ ~returns /\ same # sent THEN Refused(h, sent \ same, "after-deletion")
+  \* A change that the cloud had taken arrives again, because its answer got lost.
+  IF h.there /\ fresh = {} THEN NothingDone(h)
+  ELSE IF ~allowed THEN Refused(h, fresh, "read-only")
+  ELSE IF ~h.there /\ ~ch.add THEN Refused(h, fresh, "missing")
+  ELSE IF Gone(h) /\ ~deletes /\ ~returns THEN Refused(h, fresh, "after-deletion")
   ELSE IF h.there /\ new = h THEN NothingDone(h)
   ELSE IF late THEN
     IF Mut = "saysKept" THEN [NothingDone(h) EXCEPT !.late = TRUE]
-    ELSE [Refused(h, sent, "parent-deleted") EXCEPT !.late = TRUE, !.early = orphan]
+    ELSE [Refused(h, fresh, "parent-deleted") EXCEPT !.late = TRUE, !.early = orphan]
   ELSE IF first # {} THEN [NothingDone(h) EXCEPT !.parts = first, !.whole = FALSE]
   ELSE [NothingDone(h) EXCEPT
           !.row = [new EXCEPT !.num = IF numbers THEN Highest(rows) + 1 ELSE @],
