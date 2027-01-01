@@ -128,6 +128,8 @@ export interface FakeCloudLatency {
   exchangeDelayMs: number;
   /** Milliseconds to hold each batch of upload presigns before answering it. */
   presignDelayMs: number;
+  /** How long the pool takes to answer `RevokeToken`. */
+  revokeDelayMs: number;
 }
 
 export interface FakeCloudFailures {
@@ -382,7 +384,7 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
   const exchangeLog: FakeCloudExchangeLogEntry[] = [];
   const blobPutLog: string[] = [];
   const appRequestLog: string[] = [];
-  const latency: FakeCloudLatency = { exchangeDelayMs: 0, presignDelayMs: 0 };
+  const latency: FakeCloudLatency = { exchangeDelayMs: 0, presignDelayMs: 0, revokeDelayMs: 0 };
   const inFlightExchanges = new Map<string, number>();
   const peakExchanges = new Map<string, number>();
   const failures: FakeCloudFailures = {
@@ -585,6 +587,9 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
         "AWSCognitoIdentityProviderService.",
         "",
       );
+      if (target === "RevokeToken" && latency.revokeDelayMs > 0) {
+        await new Promise((r) => setTimeout(r, latency.revokeDelayMs));
+      }
       const answer = pool.handle(
         target,
         JSON.parse((await readBody(req)).toString("utf8")) as Record<string, unknown>,

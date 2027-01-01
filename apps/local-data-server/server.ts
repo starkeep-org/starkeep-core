@@ -1880,13 +1880,14 @@ async function main() {
       if (path === "/auth/sign-out" && req.method === "POST") {
         const stored = await deviceSession.store.read();
         const storedAuth = deviceSession.auth();
+        // First, because the pool may answer late, and the person may sign in meanwhile.
+        signedOut();
         let revocation: "none" | "revoked" | "pending" = "none";
         if (stored && storedAuth) {
           revocation = await signOut(cognitoClientFor, deviceSession.store, stored, storedAuth);
         } else {
           await deviceSession.store.clear();
         }
-        signedOut();
         console.log(`[auth] this machine signed out (revocation: ${revocation})`);
         json(res, { ok: true, revocation });
         return;
