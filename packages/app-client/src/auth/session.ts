@@ -7,7 +7,7 @@ import { getRuntimeConfig } from "../runtime-config.js";
 import type { MinimalRequest } from "../data-proxy.js";
 import type { PoolConfig } from "./cognito.js";
 import { isPoolRefusal, refreshTokens } from "./cognito.js";
-import { judgeIdToken, unsafeDecodeExp, type VerifiedClaims } from "./verify.js";
+import { judgeIdToken, unsafeDecodeExp, unsafeDecodeSub, type VerifiedClaims } from "./verify.js";
 import {
   HOST_MODE_HEADER,
   hostModeOf,
@@ -117,6 +117,15 @@ export async function mintOrUnknown(
  */
 export async function requireSession(req: MinimalRequest): Promise<VerifiedClaims | null> {
   return (await resolveIdToken(req).catch(nullWhenUnknown))?.claims ?? null;
+}
+
+/**
+ * The person whom the request's token names, unchecked. Use it only to refuse a request,
+ * while the pool is silent.
+ */
+export function unsafeNamedPerson(req: MinimalRequest): string | null {
+  const token = readCookie(req, tokenCookieName(requestHostMode(req)));
+  return token ? unsafeDecodeSub(token) : null;
 }
 
 function nullWhenUnknown(error: unknown): null {

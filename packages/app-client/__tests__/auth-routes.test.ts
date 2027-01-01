@@ -410,6 +410,37 @@ describe("while the user pool's keys cannot be read (ACCESS-1248)", () => {
   });
 });
 
+describe("a sign-out while the user pool's keys cannot be read", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () => new Response("", { status: 503 })),
+    );
+  });
+  const signOut = (userId: string, token: string) =>
+    routes.POST(
+      req({ cookie: `${token}${SESSION_COOKIE}=refresh-abc`, body: { userId } }),
+      ctx("sign-out"),
+    );
+  const clears = (res: Response) =>
+    res.status === 200 && cookiesOf(res).every((c) => c.includes("Max-Age=0"));
+
+  it("leaves the session of another member, whom the token names (ACCESS-1246)", async () => {
+    const spent = await signJwt(key, idClaims({ exp: Math.floor(Date.now() / 1000) - 60 }));
+    for (const token of [idToken, spent]) {
+      const res = await signOut("user-2", `${TOKEN_COOKIE}=${token}; `);
+      expect(res.status).toBe(409);
+      expect(cookiesOf(res)).toEqual([]);
+    }
+  });
+
+  it("clears the cookies of this member, and without a token that names anybody", async () => {
+    for (const token of [`${TOKEN_COOKIE}=${idToken}; `, `${TOKEN_COOKIE}=broken; `, ""]) {
+      expect(clears(await signOut("user-1", token))).toBe(true);
+    }
+  });
+});
+
 describe("a session that the user pool ended", () => {
   it("gets the same words as no session at all", async () => {
     stubCognito(() => Response.json({ __type: "NotAuthorizedException" }, { status: 400 }));

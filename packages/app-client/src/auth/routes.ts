@@ -15,7 +15,6 @@ import {
   SessionUnknownError,
   clearCookies,
   cookiePath,
-  mintIdToken,
   mintOrUnknown,
   poolConfig,
   readCookie,
@@ -24,6 +23,7 @@ import {
   sessionCookieName,
   signOutAddress,
   tokenCookie,
+  unsafeNamedPerson,
 } from "./session.js";
 import { readAppAccess, registerBrowserKey } from "../browser-keys.js";
 
@@ -147,13 +147,19 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
       // A page that names no member sends no body.
     }
     if (typeof userId === "string") {
-      const minted = await mintIdToken(req, appId);
-      if (minted && minted.claims.sub !== userId) {
-        return json(
-          { error: "Another account is signed in" },
-          409,
-          minted.setCookie ? [minted.setCookie] : [],
-        );
+      let cookies: string[] = [];
+      let signedIn: string | null;
+      try {
+        const minted = await mintOrUnknown(req, appId);
+        signedIn = minted?.claims.sub ?? null;
+        if (minted?.setCookie) cookies = [minted.setCookie];
+      } catch (error) {
+        if (!(error instanceof SessionUnknownError)) throw error;
+        // A sign-out needs no sign-in service. The unchecked name can only refuse it.
+        signedIn = unsafeNamedPerson(req);
+      }
+      if (signedIn !== null && signedIn !== userId) {
+        return json({ error: "Another account is signed in" }, 409, cookies);
       }
     }
     return json(

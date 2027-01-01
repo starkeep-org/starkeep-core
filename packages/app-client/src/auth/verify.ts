@@ -183,9 +183,20 @@ export async function judgeIdToken(token: string, cfg: PoolConfig): Promise<Veri
  * expiry to be worth re-minting. Never use this to authorize anything.
  */
 export function unsafeDecodeExp(token: string): number | null {
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  const payload = decodeJson(parts[1]);
-  const exp = payload?.exp;
+  const exp = unsafeDecode(token)?.exp;
   return typeof exp === "number" ? exp : null;
+}
+
+/**
+ * The person whom an unchecked token names. Only for a refusal while the pool's keys
+ * cannot be read. Never use this to authorize anything.
+ */
+export function unsafeDecodeSub(token: string): string | null {
+  const sub = unsafeDecode(token)?.sub;
+  return typeof sub === "string" ? sub : null;
+}
+
+function unsafeDecode(token: string): Record<string, unknown> | null {
+  const parts = token.split(".");
+  return parts.length === 3 ? decodeJson(parts[1]!) : null;
 }
