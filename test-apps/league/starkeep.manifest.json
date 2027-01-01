@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Platform test fixture: results, todos and files that all users of the app keep together.",
   "tier": "official",
-  "protocolMinVersion": "1.7.0",
+  "protocolMinVersion": "1.11.0",
   "targets": ["local", "cloud"],
   "localRun": {
     "command": "node",
