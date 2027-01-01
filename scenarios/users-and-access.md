@@ -3104,6 +3104,7 @@ Scenario Outline: [ACCESS-1245] A member who signs out of an app leaves no entry
   And <waiting>
   When the member signs out of the app, <how>
   Then the browser holds <left>
+  And once the browser has a connection, the app asks for a sign-in before it loads anything
   And after the same member signs in again with a connection, the app shows the project with <after>
 
   Examples:
