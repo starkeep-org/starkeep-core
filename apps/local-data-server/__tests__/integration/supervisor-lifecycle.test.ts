@@ -744,6 +744,7 @@ describe("the library of an account that gets and loses common data (STA-634)", 
     expect(stopped, "stop() left the last round of the old engine running").toBe(false);
     cloud.release(DRIVE_APP_ID);
     await stopping;
+    expect(runs(), "an engine started after stop()").toEqual([]);
     await sendsNoMore();
   });
 
