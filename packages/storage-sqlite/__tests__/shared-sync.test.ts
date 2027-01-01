@@ -215,6 +215,29 @@ describe("an answer", () => {
     expect(changes).toBe(1);
   });
 
+  it.each(["kept", "refused"] as const)(
+    "brings the whole entry when the change is %s, also fields that the change did not hold",
+    async (result) => {
+      take(answerWith({ news: [cloudEntry("1", "Milk")] }));
+      await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+      const { sent } = request();
+      const title = result === "kept" ? "Bread" : "Milk";
+      // Ben changed the size meanwhile, and no news of it has come.
+      const entry = cloudEntry("1", title, {
+        at: cloudTime(9000),
+        size: 7,
+        times: {
+          title: result === "kept" ? sent.changes[0]!.fields["title"]!.at : cloudTime(),
+          done: cloudTime(),
+          deleted_at: cloudTime(),
+        },
+      });
+      expect(take(answerTo({ result, entry }), sent).changed).toBe(true);
+      expect(storedRow(db, "todos", "1")).toMatchObject({ title, size: 7, done: null });
+      expect(waits()).toEqual([]);
+    },
+  );
+
   it("asks for another request while changes wait that the request did not hold", async () => {
     take(answerWith());
     for (let i = 0; i < SHARED_EXCHANGE_MAX_CHANGES; i += 1) {

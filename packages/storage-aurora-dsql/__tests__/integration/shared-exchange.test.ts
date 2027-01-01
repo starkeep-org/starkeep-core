@@ -69,10 +69,9 @@ const at = (wallTime = now, nodeId = "computer", counter = 0) =>
 const exchange = (request: unknown, writer = BEN, roomBytes = Infinity) =>
   answerSharedExchange(request, {
     appId: "app",
-    setId: SET,
-    writer,
+    sets: [{ id: SET, writer }],
     client,
-    clock,
+    clockOf: async () => clock,
     roomBytes,
     now: () => now,
   });
@@ -615,13 +614,12 @@ describe("the news", () => {
         { sets: [{ id: SET, mark: null, changes: [], people }] },
         {
           appId: "app",
-          setId: SET,
-          writer: BEN,
+          sets: [{ id: SET, writer: BEN }],
           client,
-          clock,
+          clockOf: async () => clock,
           roomBytes,
           now: () => now,
-          people: async (ids) => {
+          peopleOf: async (_set, ids) => {
             asked.push(ids);
             return names;
           },
@@ -720,5 +718,145 @@ describe("the news", () => {
     await expect(sync()).rejects.toThrow("the connection dropped");
     before = () => {};
     await expect(pg.query("SAVEPOINT open")).rejects.toThrow("transaction block");
+  });
+});
+
+describe("several sets in one request", () => {
+  const SECOND = "set-00000000-0000-4000-8000-000000000002";
+  const FOREIGN = "set-00000000-0000-4000-8000-000000000003";
+  const names = { users: [{ id: "anna", name: "Anna" }], authors: [] };
+  let clocks: string[];
+  beforeEach(() => void (clocks = []));
+  const ask = (
+    sets: readonly { id: string; changes?: readonly unknown[]; mark?: unknown; people?: unknown }[],
+    { roomBytes = Infinity, second = BEN } = {},
+  ) =>
+    answerSharedExchange(
+      { sets: sets.map((set) => ({ mark: null, changes: [], ...set })) },
+      {
+        appId: "app",
+        sets: [
+          { id: SET, writer: BEN },
+          { id: SECOND, writer: second },
+        ],
+        client,
+        clockOf: async (id) => {
+          clocks.push(id);
+          return clock;
+        },
+        roomBytes,
+        peopleOf: async () => names,
+        now: () => now,
+      },
+    );
+  const titles = async (id: string) => {
+    const { rows } = await pg.query<{ title: string }>(
+      `SELECT title FROM ${stored("todos")} WHERE user_id = $1 ORDER BY id`,
+      [id],
+    );
+    return rows.map(({ title }) => title);
+  };
+
+  it("holds the same key in two sets apart, each with the person's right in it", async () => {
+    await ask([
+      {
+        id: SET,
+        changes: [fresh("results", "1", { title: "one" }), fresh("todos", "1", { title: "A" })],
+      },
+      { id: SECOND, changes: [fresh("todos", "1", { title: "B" })] },
+    ]);
+    expect([await titles(SET), await titles(SECOND)]).toEqual([["A"], ["B"]]);
+    now += 1000;
+    await pg.exec(`UPDATE ${stored("results")} SET created_by = 'anna'`);
+    await ask([{ id: SECOND, changes: [fresh("results", "1", { title: "two" })] }]);
+    await pg.exec(`UPDATE ${stored("results")} SET created_by = 'anna'`);
+    now += 1000;
+    const remove = change("results", "1", { deleted_at: at() });
+    const answer = await ask(
+      [
+        { id: SET, changes: [remove] },
+        { id: SECOND, changes: [remove] },
+      ],
+      { second: { ...BEN, mayDeleteAny: true } },
+    );
+    expect(answer.member).toEqual([
+      { id: SET, kind: "everyone" },
+      { id: SECOND, kind: "everyone", mayDeleteAny: true },
+    ]);
+    expect(answer.sets.map(({ id, answers }) => [id, answers[0]!.result])).toEqual([
+      [SET, "refused"],
+      [SECOND, "kept"],
+    ]);
+  });
+
+  it("says nothing about a set that the person lacks, and changes nothing there", async () => {
+    const answer = await ask([
+      { id: FOREIGN, changes: [fresh("todos", "1", { title: "mine" })] },
+      { id: SET },
+    ]);
+    expect(answer.sets.map(({ id }) => id)).toEqual([SET]);
+    expect(JSON.stringify(answer)).not.toContain(FOREIGN);
+    expect(await titles(FOREIGN)).toEqual([]);
+    // A set of the person without its part is named, so its copy stays.
+    expect(answer.member.map(({ id }) => id)).toEqual([SET, SECOND]);
+  });
+
+  it("shares one limit of changes, and the next request carries the others", async () => {
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, i) => fresh("todos", String(i), { title: "x" }));
+    const answer = await ask([
+      { id: SET, changes: many(70) },
+      { id: SECOND, changes: many(70) },
+    ]);
+    expect(answer.sets.map(({ answers }) => answers.length)).toEqual([70, 30]);
+  });
+
+  it("shares one limit of news and one room, and every entry comes once", async () => {
+    for (const id of [SET, SECOND]) {
+      await pg.exec(`INSERT INTO ${stored("todos")} (user_id, id, title, updated_at, node_id, created_by)
+        SELECT '${id}', 'e' || i, repeat('x', 1500), lpad(to_hex(${now - 100_000} + i), 12, '0') || ':0000:cloud-9',
+          'cloud-9', 'anna' FROM generate_series(1, 700) i`);
+    }
+    const seen: string[] = [];
+    const marks: Record<string, unknown> = { [SET]: null, [SECOND]: null };
+    let rounds = 0;
+    for (let more = true; more; rounds += 1) {
+      const answer = await ask(
+        [SET, SECOND].map((id) => ({ id, mark: marks[id], people: { ids: [] } })),
+      );
+      const news = answer.sets.flatMap((set) => set.news);
+      expect(news.length).toBeLessThanOrEqual(1000);
+      expect(JSON.stringify(news).length).toBeLessThan(1_100_000);
+      for (const set of answer.sets) {
+        marks[set.id] = set.mark;
+        seen.push(...set.news.map((entry) => `${set.id} ${String(entry.row["id"])}`));
+        // The names wait for the last part of their set.
+        expect(set.people === undefined).toBe(set.more);
+      }
+      more = answer.sets.some((set) => set.more);
+      expect(rounds).toBeLessThan(20);
+    }
+    expect(seen).toHaveLength(1400);
+    expect(new Set(seen).size).toBe(1400);
+    expect(rounds).toBeGreaterThan(1);
+  });
+
+  it("sends an entry above the room alone, and never beside the news of another set", async () => {
+    await ask([
+      { id: SET, changes: [fresh("todos", "1", { title: "a".repeat(900) })] },
+      { id: SECOND, changes: [fresh("todos", "1", { title: "b".repeat(900) })] },
+    ]);
+    const answer = await ask([{ id: SET }, { id: SECOND }], { roomBytes: 500 });
+    expect(answer.sets.map(({ news, more }) => [news.length, more])).toEqual([
+      [1, false],
+      [0, true],
+    ]);
+  });
+
+  it("reads the clock of a set for its changes alone", async () => {
+    await ask([{ id: SET }, { id: SECOND }]);
+    expect(clocks).toEqual([]);
+    await ask([{ id: SET }, { id: SECOND, changes: [fresh("todos", "1", {})] }]);
+    expect(clocks).toEqual([SECOND]);
   });
 });

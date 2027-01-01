@@ -91,13 +91,12 @@ export async function createFakeSharedEntries() {
         if (failures.shared) return { error: "injected failure of the shared part" };
         return answerSharedExchange(request, {
           appId,
-          setId: EVERYONE_SET_ID,
-          writer: { ...writer, mayWrite: true },
+          sets: [{ id: EVERYONE_SET_ID, writer: { ...writer, mayWrite: true } }],
           client,
-          clock,
+          clockOf: async () => clock,
           roomBytes,
           now: Date.now,
-          ...(names.people === null ? {} : { people: namesFor }),
+          ...(names.people === null ? {} : { peopleOf: (_set, ids) => namesFor(ids) }),
         });
       }),
     /** Reads and changes entries as a person does in a browser. */
