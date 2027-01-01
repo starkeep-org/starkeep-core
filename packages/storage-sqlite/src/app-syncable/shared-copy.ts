@@ -387,3 +387,15 @@ export function listSharedRefusals(db: RawDatabase, owner: SharedCopyOwner): Sha
     refusedAt: String(row["refused_at"]),
   }));
 }
+
+/** Take one change off the person's list. One that is gone already changes nothing. */
+export function removeSharedRefusal(db: RawDatabase, owner: SharedCopyOwner, id: string): void {
+  if (readSharedCopy(db, owner.appId, owner.setId)?.personId !== owner.personId) return;
+  const query = qb
+    .deleteFrom(LOCAL_TABLES.appSharedRefusals)
+    .where("app_id", "=", owner.appId)
+    .where("set_id", "=", owner.setId)
+    .where("id", "=", id)
+    .compile();
+  run(db, query);
+}

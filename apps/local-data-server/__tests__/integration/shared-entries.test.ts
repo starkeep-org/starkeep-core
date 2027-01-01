@@ -14,6 +14,7 @@ import {
   listPeople,
   listRefusedChanges,
   listSharedEntries,
+  removeRefusedChange,
   signedFetch,
   signedInPerson,
 } from "@starkeep/app-client";
@@ -531,6 +532,27 @@ describe("an app on a computer", () => {
       ],
     });
     expect(await listRefusedChanges(APP, callerOf(kim))).toEqual({ ok: true, value: [] });
+
+    // Another person on this computer, another set and another app remove nothing.
+    const { id } = (refused as { value: { id: string }[] }).value[0]!;
+    const store = new DatabaseSync(join(sam.server.starkeepDir, "data.db"), { timeout: 5_000 });
+    const own = (personId: string) =>
+      store.prepare("UPDATE platform_app_shared_copies SET person_id = ?").run(personId);
+    own("somebody");
+    await removeRefusedChange(APP, id, callerOf(sam));
+    own("sam");
+    store.close();
+    const away = `/app-data/sets/set-2/refused/${id}`;
+    expect((await ask(sam, away, { method: "DELETE" })).status).toBe(404);
+    expect(await listRefusedChanges(APP, callerOf(sam))).toEqual(refused);
+
+    // The second removal finds nothing, and the sync brings nothing back.
+    for (let i = 0; i < 2; i += 1) {
+      const removed = await removeRefusedChange(APP, id, callerOf(sam));
+      expect(removed).toEqual({ ok: true, value: null });
+      await syncNow(sam);
+      expect(await listRefusedChanges(APP, callerOf(sam))).toEqual({ ok: true, value: [] });
+    }
   });
 
   it("keeps personal rows and shared entries apart (APP-DATA-990, APP-DATA-637)", async () => {

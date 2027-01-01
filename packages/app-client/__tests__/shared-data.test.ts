@@ -16,6 +16,7 @@ import {
   listRefusedChanges,
   listSharedEntries,
   putSharedEntry,
+  removeRefusedChange,
   signedInPerson,
 } from "../src/shared-data";
 
@@ -283,6 +284,7 @@ describe("an app on a computer", () => {
       expect(await listPeople(APP, local)).toEqual(required);
       expect(await signedInPerson(APP, local)).toEqual(required);
       expect(await listRefusedChanges(APP, local)).toEqual(required);
+      expect(await removeRefusedChange(APP, "1", local)).toEqual(required);
     }
   });
 

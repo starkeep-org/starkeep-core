@@ -393,7 +393,10 @@ export interface RefusedChange {
   refusedAt: string;
 }
 
-/** The person's changes on this computer that the cloud did not take, the oldest first. */
+/**
+ * The person's changes on this computer that the cloud did not take, the oldest
+ * first. Each one stays until {@link removeRefusedChange} takes it off the list.
+ */
 export async function listRefusedChanges(
   appId: string,
   caller: SharedDataCaller,
@@ -404,4 +407,17 @@ export async function listRefusedChanges(
     caller,
     (body) => (body as { refused: RefusedChange[] }).refused,
   );
+}
+
+/**
+ * Take a change off the list of {@link listRefusedChanges}, such as after the
+ * person has read about it. A second call for the same change succeeds too.
+ */
+export async function removeRefusedChange(
+  appId: string,
+  id: string,
+  caller: SharedDataCaller,
+): Promise<SharedDataResult<null>> {
+  const path = `${SET}/refused/${encodeURIComponent(id)}`;
+  return call(appId, path, caller, () => null, { method: "DELETE" });
 }

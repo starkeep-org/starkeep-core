@@ -70,6 +70,7 @@ export {
   listRefusedChanges,
   listSharedEntries,
   putSharedEntry,
+  removeRefusedChange,
   signedInPerson,
 } from "./shared-data";
 export {

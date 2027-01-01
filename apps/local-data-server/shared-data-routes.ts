@@ -6,7 +6,8 @@
  * - `/app-data/sets/<set>/db/<table>` reads and changes the entries of a table.
  * - `GET /app-data/sets/<set>/people` names the people who use the app, and with
  *   `?ids=` the authors of entries.
- * - `GET /app-data/sets/<set>/refused` lists the changes that the cloud refused.
+ * - `GET /app-data/sets/<set>/refused` lists the changes that the cloud refused,
+ *   and `DELETE /app-data/sets/<set>/refused/<id>` takes one off the list.
  *
  * Every other address of a set needs the cloud, so it answers 404 here.
  */
@@ -38,6 +39,7 @@ import {
   getSharedNamespace,
   listSharedPeople,
   listSharedRefusals,
+  removeSharedRefusal,
 } from "@starkeep/storage-sqlite";
 import type { ChangeNotifier } from "@starkeep/sync-engine";
 
@@ -94,13 +96,19 @@ export async function answerSharedDataRequest(
   const { method, path } = request;
   if (copiedTables(db, appId).length === 0) return null;
   const table = path.startsWith(`${SET}/db/`) ? path.slice(`${SET}/db/`.length) : "";
+  const refused = path.startsWith(`${SET}/refused/`) ? path.slice(`${SET}/refused/`.length) : "";
+  const removes = method === "DELETE" && /^[A-Za-z0-9_-]+$/.test(refused);
   const reads = method === "GET" && [SETS, `${SET}/people`, `${SET}/refused`].includes(path);
-  if (!reads && !/^[A-Za-z0-9_-]+$/.test(table)) return null;
+  if (!reads && !removes && !/^[A-Za-z0-9_-]+$/.test(table)) return null;
 
   const person = personId();
-  if (reads) {
+  if (reads || removes) {
     if (person === null) return closed("sign-in");
     const owner = { appId, setId: EVERYONE_SET_ID, personId: person };
+    if (removes) {
+      removeSharedRefusal(db, owner, refused);
+      return { status: 200, body: {} };
+    }
     if (path === `${SET}/people`) {
       const copy = copyFor(db, owner);
       if (typeof copy === "string") return closed(copy);

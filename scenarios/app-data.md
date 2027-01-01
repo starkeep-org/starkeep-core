@@ -1195,7 +1195,6 @@ Scenario Outline: [APP-DATA-984] An app developer's app learns which offline cha
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > tells the app which change the cloud refused, and why (APP-DATA-984)"
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > lists what the cloud refused, for its own person alone (APP-DATA-984)"
-  # Coverage: partial. No route removes a change from the list yet.
   # Note: The entry in the list stays until the app removes it. A repeated sync after a lost answer adds no second one.
   Given an app developer's app stored a change on a member's computer without a connection
   And <reason>

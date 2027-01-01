@@ -15,6 +15,7 @@ import {
   listPeople,
   listRefusedChanges,
   listSharedEntries,
+  removeRefusedChange,
   removeSharedFile,
   sharedFileLinks,
   signedInPerson,
@@ -132,6 +133,10 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
       if (deleted.ok && named.value) await removeUnnamed(named.value.id, caller);
       return deleted;
     }),
+  );
+
+  app.delete("/api/refused/:id", (c) =>
+    answer(c.req.raw, async ({ caller }) => removeRefusedChange(APP_ID, c.req.param("id"), caller)),
   );
 
   app.post("/api/files", (c) =>

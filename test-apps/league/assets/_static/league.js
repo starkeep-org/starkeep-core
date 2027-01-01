@@ -50,7 +50,11 @@
       refused.code === "not-author"
         ? "Only the member who added a result can change it."
         : `Reason: ${refused.code}.`;
-    line.textContent = `Starkeep took back your change to ${what} (${time}). ${why}`;
+    const text = `Starkeep took back your change to ${what} (${time}). ${why} `;
+    line.replaceChildren(
+      text,
+      button("OK", () => change("DELETE", `refused/${refused.id}`)),
+    );
   }
 
   // What the page says about a refusal. `entry` is the one that the member
