@@ -1819,6 +1819,16 @@ Scenario: [APP-DATA-1289] An app developer's app that brings a deleted task back
 
 ```gherkin
 @cloud
+Scenario: [APP-DATA-1293] A member who deletes a task and adds it again before the browser connects finds its comments again
+  # Intent: unclear
+  # Note: The two changes reach the cloud as one. With a connection between them, the task comes back alone (APP-DATA-1289).
+  Given a member's browser has no connection and holds a task with comments of several people
+  When the member deletes the task, the app stores it again under the same id, and the browser connects
+  Then everybody in the group finds the task with every comment
+```
+
+```gherkin
+@cloud
 Scenario Outline: [APP-DATA-1290] A member who deletes a task also removes the files that the member attached to it
   # Intent: confirmed
   # Note: Starkeep deletes the bytes right after the deletion, which also ends older links. When this step fails, the next cleanup of the app's files deletes them.
