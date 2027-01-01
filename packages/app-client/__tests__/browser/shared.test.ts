@@ -151,7 +151,18 @@ async function bytesOf(person: string): Promise<string> {
       folder as unknown as { values(): AsyncIterable<FileSystemHandle> }
     ).values()) {
       if (entry.kind === "directory") await read(entry as FileSystemDirectoryHandle);
-      else texts.push(await (await (entry as FileSystemFileHandle).getFile()).text());
+      else texts.push(await textOf(entry as FileSystemFileHandle));
+    }
+  };
+  // The browser refuses a file that the worker changed after `getFile`.
+  const textOf = async (file: FileSystemFileHandle): Promise<string> => {
+    for (let tries = 0; ; tries += 1) {
+      try {
+        return await (await file.getFile()).text();
+      } catch (error) {
+        if ((error as Error).name !== "NotReadableError" || tries === 20) throw error;
+        await wait(50);
+      }
     }
   };
   await read(directory);
