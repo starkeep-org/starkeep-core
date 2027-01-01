@@ -412,7 +412,9 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
             if (!result) throw sharedError;
             return { result, sharedError };
           }
-          return { result: result! };
+          // The cloud may say nothing about the shared entries, as during a reinstall.
+          const complete = result!.complete && appTransport!.inStep;
+          return { result: { ...result!, complete } };
         }
       : null,
     driveEngine,
