@@ -342,3 +342,21 @@ export async function registerWithBytes(
   });
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
+
+/** The errors that no promise and no `try` caught while `work` ran. Each would end the server. */
+export async function uncaughtDuring(work: () => Promise<void>): Promise<unknown[]> {
+  const uncaught: unknown[] = [];
+  const record = (error: unknown) => void uncaught.push(error);
+  // Vitest's own listeners would fail the run and not the test.
+  const others = process.listeners("uncaughtException");
+  process.removeAllListeners("uncaughtException");
+  process.on("uncaughtException", record);
+  try {
+    await work();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  } finally {
+    process.off("uncaughtException", record);
+    for (const listener of others) process.on("uncaughtException", listener);
+  }
+  return uncaught;
+}

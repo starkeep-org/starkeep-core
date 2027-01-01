@@ -69,6 +69,7 @@ import {
   applyRecordRestore,
 } from "@starkeep/common-data-api";
 import { createFileWatchManager, type FileWatchManager } from "../../watcher.js";
+import { uncaughtDuring } from "../helpers.js";
 
 /**
  * Where a test reaches into the watcher's file work. Every call goes on to the
@@ -1108,6 +1109,28 @@ describe("adding back a record that is already live", () => {
 
     await n.cleanup();
   });
+});
+
+it("stays up when a store without links gives up on a watched file halfway", async () => {
+  const n = await node();
+  try {
+    await writeFile(join(n.dir, "large.bin"), Buffer.alloc(1024 * 1024, 7));
+    Object.assign(n.objects, { putSymlink: undefined });
+    vi.spyOn(n.objects, "putStream").mockImplementation(async (_key, body) => {
+      const reader = body.getReader();
+      await reader.read();
+      // The file stream now reads ahead and holds a piece.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const pending = reader.read();
+      void reader.cancel();
+      await pending;
+      throw new Error("the store gave up");
+    });
+    expect(await uncaughtDuring(async () => void (await n.restart()))).toEqual([]);
+    expect(n.objects.putStream).toHaveBeenCalled();
+  } finally {
+    await n.cleanup();
+  }
 });
 
 describe("files that the computer did not report", () => {

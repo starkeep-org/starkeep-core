@@ -14,6 +14,7 @@ import {
 import { createReadStream, createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { randomUUID } from "node:crypto";
 import { join, dirname } from "node:path";
 import type { ObjectStorageAdapter } from "@starkeep/storage-adapter";
@@ -30,6 +31,17 @@ import type {
 
 export interface FsObjectStorageAdapterOptions {
   basePath: string;
+}
+
+/**
+ * A file's bytes, piece by piece. The file opens at the first read: a stream
+ * that is cancelled earlier would leave an open file open, because only a
+ * started iterator closes its file (`createAsyncIterator` in Node's
+ * `internal/streams/readable`).
+ */
+async function* readPieces(filePath: string, range?: ByteRange): AsyncGenerator<Uint8Array> {
+  // `start` and `end` are both inclusive, as in ByteRange.
+  yield* createReadStream(filePath, range ? { start: range.start, end: range.end } : undefined);
 }
 
 export class FsObjectStorageAdapter implements ObjectStorageAdapter {
@@ -169,12 +181,11 @@ export class FsObjectStorageAdapter implements ObjectStorageAdapter {
     } catch {
       return null;
     }
-    // Node's own conversion — the file is read in chunks, never held whole.
-    // `start`/`end` are both inclusive in createReadStream, which is why
-    // ByteRange is inclusive too: no translation, so no off-by-one to get wrong.
-    return Readable.toWeb(
-      createReadStream(filePath, range ? { start: range.start, end: range.end } : undefined),
-    ) as ReadableStream<Uint8Array>;
+    // Not `Readable.toWeb`: in Node before 24.22 a cancel right after a read
+    // throws where nothing can catch the error, and that ends the process
+    // (`newReadableStreamFromStreamReadable` in `internal/webstreams/adapters`,
+    // nodejs/node#62773). `fetch` cancels so when a server refuses an upload.
+    return NodeReadableStream.from(readPieces(filePath, range)) as ReadableStream<Uint8Array>;
   }
 
   async putStream(

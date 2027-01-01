@@ -91,6 +91,19 @@ Scenario: [BYTES-007] A member's other files keep uploading while one file's upl
 ```
 
 ```gherkin
+@local
+Scenario: [BYTES-1220] A member's other files keep uploading, and the apps on the computer keep working, when the storage refuses an upload halfway
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/refused-upload.test.ts › "an upload that the storage refuses halfway > fails alone: the process stays up and the next file arrives"
+  # Coverage: partial. The test sends files from the computer's store to a stand-in for the storage. It opens no app and no Drive in the cloud.
+  Given a member's computer is uploading a large video, and more files wait behind it
+  And an app is open on the computer
+  When the storage refuses the video's upload before the whole video has gone up
+  Then the app keeps working without a restart of Starkeep
+  And the waiting files open in Drive in the cloud
+```
+
+```gherkin
 @local @mobile
 Scenario: [BYTES-008] A member's failed upload is tried again automatically, never more than 30 minutes after the last try
   # Intent: confirmed

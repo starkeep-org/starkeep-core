@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createHash } from "node:crypto";
+import { readdirSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -425,6 +426,63 @@ describe("FsObjectStorageAdapter", () => {
       });
     });
 
+    // Node before 24.22 throws such an error outside every promise, so only the
+    // process can catch the error (nodejs/node#62773).
+    it("a cancel right after a read ends the file stream quietly", async () => {
+      await adapter.put("large", Buffer.alloc(1024 * 1024, 7));
+      const uncaught = await uncaughtDuring(async () => {
+        const reader = (await adapter.getStream("large"))!.getReader();
+        await reader.read();
+        // The file stream now reads ahead and holds a piece.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const pending = reader.read();
+        void reader.cancel();
+        await pending;
+      });
+      expect(uncaught).toEqual([]);
+    });
+
+    it("a cancel at the end of a file ends the file stream quietly", async () => {
+      const piece = 64 * 1024;
+      const uncaught = await uncaughtDuring(async () => {
+        for (const size of [0, 1000, piece, piece + 1]) {
+          await adapter.put("small", Buffer.alloc(size, 7));
+          for (let reads = 0; reads <= Math.ceil(size / piece) + 1; reads++) {
+            for (const readAgain of [false, true]) {
+              const reader = (await adapter.getStream("small"))!.getReader();
+              for (let i = 0; i < reads; i++) await reader.read();
+              await new Promise((resolve) => setTimeout(resolve, 5));
+              const pending = readAgain ? reader.read() : undefined;
+              await reader.cancel();
+              await pending;
+            }
+          }
+        }
+      });
+      expect(uncaught).toEqual([]);
+    });
+
+    it.skipIf(process.platform === "win32")("a cancel leaves no file open", async () => {
+      await adapter.put("large", Buffer.alloc(1024 * 1024, 7));
+      const openFiles = () => readdirSync("/dev/fd").length;
+      const before = openFiles();
+      for (let i = 0; i < 20; i++) {
+        // An upload that gets no connection cancels before its first read.
+        await (await adapter.getStream("large"))!.cancel();
+        const reader = (await adapter.getStream("large"))!.getReader();
+        await reader.read();
+        await reader.cancel();
+      }
+      await expect.poll(openFiles).toBeLessThan(before + 10);
+    });
+
+    it("rejects the read of a file that vanished after the stream was handed out", async () => {
+      await adapter.put("gone", Buffer.from("bytes"));
+      const stream = (await adapter.getStream("gone"))!;
+      await adapter.delete("gone");
+      await expect(drain(stream)).rejects.toMatchObject({ code: "ENOENT" });
+    });
+
     it("accepts a stream matching the expected digest", async () => {
       await adapter.putStream("k", source(payload), { expectedSha256Hex: hex });
       expect(await adapter.has("k")).toBe(true);
@@ -458,6 +516,24 @@ describe("FsObjectStorageAdapter", () => {
     });
   });
 });
+
+/** The errors that no promise and no `try` caught while `work` ran. */
+async function uncaughtDuring(work: () => Promise<void>): Promise<unknown[]> {
+  const uncaught: unknown[] = [];
+  const record = (error: unknown) => void uncaught.push(error);
+  // Vitest's own listeners would fail the run and not the test.
+  const others = process.listeners("uncaughtException");
+  process.removeAllListeners("uncaughtException");
+  process.on("uncaughtException", record);
+  try {
+    await work();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  } finally {
+    process.off("uncaughtException", record);
+    for (const listener of others) process.on("uncaughtException", listener);
+  }
+  return uncaught;
+}
 
 /** Content that breaks off after its first bytes, as a write does on a full disk. */
 function failingHalfway(): Buffer {

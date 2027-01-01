@@ -36,8 +36,8 @@ import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { watch, type FSWatcher, type Stats } from "node:fs";
 import { join, relative, extname, basename } from "node:path";
-import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { ReadableStream as NodeReadableStream } from "node:stream/web";
 import type { StarkeepSdk } from "../../packages/sdk/src/types.js";
 import type { DatabaseAdapter } from "../../packages/storage-adapter/src/database/adapter.js";
 import type { ObjectStorageAdapter } from "../../packages/storage-adapter/src/object-storage/adapter.js";
@@ -347,9 +347,9 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
     }
     const stream = createReadStream(filePath);
     try {
-      const body = Readable.toWeb(stream, {
-        strategy: { highWaterMark: 1 },
-      }) as ReadableStream<Uint8Array>;
+      // Not `Readable.toWeb`, whose cancel can end the process: see `getStream`
+      // in packages/storage-fs/src/adapter.ts.
+      const body = NodeReadableStream.from(stream) as ReadableStream<Uint8Array>;
       await objectStorageAdapter.putStream(blob.objectStorageKey, body, {
         ...options,
         sizeBytes: blob.sizeBytes,
