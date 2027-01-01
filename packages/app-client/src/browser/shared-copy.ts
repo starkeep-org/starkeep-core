@@ -80,15 +80,19 @@ export function createSharedCopyOfBrowser(options: {
   function people(setId: string, asked: string | undefined): OfflineAnswer {
     const ids = askedPeople(asked);
     if (ids === null) return refusal(400, "The list of people is not valid");
-    // The users of the app come with each set, and an app can have no set of all.
-    const from =
-      setId === EVERYONE_SET_ID && copiedTables(db, appId, EVERYONE_SET_ID).length === 0
-        ? groups()?.[0]?.id
-        : setId;
-    if (from === undefined) return closed("cloud-required");
-    const copy = copyFor(db, { ...person, setId: from });
-    if (typeof copy === "string") return closed(copy);
-    if (copy.peopleAt === null) return closed("not-loaded");
+    // The users of the app come with each set, and an app can have no set of all. A
+    // group whose entries are on their way has no names yet, and another one has them.
+    const appHasNoSetOfAll =
+      setId === EVERYONE_SET_ID && copiedTables(db, appId, EVERYONE_SET_ID).length === 0;
+    const candidates = appHasNoSetOfAll ? (groups() ?? []).map(({ id }) => id) : [setId];
+    if (candidates.length === 0) return closed(groups() === null ? "not-loaded" : "cloud-required");
+    const copies = candidates.map((id) => [id, copyFor(db, { ...person, setId: id })] as const);
+    const named = copies.find(([, copy]) => typeof copy !== "string" && copy.peopleAt !== null);
+    if (!named) {
+      const [, copy] = copies[0]!;
+      return closed(typeof copy === "string" ? copy : "not-loaded");
+    }
+    const [from] = named;
     return { status: 200, body: listSharedPeople(db, { appId, setId: from }, ids) };
   }
 

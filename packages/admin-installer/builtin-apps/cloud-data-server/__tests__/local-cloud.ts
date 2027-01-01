@@ -115,9 +115,10 @@ export async function openLocalCloud<P extends string>(
   Object.assign(pg, { Client, Pool });
 
   const ssm = mockClient(SSMClient);
-  ssm.on(GetParameterCommand).callsFake(async ({ Name }: { Name: string }) => ({
-    Parameter: { Value: JSON.stringify({ hmacSecret: `secret-${Name.split("/").pop()!}` }) },
-  }));
+  ssm.on(GetParameterCommand).callsFake(async ({ Name }: { Name: string }) => {
+    const appId = Name.split("/").pop()!;
+    return { Parameter: { Value: JSON.stringify({ appId, hmacSecret: `secret-${appId}` }) } };
+  });
   const sts = mockClient(STSClient);
   sts.on(AssumeRoleCommand).callsFake(async () => ({
     Credentials: {
