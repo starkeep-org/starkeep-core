@@ -233,7 +233,7 @@ The app decides which of its users opens a file of all users, and Starkeep canno
 
 - **The group's list decides at each request**, before anything opens a file. A right that the owner takes away ends with the next request, and a link lives five minutes at most.
 - **The row, the key and the AWS session each name the group**, so each one alone stops a file of another group.
-- **Files go by themselves only with a deleted group.** One method reads for itself which groups are deleted, and a failed or incomplete read removes nothing.
+- **Files go by themselves only with a deleted group.** One method reads for itself which groups are deleted, and a failed or incomplete read removes nothing. The entries of a deleted group stay in the database, no longer reachable.
 
 One risk remains on the shared address: another app's script can act as the person who is signed in there (T13). An app with shared tables should have an address of its own.
 

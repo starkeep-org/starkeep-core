@@ -621,6 +621,18 @@ added an entry changes it, and the owner of the group may delete it. A person wh
 can only read changes nothing, also no entry that the person added earlier. An
 admin has no more rights in a group than its list gives.
 
+**`deleteGroup` closes a group for good, and erases no entry.** Tell people in your
+app what stays:
+
+- The group is no longer reachable from the next request on, for its owner too. The
+  cloud keeps a record of the group with the date of the deletion.
+- The entries stay in the database, no longer reachable, until a cloud operator
+  deletes the data of your app.
+- The files leave the storage, up to 200 of them at once. The others are no longer
+  reachable either, and leave the storage with later uploads and removals in your app.
+- The storage of a real deployment keeps an older version of each deleted file, and
+  no rule ends this. The same holds for a file that a person removes alone.
+
 | Function                 | What it does                                                                             |
 | ------------------------ | ---------------------------------------------------------------------------------------- |
 | `listGroups`             | Answers every group of the person, with the person's right, the owner and the people.    |
@@ -747,8 +759,9 @@ limits and the display also hold for a group. These rules are different:
   group, let the page upload the file there again.
 - Expect the reasons `read-only`, for a person who can only read the group, and
   `no-group`, as for entries.
-- Remove no files when your app deletes a group. Starkeep closes them at once, takes
-  them out of the 1 GB of your app and deletes them.
+- Remove no files when your app deletes a group. Starkeep closes them at once, and they
+  no longer count toward the 1 GB of your app. The section before says when they leave
+  the storage.
 - Check more in your app only when your app promises more, such as a comment whose
   file its author alone removes.
 
