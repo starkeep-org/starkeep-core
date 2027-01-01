@@ -1,14 +1,24 @@
 #!/bin/sh
-# Runs every model and compares TLC's verdict with expected.txt.
+# Runs every model and compares TLC's verdict with expected.txt. Fails also for a
+# model in models/ that expected.txt does not list.
 # Usage: ./check-all.sh [name-filter]
 # With QUICK=1, only the models tiered "quick" in expected.txt run (CI does this).
-# With PART=1/3, every third model of these runs, from the first one on. CI runs
-# the parts of one folder side by side.
+# With PART=1/3, every third model of these runs, from the first one on, so each
+# model runs in exactly one part. CI runs the parts of one folder side by side.
 # The scripts of ../shared-copy set SPEC_DIR and SPEC_MODULE, and use this one.
 scripts=$(cd "$(dirname "$0")" && pwd)
 cd "${SPEC_DIR:-$scripts}"
 fail=0
 number=0
+# A model without one row and a known tier would never run, and nobody would notice.
+for cfg in models/*.cfg; do
+  name=$(basename "$cfg" .cfg)
+  rows=$(awk -v name="$name" '$1 == name && ($3 == "quick" || $3 == "slow")' expected.txt | wc -l)
+  if [ "$rows" -ne 1 ]; then
+    echo "$name needs exactly one row in expected.txt, with the tier quick or slow"
+    fail=1
+  fi
+done
 while read -r name expect tier; do
   case "$name" in ''|'#'*) continue;; esac
   [ -n "$QUICK" ] && [ "$tier" != quick ] && continue
