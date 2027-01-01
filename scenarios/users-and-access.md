@@ -2933,6 +2933,7 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > deletes the copy at the deadline when told to discard waiting changes (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers a follower's sign-out at the leader's deadline, and keeps the copy (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers two followers' sign-outs at once with one deletion (ACCESS-243)"
+  # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "a round on both channels of a member without common data > keeps every change counted while the app's own channel left a row behind (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > signs out of the remembered member's copy with no tab leading it, from a signed-out page (ACCESS-243)"
   # Coverage: partial. No test shows the app's confirmation prompt, which the app owns; the tests drive the client's answer.
   Given a member uses an offline-ready app in a browser
@@ -2983,6 +2984,7 @@ Scenario: [ACCESS-512] An app developer's offline copy reports a refusal, and no
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > of a member who lost common data, with the key kept > is forbidden on either channel for an app that nobody chose (ACCESS-512)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > reports a refusal while a common record's change waits for a member who lost common data, and sends the app's rows (ACCESS-512)"
   # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "a round on both channels of a member without common data > names the refusal while changes to common records wait, and counts them alone (ACCESS-512)"
+  # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "a round on both channels of a member without common data > counts a label that it takes back and a record that it deletes, whoever wrote them (ACCESS-512)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
   # Note: ACCESS-244 states what happens when a cloud operator disables the member or signs the member out of all devices.
   # Note: The app's own data goes on syncing, and the status is no refusal when no common record waits (ACCESS-1250).
