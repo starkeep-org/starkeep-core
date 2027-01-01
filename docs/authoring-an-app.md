@@ -1910,13 +1910,14 @@ offline. File bytes, MCP and the app's own routes stay online-only.
 - `storage-unavailable`: the browser refused offline storage, as some private
   windows do. Every call goes to the cloud while the network is up.
 - `signed-out`: the member's session ended, or another member signed in to the
-  app in this browser, and the browser holds the member's copy. Navigate to `<basePath>/sign-in`. The waiting changes stay in the copy
-  and sync after the member signs in again. The worker never hides the
-  sign-in page, so this works with a cached shell.
+  app in this browser, and the browser holds the member's copy. Navigate to
+  `<basePath>/sign-in` at once, because the page still shows the member's data.
+  The waiting changes stay in the copy and sync after the member signs in again.
+  The worker never hides the sign-in page, so this works with a cached shell.
 - `refused`: the cloud refused waiting changes, as it refuses a change the
-  app's access forbids. The changes stay in the copy. A member without common
-  data gets this status only while a change to a common record waits; the app's
-  own rows sync as for everybody else.
+  app's access forbids. The changes stay in the copy. Missing common data alone
+  causes this status only while a change to a common record waits, and the app's
+  own rows still sync.
 
 `data.signOut()` sends the waiting changes, then deletes the member's copy
 and key. With changes the cloud never received, it deletes nothing and answers

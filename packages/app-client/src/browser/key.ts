@@ -97,8 +97,8 @@ export const REGISTER_TIMEOUT_MS = 30_000;
 /**
  * Register the key of `userId`'s copy through the app's session route. A copy
  * works with the session of its own person alone, so the request names the
- * person, and the app's server refuses it for another session. Throws for any other
- * failure, such as a server error, naming the status.
+ * person, and the app's server refuses it for another session. Throws for any
+ * other failure, such as an answer without a key id, naming the status.
  */
 export async function registerKey(
   sessionBase: string,
