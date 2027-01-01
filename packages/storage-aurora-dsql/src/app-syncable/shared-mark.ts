@@ -6,13 +6,29 @@
  * therefore holds, for each table, a floor below which the computer has every
  * entry, and the newest time of each container above the floor.
  */
-import { deserializeHLC, serializeHLC } from "@starkeep/protocol-primitives";
+import { FIRST_DATA_ID, deserializeHLC, serializeHLC } from "@starkeep/protocol-primitives";
 
 export interface SharedMark {
   /** The floor: the computer has each entry up to this time. */
   readonly f: string;
   /** For each container with an entry above the floor, the newest time that the computer got. */
   readonly n: readonly string[];
+  /** The ID of the data that the times are about. Missing for `FIRST_DATA_ID`. */
+  readonly d?: string;
+}
+
+/**
+ * What the computer has of a table whose data has this ID. A mark about other
+ * data counts as none, so every entry comes.
+ */
+export function markOf(
+  marks: ReadonlyMap<string, SharedMark>,
+  table: string,
+  data: string,
+): SharedMark {
+  const d = data === FIRST_DATA_ID ? {} : { d: data };
+  const mark = marks.get(table);
+  return mark && (mark.d ?? FIRST_DATA_ID) === data ? mark : { f: "", n: [], ...d };
 }
 
 /**
@@ -49,8 +65,9 @@ export function parseMark(mark: unknown, now: number): Map<string, SharedMark> {
   return new Map(
     Object.entries(parsed.tables as Record<string, Partial<SharedMark> | null>).filter(
       (entry): entry is [string, SharedMark] => {
-        const { f, n } = entry[1] ?? {};
+        const { f, n, d } = entry[1] ?? {};
         return (
+          (d === undefined || (typeof d === "string" && d.length <= 100)) &&
           (f === "" || (isTime(f) && deserializeHLC(f).wallTime <= now)) &&
           Array.isArray(n) &&
           n.length <= MAX_CONTAINERS &&
@@ -81,5 +98,5 @@ export function nextMark(
   // Entries above the last one of a cut answer are still to come.
   const reached = !cut ? behind : last === undefined ? before.f : last < behind ? last : behind;
   const f = reached > before.f ? reached : before.f;
-  return { f, n: [...newest.values()].filter((t) => t > f) };
+  return { ...before, f, n: [...newest.values()].filter((t) => t > f) };
 }

@@ -15,6 +15,7 @@ import {
   SHARED_EXCHANGE_MAX_CHANGES,
   SHARED_EXCHANGE_MAX_NEWS,
   SHARED_EXCHANGE_MAX_NEWS_BYTES,
+  FIRST_DATA_ID,
   SHARED_PEOPLE_MAX_ASKED,
   authorsOfAnswer,
   deserializeHLC,
@@ -48,7 +49,7 @@ import { fromPgRows, pgConvertersFor } from "../pg-timestamps.js";
 import { ownerScopedCompiler, type PostgresCompiler } from "../query-builder.js";
 import { sharedTableName, storeSharedEntry } from "./apply-shared.js";
 import { loadSharedTables } from "./namespace.js";
-import { nextMark, parseMark, serializeMark, type SharedMark } from "./shared-mark.js";
+import { markOf, nextMark, parseMark, serializeMark, type SharedMark } from "./shared-mark.js";
 
 export interface SharedExchangeInput {
   readonly appId: string;
@@ -453,6 +454,7 @@ async function readNews(
   { client, appId, setId, roomBytes, now = Date.now }: SharedExchangeInput,
 ): Promise<{
   tables: string[];
+  data: Record<string, string>;
   news: SharedEntry[];
   mark: string;
   more: boolean;
@@ -476,7 +478,7 @@ async function readNews(
       let room = newsRoom;
       let more = false;
       for (const table of tables) {
-        const seen = known.get(table.name) ?? { f: "", n: [] };
+        const seen = markOf(known, table.name, table.data ?? FIRST_DATA_ID);
         const limit = SHARED_EXCHANGE_MAX_NEWS - news.length;
         if (more || room <= 0 || limit <= 0) {
           next.set(table.name, seen);
@@ -521,6 +523,7 @@ async function readNews(
       await client.query("COMMIT");
       return {
         tables: tables.map((t) => t.name),
+        data: Object.fromEntries(tables.map((t) => [t.name, t.data ?? FIRST_DATA_ID])),
         news,
         mark: serializeMark(next),
         more,

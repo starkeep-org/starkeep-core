@@ -109,7 +109,11 @@ vi.mock("pg", async (original) => {
   return { ...real, default: { ...real.default, Pool, Client }, Pool, Client };
 });
 
-import { runAppInstallDdl } from "../../../../src/dsql-ddl";
+import {
+  runAppDataDeleteDdl,
+  runAppInstallDdl,
+  runAppUninstallDdl,
+} from "../../../../src/dsql-ddl";
 import { initializeCloudSchema } from "../../../../src/dsql-schema-init";
 
 const ssmMock = mockClient(SSMClient);
@@ -1443,6 +1447,74 @@ describe("the copy on a signed-in computer", () => {
     await sam.sync();
     expect(await seen("kim", "todos")).toEqual(["1 Bread (kim)"]);
     expect(sam.waits()).toBe(0);
+  });
+
+  describe("after a cloud operator deleted the app's data and installed the app again", () => {
+    const deleteData = async () => {
+      await runAppUninstallDdl(cluster, APP, APP, [], false);
+      await runAppDataDeleteDdl(cluster, APP);
+      await installMarked();
+    };
+    const setUp = async () => {
+      await add("ada", "todos", { id: "1", title: "Milk" });
+      await add("ada", "todos", { id: "2", title: "Salt" });
+      await add("ada", "results", { id: "r", title: "42 points" });
+      const [sam, kim] = [computerOf("sam"), computerOf("kim")];
+      for (const one of [sam, kim]) await one.sync();
+      return { sam, kim };
+    };
+
+    it("shows the entries of the cloud alone (APP-LIFE-1011)", async () => {
+      const { sam, kim } = await setUp();
+      await deleteData();
+      // A reinstall alone deletes nothing, and the entries stay without a contact.
+      expect(await sam.shows()).toEqual(["1 Milk (ada)", "2 Salt (ada)"]);
+      await add("ada", "todos", { id: "3", title: "Rice" });
+      // An update of the app on Kim's computer comes before the contact.
+      kim.installHere([MARKED[1]!, MARKED[0]!]);
+      for (const one of [sam, kim, sam]) await one.sync();
+      for (const one of [sam, kim]) {
+        expect(await one.shows()).toEqual(["3 Rice (ada)"]);
+        expect(await one.shows("results")).toEqual([]);
+        expect(one.refused()).toEqual([]);
+      }
+      expect(await seen("ada", "todos")).toEqual(["3 Rice (ada)"]);
+    });
+
+    it("keeps an added entry, and lists a change of a deleted one (APP-LIFE-1202)", async () => {
+      const { sam, kim } = await setUp();
+      await sam.entries.insertRow("todos", { id: "9", title: "Eggs" });
+      await rename("Bread")(sam);
+      await deleteData();
+      // The first answer gets lost on its way.
+      sam.network.answer = () => Promise.reject(new Error("no connection"));
+      await expect(sam.sync()).rejects.toThrow("no connection");
+      sam.network.answer = async (response) => response;
+      await sam.sync();
+      await kim.sync();
+      for (const shown of [await sam.shows(), await kim.shows(), await seen("ada", "todos")]) {
+        expect(shown).toEqual(["9 Eggs (sam)"]);
+      }
+      expect(sam.refused()).toMatchObject([
+        { table: "todos", key: { id: "1" }, changes: { title: "Bread" } },
+      ]);
+      expect(sam.waits()).toBe(0);
+    });
+
+    it("lists every change of a deleted entry, also more than one request holds", async () => {
+      await olderEntries("todos", 150);
+      const sam = computerOf("sam");
+      await sam.sync();
+      for (let n = 1; n <= 130; n += 1) {
+        const id = String(n).padStart(4, "0");
+        await sam.entries.updateRow("todos", { id }, { title: "changed" });
+      }
+      await deleteData();
+      await sam.sync();
+      expect(await sam.shows()).toEqual([]);
+      expect(sam.refused()).toHaveLength(130);
+      expect(await seen("ada", "todos")).toEqual([]);
+    });
   });
 
   it("meets the person's rights of today after an uninstall and a reinstall (APP-LIFE-1013)", async () => {

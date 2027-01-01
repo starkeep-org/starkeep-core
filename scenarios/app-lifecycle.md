@@ -3885,12 +3885,27 @@ Scenario: [APP-LIFE-1013] A member who lost an app while it was uninstalled on t
 @local @cloud
 Scenario: [APP-LIFE-1011] A member's computer drops the old shared entries after a cloud operator deleted the app's data and installed the app again
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > after a cloud operator deleted the app's data and installed the app again > shows the entries of the cloud alone (APP-LIFE-1011)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > name the data that they hold > by another ID after the deletion of the data (APP-LIFE-1011)"
   # Note: The cloud holds the true entries, so deleted entries never come back from a computer's copy. A waiting change to a deleted entry goes to the app's list of refused changes (APP-DATA-984). An entry that the member added and that still waited goes to the cloud.
   Given a member's computer holds the shared entries of an app
   And a cloud operator uninstalled the app from the cloud, deleted its data and installed it again
   When the computer reaches the cloud
   Then the app on the computer shows the entries that the cloud holds now, and none of the deleted ones
   And no other user of the app sees a deleted entry again
+```
+
+```gherkin
+@cloud @local
+Scenario: [APP-LIFE-1202] A member keeps a new shared entry through the deletion of the app's cloud data
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > after a cloud operator deleted the app's data and installed the app again > keeps an added entry, and lists a change of a deleted one (APP-LIFE-1202)"
+  # Note: APP-LIFE-1011 states what happens to the other entries.
+  Given a member without a connection added one shared todo on the computer and renamed another one
+  And a cloud operator uninstalled the app from the cloud, deleted its data and installed it again
+  When the computer reaches the cloud
+  Then every member sees the added todo
+  And the app on the computer lists the new name as a refused change, and nobody sees the renamed todo
 ```
 
 ```gherkin

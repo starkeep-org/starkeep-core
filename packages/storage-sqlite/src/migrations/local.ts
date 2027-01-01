@@ -180,7 +180,10 @@ const APP_SHARED_COPIES: Migration = defineMigration({
   ],
 });
 
-/** The names of a set's people on a computer, and when they came (STA-463). */
+/**
+ * The names of a set's people on a computer, when they came, and which stored
+ * data of the cloud the entries of each table come from (STA-463).
+ */
 const APP_SHARED_PEOPLE: Migration = defineMigration({
   id: "0006_app_shared_people",
   steps: [
@@ -188,6 +191,12 @@ const APP_SHARED_PEOPLE: Migration = defineMigration({
       kind: "addColumn",
       table: "platform_app_shared_copies",
       column: "people_at",
+      type: "TEXT",
+    },
+    {
+      kind: "addColumn",
+      table: "platform_app_shared_copies",
+      column: "data_json",
       type: "TEXT",
     },
     {

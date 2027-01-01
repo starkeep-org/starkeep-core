@@ -590,6 +590,30 @@ describe("the news", () => {
     expect(Math.max(...loaded)).toBeLessThanOrEqual(101);
   });
 
+  it("starts again with a mark about data that somebody deleted, in each table alone", async () => {
+    await fill("results", 3);
+    await fill("todos", 1500);
+    const old = await all();
+    expect(await sync([], { mark: old.mark })).toMatchObject({
+      news: [],
+      data: { results: "first", todos: "first" },
+    });
+    // The first IDs of an update name the same data.
+    await registerSharedTables(pg, "app", [RESULTS, TODOS, NOTES], "first");
+    expect((await sync([], { mark: old.mark })).news).toEqual([]);
+
+    await registerSharedTables(pg, "app", [RESULTS, TODOS, NOTES], "second");
+    const first = await sync([], { mark: old.mark });
+    expect(first).toMatchObject({ data: { results: "second", todos: "second" }, more: true });
+    const again = await all(Infinity, old.mark);
+    expect(new Set(again.ids).size).toBe(1503);
+    expect((await all(Infinity, again.mark)).ids).toEqual([]);
+    // The mark of a cut answer says so for the table that has not begun yet.
+    const cut = await sync([], { mark: old.mark, roomBytes: 10 });
+    expect(cut.news).toHaveLength(1);
+    expect((await all(Infinity, cut.mark)).ids).toHaveLength(1502);
+  });
+
   it("holds deleted entries, and starts again with a mark that nobody made", async () => {
     await add("todos", "1", "Milk");
     await sync([change("todos", "1", { deleted_at: at() })]);

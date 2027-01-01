@@ -233,6 +233,8 @@ export type SharedExchangeAnswer =
         readonly id: string;
         /** The tables of which computers keep a copy. Any other one leaves the computer. */
         readonly tables: readonly string[];
+        /** The ID of the data in each of these tables. Missing in an answer of an older cloud. */
+        readonly data?: Readonly<Record<string, string>>;
         readonly answers: readonly SharedAnswer[];
         readonly news: readonly SharedEntry[];
         /** What the computer has after this answer. It keeps the text and never reads it. */
