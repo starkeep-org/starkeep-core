@@ -27,7 +27,11 @@ import {
   type SharedExchangeAnswer,
   type SharedPeople,
 } from "@starkeep/protocol-primitives";
-import { checkValue, type AppSyncableTableInfo } from "@starkeep/common-data-api";
+import {
+  RESERVED_COLUMN_NAMES,
+  checkValue,
+  type AppSyncableTableInfo,
+} from "@starkeep/common-data-api";
 import {
   EntryTooLarge,
   NotTheAuthor,
@@ -181,6 +185,15 @@ class InvalidChange extends Error {
   }
 }
 
+/** The change names a field that a later version of the app may declare. */
+class UnknownField extends Error {}
+
+/** Whether a later version of the app could declare a field of this name. */
+const mayDeclare = (table: AppSyncableTableInfo, name: string) =>
+  /^[a-z_][a-z0-9_]{0,62}$/.test(name) &&
+  !name.startsWith("_starkeep_") &&
+  appRowFields(table, [name]).includes(name);
+
 /** The longest HLC that a change may name. The stored entry keeps the text. */
 const MAX_HLC_LENGTH = 200;
 
@@ -218,15 +231,23 @@ function checkChange(entry: NamedEntry, { fields, added }: JsonObject): CheckedC
   if (!isObject(fields) || typeof added !== "boolean") throw new InvalidChange();
   // The author, the platform's own columns and the key are none of them.
   const known = new Set(appRowFields(table));
-  const values = Object.entries(fields).map(([name, field]) => {
-    if (!known.has(name) || !isObject(field)) throw new InvalidChange();
+  let unknown = false;
+  const values = Object.entries(fields).flatMap(([name, field]) => {
+    if (!isObject(field)) throw new InvalidChange();
     const at = checkHlc(field["at"]);
+    if (!known.has(name)) {
+      if (!mayDeclare(table, name)) throw new InvalidChange();
+      unknown = true;
+      return [];
+    }
     if (name !== "deleted_at")
-      return [name, { value: valueFor(table, name, field["value"]), at }] as const;
+      return [[name, { value: valueFor(table, name, field["value"]), at }] as const];
     const deletes = field["value"] !== null;
     if (deletes && typeof field["value"] !== "string") throw new InvalidChange();
-    return [name, { value: deletes ? at : null, at }] as const;
+    return [[name, { value: deletes ? at : null, at }] as const];
   });
+  // The whole change waits, because its author made it as one.
+  if (unknown) throw new UnknownField();
   if (values.length === 0) throw new InvalidChange();
   return { ...entry, added, values: new Map(values) };
 }
@@ -248,6 +269,8 @@ async function judge(
     entryKey = namedEntry(change, tables);
     checked = checkChange(entryKey, sent);
   } catch (error) {
+    // The cloud may get the newer version of the app, as for a person's own rows.
+    if (error instanceof UnknownField) return { ...named, result: "later" };
     if (!(error instanceof InvalidChange)) throw error;
     return { ...named, ...(await refuseInvalid(entryKey, error.code, input)) };
   }

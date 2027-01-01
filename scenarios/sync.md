@@ -1909,6 +1909,7 @@ Scenario: [SYNC-749] A member who opens the new version of an app beside a tab w
 @local @cloud
 Scenario Outline: [SYNC-1005] A member's app on a computer waits for its shared entries while the cloud is on an earlier version
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > with versions of the app that differ > waits for the entries while the cloud has an earlier version %s (SYNC-1005)"
   # Note: Personal rows and files sync meanwhile, as they do today.
   Given a member's computer has the version of an app that offers shared entries on computers
   And the cloud has <earlier version>
@@ -1926,17 +1927,33 @@ Scenario Outline: [SYNC-1005] A member's app on a computer waits for its shared 
 
 ```gherkin
 @local @cloud
-Scenario: [SYNC-1006] A member whose computer has an older version of an app gets the shared entries that need the newer version after the update
-  # Intent: confirmed
-  # Note: SYNC-745 to SYNC-748 state the same for an app's personal rows.
+Scenario: [SYNC-1006] A member whose computer has an older version of an app gets the newer fields of the shared entries after the update
+  # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > with versions of the app that differ > shows a newer entry without the newer field until the computer's update (SYNC-1006)"
+  # Note: SYNC-745 to SYNC-748 state the rule for an app's personal rows.
   Given the cloud has the version of a todo app with due dates, and a member's computer has the version without
   And the member renamed the shared todo "Buy milk" on the computer without a connection
   And another member added the shared todo "Call Alex" with a due date in the cloud
   When the member's computer syncs
-  Then the computer shows the new name of the first todo and does not show "Call Alex"
+  Then the computer shows the new name of the first todo, and shows "Call Alex" without the due date
   And no value that another member stored gets lost
   When the member's computer gets the version with due dates and syncs
   Then the computer shows "Call Alex" with its due date
+```
+
+```gherkin
+@cloud @local
+Scenario: [SYNC-1200] A member's shared entry from a newer app version reaches the others after the cloud's update
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > with versions of the app that differ > sends a newer field after the cloud's update, and holds back no other change (SYNC-1200)"
+  # Note: SYNC-747 states the same for the member's own rows.
+  Given a member's computer has the version of a todo app with due dates, and the cloud has the version without
+  And the member added the shared todo "Call Alex" with a due date, and afterwards renamed the shared todo "Buy milk"
+  When the computer syncs
+  Then the other members see the new name of "Buy milk"
+  And the app on the computer still shows "Call Alex" with its due date, and lists no refused change
+  When a cloud operator updates the app in the cloud
+  Then the other members see "Call Alex" with its due date after the computer's next sync
 ```
 
 ```gherkin

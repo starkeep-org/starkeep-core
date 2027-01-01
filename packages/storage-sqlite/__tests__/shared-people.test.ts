@@ -42,7 +42,7 @@ const entryBy = (author: string, id = author): SharedEntry => {
 };
 /** One request and its answer. Comes back with the authors that the computer asked about. */
 function sync({ by = [], people }: { by?: string[]; people?: SharedPeople } = {}) {
-  const { request, sent } = buildSharedRequest(db, ANNA, now)!;
+  const { request, sent } = buildSharedRequest(db, ANNA, { now })!;
   const answer: SharedExchangeAnswer = {
     member: [{ id: SET, kind: "everyone" }],
     sets: [
