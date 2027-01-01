@@ -489,8 +489,8 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
 
   // The app's Lambda execution identity, separate from the data role above.
   // Handlers run as this: logs, their own HMAC credential, their own sibling
-  // functions — no S3, no DSQL, no sts:AssumeRole. The data role keeps its
-  // powers, but only the broker can reach them now.
+  // functions — no S3, no DSQL, no sts:AssumeRole. The data role has those
+  // powers, and only the broker can reach them.
   //
   // Only for the web app. Without it (and Starkeep Drive has none) there is
   // no Lambda to run, and a role that can read the HMAC credential existing

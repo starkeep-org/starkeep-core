@@ -2,7 +2,7 @@
  * Groups in app shared data, end to end on real AWS (STA-625):
  *
  * ```bash
- * STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 \
+ * STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=<prefix> \
  *   pnpm --filter @starkeep/e2e-aws group-steps
  * ```
  *
@@ -59,7 +59,7 @@ const APP = "huddle";
 const PAIRS = 20;
 const MANY_GROUPS = 200;
 const READS = 500;
-/** Above this many units for one read, the running cost goes back for a decision. */
+/** The most units that the check of the list may add to one read. */
 const MOST_MORE_UNITS = 0.0125;
 
 type Callers = Record<keyof Members, SharedDataCaller>;

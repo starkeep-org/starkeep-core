@@ -1759,11 +1759,11 @@ const cloudLibrarySettings = createLibrarySettings({
 let cloudClockPromise: Promise<HLCClock> | null = null;
 
 /**
- * The clock of each set of shared entries, a group included, one per container, too. It is not the
- * container's clock, which follows the rows that every user's computers send,
- * and which one computer with a wrong clock could push ahead for everybody. The
- * seed is the marks of the set alone. The two clocks share a node ID and never
- * stamp rows of one owner.
+ * The clock of each set of shared entries and of each group, one per container
+ * as well. It is not the container's clock, which follows the rows that every
+ * user's computers send, and which one computer with a wrong clock could push
+ * ahead for everybody. The seed is the marks of the set or group alone. The
+ * clocks share a node ID and never stamp rows of one owner.
  */
 const setClocks = new Map<string, Promise<HLCClock>>();
 
