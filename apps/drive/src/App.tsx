@@ -212,7 +212,9 @@ export function App() {
       </p>
 
       {cloud?.filesStayHere ? (
-        <div className="notice">{cloud.error}</div>
+        <div className="notice" style={{ marginBottom: 16 }}>
+          {cloud.error}
+        </div>
       ) : (
         cloud &&
         !cloud.available && (
