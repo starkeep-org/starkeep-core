@@ -132,6 +132,7 @@ mk mutant-sign-out-drops-waiting "NoWaitingLost" Mut=\"signOutDropsWaiting\" Max
 mk mutant-sign-out-leaves "ClosedHoldsOwnChanges" Mut=\"signOutLeaves\" MaxSignOuts=1
 mk mutant-closed-keeps-all "ClosedHoldsOwnChanges" Mut=\"closedKeepsAll\" MaxSignOuts=1 NumKeys=2
 mk mutant-closed-keeps-mark "NoEntrySkipped" Mut=\"closedKeepsMark\" MaxSignOuts=1 NumKeys=2
+mk mutant-closed-drops-list "RefusalTold" Mut=\"closedDropsList\" MaxSignOuts=1 Rule=\"author\" NumComp=2
 mk mutant-deleted-kept   "NoSilentDeletion" Mut=\"deletedKept\" Del=2 NumFields=2 MaxWrites=3 MaxBrowser=2
 mk mutant-deleted-all    "ToldOnlyOfLoss" Mut=\"deletedAll\" Del=2 NumFields=2 MaxWrites=3 MaxBrowser=2 MaxFails=1
 mk mutant-late-fills     "ClosedHoldsOwnChanges" Mut=\"lateFills\" MaxSignOuts=1
@@ -152,6 +153,7 @@ mk witness-repeated      "NeverRepeated" MaxFails=1
 mk witness-told-of-deletion "NeverToldOfDeletion" Del=2 NumFields=2 MaxWrites=3 MaxBrowser=2
 mk witness-deleted-repeat "NeverDeletedRepeat" Del=2 NumFields=2 MaxWrites=3 MaxBrowser=2 MaxFails=1
 mk witness-closed-others "NeverClosedWithOthers" MaxSignOuts=1 NumKeys=2
+mk witness-closed-list   "NeverClosedWithList" MaxSignOuts=1 Rule=\"author\" NumComp=2
 mk witness-conflict      "NeverConflict" NumContainers=2
 
 # --- SharedSets.tla: what an answer about one set does to the others.

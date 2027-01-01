@@ -2012,8 +2012,9 @@ data.onEntries(() => render());
 - A change shows at once, and the cloud judges it later. `listRefusedChanges`
   answers each change that the cloud did not take, with its values and a `code`, and
   the entry shows the cloud's values again. Show the list, and call
-  `removeRefusedChange` after the person read a message. The list goes when the
-  person's session ends, so show it at once. The code `after-deletion`
+  `removeRefusedChange` after the person read a message. When the person's session
+  ends by itself, the list is there again after the same person signs in. A sign-out
+  deletes the list with the copy. The code `after-deletion`
   says that somebody deleted something before the change. For a changed entry, this is
   mostly the entry itself. The code can also come for a new entry that belongs to
   something deleted, so do not write that the new entry was deleted.

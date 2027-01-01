@@ -141,11 +141,13 @@ gone-sign-out                 pass                        quick
 settle-gone                   pass                        quick
 mutant-closed-keeps-all       ClosedHoldsOwnChanges       quick
 mutant-closed-keeps-mark      NoEntrySkipped              quick
+mutant-closed-drops-list      RefusalTold                 quick
 mutant-deleted-kept           NoSilentDeletion            quick
 mutant-deleted-all            ToldOnlyOfLoss              quick
 witness-told-of-deletion      NeverToldOfDeletion         quick
 witness-deleted-repeat        NeverDeletedRepeat          quick
 witness-closed-others         NeverClosedWithOthers       quick
+witness-closed-list           NeverClosedWithList         quick
 browser-tabs                      pass                    quick
 browser-sign-out                  pass                    quick
 browser-sign-out-ends             pass                    quick

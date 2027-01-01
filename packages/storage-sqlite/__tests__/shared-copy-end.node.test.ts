@@ -16,6 +16,7 @@ import {
   emptyLog,
   endClosedCopies,
   listSharedPeople,
+  listSharedRefusals,
   removeSharedCopies,
   sharedCopyTableName,
   takeSharedRefusal,
@@ -229,6 +230,25 @@ it("keeps a waiting change to the letter when the entries around it leave", asyn
   takeForSet(db, ANNA, sent, answerWith({ data: { todos: "b" } }), clock);
   expect(waiting()).toEqual(before);
   expect(left()).toEqual(["Quist"]);
+});
+
+it("holds the person's refused change after the end of a session, and no word of the entry", async () => {
+  const anna = entriesOf(db, { personId: "anna", mayDeleteAny: false });
+  await anna.updateRow("todos", { id: "z7" }, { title: "Courgette" });
+  const key = { id: "z7" };
+  const row = {
+    ...{ id: "z7", title: "Zucchini from Ben", done: null, size: null, deleted_at: null },
+    ...{ created_by: "ben", updated_at: at, node_id: "cloud-1" },
+  };
+  const entry = { table: "todos", row, fieldHlcs: null };
+  const refused = { table: "todos", key, result: "refused", code: "invalid", entry } as const;
+  take(answerWith({ answers: [refused] }));
+  const list = listSharedRefusals(db, ANNA);
+  expect(list).toMatchObject([{ key, changes: { title: "Courgette" }, code: "invalid" }]);
+  expect(endClosedCopies(db)).toEqual([APP]);
+  expect(left()).toEqual([]);
+  expect(storedRow(db, "todos", "z7")).toBeUndefined();
+  expect(listSharedRefusals(db, ANNA)).toEqual(list);
 });
 
 it("holds nothing after a sign-out when an update of the app took the last mark away", () => {

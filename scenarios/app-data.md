@@ -1275,6 +1275,18 @@ Scenario: [APP-DATA-1276] A member learns that a change was not kept because som
   And the app says that the change was not kept, until the member removes the message
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-DATA-1306] A member whose session ended finds the refused changes again after the next sign-in
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-shared-copy.test.ts › "the end of a copy > keeps the refused changes for the next sign-in (APP-DATA-1306)"
+  # Note: The browser keeps the values that the member wrote and the reason, and not the todo as the cloud holds it. ACCESS-1245 states what else stays. A sign-out deletes the list with the copy (ACCESS-1247).
+  Given the cloud refused a member's change of a shared todo, and the member has not removed the message
+  And the member's session ended, so the app shows no shared todo and no message
+  When the member signs in to the app in the same browser
+  Then the app says again that the change was not kept
+```
+
 ### Groups offline in the browser
 
 A table whose entries belong to groups can take the same mark. Each member's browser then keeps the entries of the groups that the member may read, with the rights, the people and the names. [users-and-access.md](users-and-access.md), section "A browser's offline copy", owns what a browser receives of a group and when a group leaves it (ACCESS-1242, ACCESS-1243 and ACCESS-1248).

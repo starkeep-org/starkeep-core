@@ -54,7 +54,7 @@ The cloud refuses a change of an entry that somebody deleted, and the person fin
 
 `mutant-deleted-kept` takes the refusal away and breaks `NoSilentDeletion`. `mutant-deleted-all` refuses the repeated change too and breaks `ToldOnlyOfLoss`. A change can be reported as lost although the cloud once had it, when its answer got lost, another change replaced it, and somebody then deleted the entry.
 
-A closed copy keeps the entries with a waiting change, and the IDs of their data. Its other entries, its position and its list of refused changes go. `mutant-closed-keeps-all` and `mutant-closed-keeps-mark` keep the entries or the position.
+A closed copy keeps the person's own changes: the entries with a waiting change, the IDs of their data, and the list of refused changes. The list names the values that the person wrote and the reason, and never the entry of the cloud. The copy's other entries and its position go. `mutant-closed-keeps-all` and `mutant-closed-keeps-mark` keep the entries or the position, and `mutant-closed-drops-list` loses the list.
 
 ## Several sets and the right in each
 
@@ -107,7 +107,7 @@ Each request of a sync that pushes no own rows carries the shared part. The loop
 - **NoDeletedEntryShown.** After an answer about the new data, the copy shows no deleted value, apart from an entry with a change that waits.
 - **NoDeletedEntryReturns.** A deleted entry comes back only from a computer on which it still waits as a new one. The protocol breaks this rule (finding 6).
 - **ReloadsOnce.** A copy loads its entries again only after somebody deleted the data, and only once.
-- **ClosedHoldsOwnChanges.** Without a sign-in, a copy holds the entries with a waiting change alone, and no list of refused changes.
+- **ClosedHoldsOwnChanges.** Without a sign-in, a copy holds of the entries only the ones with a waiting change, and its list of refused changes names only values of the person.
 - **NoSilentDeletion.** A change of an entry that somebody deleted counts as kept only when the cloud had taken it before the deletion.
 - **ToldOnlyOfLoss.** The cloud's entry holds no value that the list of refused changes names.
 - In the browser models:
@@ -210,7 +210,7 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | sign-out                        | 2 ends of a sign-in, a failed step                                                                         | pass                   | 166,733         | 43    |
 | sign-out-two-syncs              | the end of a sign-in beside 2 syncs                                                                        | pass                   | 726,063         | 48    |
 | sign-out-access                 | the end of a sign-in, and a right that goes and comes back                                                 | pass                   | 57,206          | 34    |
-| sign-out-author                 | 2 computers with refused changes, and the end of a sign-in                                                 | pass                   | 179,390         | 43    |
+| sign-out-author                 | 2 computers with refused changes, and the end of a sign-in                                                 | pass                   | 176,720         | 43    |
 | deleted                         | the data is deleted in a reinstall                                                                         | pass                   | 10,102          | 34    |
 | deleted-keys                    | the same with 2 entries                                                                                    | pass                   | 54,104          | 34    |
 | deleted-fields                  | the same with 2 fields                                                                                     | pass                   | 25,743          | 34    |
@@ -218,7 +218,7 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | deleted-update                  | the same, and an update of the app on the computer                                                         | pass                   | 6,879           | 29    |
 | deleted-computers               | the same with 2 computers                                                                                  | pass                   | 121,965         | 36    |
 | deleted-many                    | the same with more changes than a request holds                                                            | pass                   | 16,056          | 34    |
-| deleted-sign-out                | the same, and the end of a sign-in                                                                         | pass                   | 69,459          | 44    |
+| deleted-sign-out                | the same, and the end of a sign-in                                                                         | pass                   | 68,632          | 44    |
 | deleted-fail                    | the same with a failed step, without the rule of finding 6                                                 | pass                   | 24,940          | 31    |
 | later-field                     | a change with a field that the cloud does not know yet                                                     | pass                   | 118,820         | 41    |
 | later-many                      | 2 such changes before another one, requests of one change                                                  | pass                   | 8,836           | 42    |
@@ -267,7 +267,7 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | sets-witness-comes-back         | a set comes back after a change left with it                                                               | NeverComesBack         |                 |       |
 | sets-witness-between            | a right changes between the cloud's read and its judgment                                                  | NeverBetween           |                 |       |
 | sign-out-keys                   | 2 entries, the end of a sign-in, a failed step                                                             | pass                   | 349,270         | 37    |
-| sign-out-deleted-keys           | 2 entries, the end of a sign-in, deleted data                                                              | pass                   | 37,489          | 34    |
+| sign-out-deleted-keys           | 2 entries, the end of a sign-in, deleted data                                                              | pass                   | 37,437          | 34    |
 | gone                            | an entry gets deleted, 4 writes                                                                            | pass                   | 7,526           | 32    |
 | gone-fail                       | the same with a failed step                                                                                | pass                   | 12,422          | 29    |
 | gone-fields                     | 2 fields, a deletion and a failed step                                                                     | pass                   | 368,281         | 35    |
@@ -276,15 +276,17 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | gone-syncs                      | a deletion beside 2 syncs                                                                                  | pass                   | 122,227         | 37    |
 | gone-split                      | a deletion while another container judges                                                                  | pass                   | 12,470          | 27    |
 | gone-fast                       | a deletion and a clock that runs ahead                                                                     | pass                   | 7,336           | 27    |
-| gone-sign-out                   | a deletion and the end of a sign-in                                                                        | pass                   | 6,209           | 28    |
+| gone-sign-out                   | a deletion and the end of a sign-in                                                                        | pass                   | 6,164           | 28    |
 | settle-gone                     | an entry gets deleted                                                                                      | pass                   | 983             | 22    |
 | mutant-closed-keeps-all         | a closed copy keeps every entry                                                                            | ClosedHoldsOwnChanges  |                 |       |
 | mutant-closed-keeps-mark        | a closed copy keeps its position                                                                           | NoEntrySkipped         |                 |       |
+| mutant-closed-drops-list        | a closed copy loses the list of refused changes                                                            | RefusalTold            |                 |       |
 | mutant-deleted-kept             | a change of a deleted entry counts as kept                                                                 | NoSilentDeletion       |                 |       |
 | mutant-deleted-all              | a repeated change of a deleted entry counts as refused                                                     | ToldOnlyOfLoss         |                 |       |
 | witness-told-of-deletion        | a person hears of a deletion                                                                               | NeverToldOfDeletion    |                 |       |
 | witness-deleted-repeat          | a change arrives again after the deletion                                                                  | NeverDeletedRepeat     |                 |       |
 | witness-closed-others           | a closed copy lacks an entry of the cloud                                                                  | NeverClosedWithOthers  |                 |       |
+| witness-closed-list             | a closed copy holds a refused change                                                                       | NeverClosedWithList    |                 |       |
 | browser-tabs                    | 2 tabs, 3 changes, tabs that end                                                                           | pass                   | 1,208,574       | 33    |
 | browser-sign-out                | a sign-out with a waiting change, 2 people, lost answers                                                   | pass                   | 1,593,036       | 38    |
 | browser-sign-out-ends           | 2 tabs end, also during the sign-out                                                                       | pass                   | 947,169         | 37    |
@@ -324,7 +326,7 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | `News`, `TableNews`                              | `readNews` in the same file, and `nextMark` in `shared-mark.ts`                                                                                                                                                               |
 | `LandAnswer`, `TakeAnswer`, `Lay`, `GiveTimes`   | `takeSharedAnswer` and `AnswerTaker` in `shared-sync.ts`                                                                                                                                                                      |
 | `LandRefusal`, `LandNoTable`                     | `takeSharedRefusal`, and the answer without a member in `takeSharedAnswer`                                                                                                                                                    |
-| `EndSignIn`, `SignIn`, `LandClosed`              | `endClosedCopies` in `shared-copy.ts`, called by `apps/local-data-server/server.ts`, and the person in `apps/local-data-server/shared-entries.ts`                                                                             |
+| `EndSignIn`, `SignIn`, `LandClosed`              | `endClosedCopies` in `shared-copy.ts`, called by `closeShared` in `app-client/src/browser/serve.ts`                                                                                                                           |
 | `RenewData`, `DropTables`                        | "Delete data" in `admin-installer/src/dsql-ddl.ts`                                                                                                                                                                            |
 | `UpdateApp`                                      | `reloadSharedCopies` in `storage-sqlite/src/app-syncable/namespace.ts`                                                                                                                                                        |
 | `SignOutBegins`, `SessionEnds`, `CopyGoes`       | `wipe` in `app-client/src/browser/serve.ts`, and `endSession` in `sign-out.ts`                                                                                                                                                |
@@ -341,7 +343,7 @@ Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app whil
 - An update on the computer that takes a mark away. The computer then removes the entries without asking the cloud.
 - A field that an app's update adds. The model loads every entry again and does not look at new columns.
 - An older cloud or an older computer, and a cloud restored from a backup. An older cloud names no data, and the computer then compares nothing. `NewWrites` covers a field that the cloud does not know yet.
-- A second person in `SharedCopy.tla`, which the browser models add, and "Delete data" on the device. The end of the sign-in is one action, by the person or by a refused renewal. In the code, a full disk can hold the removal of the entries up. The copy is closed meanwhile, and a sign-in before the removal opens it again.
+- A second person in `SharedCopy.tla`, which the browser models add, and "Delete data" on the device. The end of the sign-in is one action, by a refused renewal. `BrowserCopy.tla` holds the sign-out by the person, which deletes the whole copy. In the code, a full disk can hold the removal of the entries up. The copy is closed meanwhile, and a sign-in before the removal opens it again.
 - The author of an entry and deletions in `SharedSets.tla`, where each set has one entry and the later change wins.
 - An uninstall on the computer that lasts. The model lets the app write in each state in which the copy is open.
 - A first phase that pushes own rows for ever. `EntriesTravel` assumes that such requests end.

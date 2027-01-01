@@ -328,6 +328,27 @@ describe("the end of a copy", () => {
     expect(kim.shared!.waiting()).toBe(0);
   });
 
+  it("keeps the refused changes for the next sign-in (APP-DATA-1306)", async () => {
+    await inCloud("sam").add("games", { id: "g1", title: "Final" });
+    const kim = await browserOf("kim");
+    await sync(kim);
+    await change(kim, "g1", { title: "Big final" });
+    await inCloud("sam").remove("games", { id: "g1" });
+    await sync(kim);
+    const list = async () =>
+      ((await ask(kim, "GET", `${SET}/refused`))!.body as { refused: unknown[] }).refused;
+    const before = await list();
+    expect(before).toMatchObject([
+      { key: { id: "g1" }, changes: { title: "Big final" }, code: AFTER_DELETION },
+    ]);
+
+    kim.shared!.close();
+    expect(await list()).toEqual([]);
+    expect(kim.shared!.waiting()).toBe(0);
+    await sync(kim);
+    expect(await list()).toEqual(before);
+  });
+
   it("takes no answer to a request from before it", async () => {
     await inCloud("sam").add("games", { id: "g1", title: "Final" });
     const kim = await browserOf("kim");

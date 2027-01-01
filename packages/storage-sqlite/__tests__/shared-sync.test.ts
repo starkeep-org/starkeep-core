@@ -27,6 +27,7 @@ import {
   endClosedCopies,
   getSharedNamespace,
   listSharedRefusals,
+  removeSharedRefusal,
   sharedCopyAccess,
   sharedCopyTableName,
   takeSharedRefusal,
@@ -754,9 +755,11 @@ describe("two sets of one app", () => {
     expect(waits()).toMatchObject([{ key: { id: "1" }, fields: { title: { value: "Bread" } } }]);
   });
 
-  it("end at a sign-out, but for the one with a waiting change", async () => {
+  it("end with the session, but for the one with a change of the person", () => {
     keepBread();
     expect(waits()).toEqual([]);
+    const refused = all(TEAM)[3];
+    for (const { id } of listSharedRefusals(db, ANNA)) removeSharedRefusal(db, ANNA, id);
     const waiting = () => requestOfSet(db, TEAM)!.sent.changes;
     const changes = waiting();
     expect(endClosedCopies(db)).toEqual([APP]);
@@ -764,10 +767,30 @@ describe("two sets of one app", () => {
     expect(changes).not.toEqual([]);
     expect(waiting()).toEqual(changes);
     const before = all(TEAM);
-    expect(before[3]).toEqual([]);
-    // A second sign-out changes nothing.
+    expect(before[3]).toEqual(refused);
+    // A second end changes nothing.
     expect(endClosedCopies(db)).toEqual([APP]);
     expect(all(TEAM)).toEqual(before);
+  });
+
+  it("keep the list of refused changes alone when no change waits", () => {
+    keepBread();
+    const refused = listSharedRefusals(db, ANNA);
+    expect(refused).toMatchObject([
+      { table: "todos", key: { id: "bad" }, changes: { title: "x" }, code: "invalid" },
+    ]);
+    endClosedCopies(db);
+    expect(all(ANNA)).toMatchObject([[], [], { mark: null, loaded: [], groups: null }, refused]);
+    // The list is there again with the entries, also for a group.
+    takeTeam(about(SET, BOTH, { news: [cloudEntry("1", "Bread")] }));
+    takeTeam(about(TEAM.setId, BOTH, { news: [cloudEntry("1", "Plan")] }));
+    expect(listSharedRefusals(db, ANNA)).toEqual(refused);
+    expect(listSharedRefusals(db, TEAM)).toHaveLength(1);
+    // A group that the person lost meanwhile takes its list along.
+    endClosedCopies(db);
+    takeTeam(about(SET, [SET]));
+    expect(listSharedRefusals(db, TEAM)).toEqual([]);
+    expect(listSharedRefusals(db, ANNA)).toEqual(refused);
   });
 
   it("stay through a sign-out while the app is not installed", () => {

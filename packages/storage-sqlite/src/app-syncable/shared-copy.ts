@@ -344,9 +344,9 @@ export function endSharedCopy(db: RawDatabase, appId: string, setId: string): vo
 
 /**
  * End the copies on a device where nobody is signed in. Nobody else has a waiting
- * change, so a copy keeps the entries with one, and loses everything else. The
- * copy of an app that is not installed stays whole. Comes back with the installed
- * apps that have had a copy.
+ * change or a refused one, so a copy keeps the entries with a waiting change and the
+ * list of refused changes, and loses everything else. The copy of an app that is not
+ * installed stays whole. Comes back with the installed apps that have had a copy.
  */
 export function endClosedCopies(db: RawDatabase): string[] {
   const query = qb.selectFrom(LOCAL_TABLES.appSharedCopies).select(["app_id", "set_id"]).compile();
@@ -355,7 +355,7 @@ export function endClosedCopies(db: RawDatabase): string[] {
     .filter(({ appId }) => getAppSyncableNamespace(db, appId) !== null);
   whole(db, () => {
     for (const { appId, setId } of copies) {
-      if (hasWaiting(db, appId, setId)) closeSharedCopy(db, appId, setId);
+      if (hasOwnChanges(db, appId, setId)) closeSharedCopy(db, appId, setId);
       else endSharedCopy(db, appId, setId);
     }
   });
@@ -367,20 +367,28 @@ export function endClosedCopies(db: RawDatabase): string[] {
 }
 
 /**
- * Keep the entries with a waiting change alone. The position goes too, because
+ * Keep the person's own changes: the entries with a waiting one, and the refused
+ * ones, which hold only values that the person wrote. The position goes too, because
  * the cloud sends nothing twice that the position covers.
  */
 function closeSharedCopy(db: RawDatabase, appId: string, setId: string): void {
   for (const table of storedCopyTables(db, appId)) {
     removeRows(db, table, { [COPY_SET_COLUMN]: setId, [COPY_WAITING_COLUMN]: null });
   }
-  for (const table of [LOCAL_TABLES.appSharedRefusals, LOCAL_TABLES.appSharedPeople]) {
-    removeRows(db, table, { app_id: appId, set_id: setId });
-  }
+  removeRows(db, LOCAL_TABLES.appSharedPeople, { app_id: appId, set_id: setId });
   updateSharedCopy(db, appId, setId, { mark: null, loaded: [], groups: null, peopleAt: null });
 }
 
-function hasWaiting(db: RawDatabase, appId: string, setId: string): boolean {
+/** Whether a change of the person waits in the copy or stands on the list of refused ones. */
+function hasOwnChanges(db: RawDatabase, appId: string, setId: string): boolean {
+  const refused = qb
+    .selectFrom(LOCAL_TABLES.appSharedRefusals)
+    .select("id")
+    .where("app_id", "=", appId)
+    .where("set_id", "=", setId)
+    .limit(1)
+    .compile();
+  if (runAll(db, refused).length > 0) return true;
   return storedCopyTables(db, appId).some((table) => {
     const query = qb
       .selectFrom(table)

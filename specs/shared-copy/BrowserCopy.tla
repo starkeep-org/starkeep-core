@@ -75,7 +75,8 @@ Tell(tabs, t, p) ==
   [x \in Tabs |-> IF x # t /\ tabs[x].st \in {"load", "show", "leave", "left"} /\ tabs[x].p \in {0, p}
                   THEN [tabs[x] EXCEPT !.msg = TRUE] ELSE tabs[x]]
 
-\* A closed copy holds the entries with a waiting change alone.
+\* A closed copy holds of the entries only the ones with a waiting change.
+\* `SharedCopy.tla` holds the list of refused changes, which stays too.
 Shut(c) == [open |-> FALSE, full |-> (Mut = "closedKeepsAll" /\ c.q # {} /\ c.full), q |-> c.q]
 
 \* The tab lets the copy go, with the lock. A change without an answer does not count as done.
@@ -337,7 +338,7 @@ AnsweredIsStored == \A a \in g.done : a \in g.dropped \/ \E i \in Ids : i[1] = a
 \* A change that a page sends again counts once.
 RepeatIsOneChange == \A i, j \in Ids : i[1] = j[1] => i = j
 
-\* A closed copy holds only entries with a waiting change.
+\* A closed copy holds of the entries only the ones with a waiting change.
 ClosedHoldsOwnChanges == \A p \in People : ~cp[p].open => ~cp[p].full
 
 \* No change goes out under another name, and it waits in the copy of its author.

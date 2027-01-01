@@ -830,30 +830,31 @@ Land(d, s) ==
 -----------------------------------------------------------------------------
 (* The sign-in *)
 
-\* What a closed copy holds: the entries with a waiting change, and no position,
-\* so the next sign-in of the same person loads every entry again. The copy keeps
-\* its ID, and the IDs of the data, which tell whether a waiting change is new.
+\* What a closed copy holds: the entries with a waiting change, the list of refused
+\* changes, which only holds values of the person, and no position, so the next
+\* sign-in of the same person loads every entry again. The copy keeps its ID, and
+\* the IDs of the data, which tell whether a waiting change is new.
 Closed(cp) ==
   [cp EXCEPT !.mark = IF Mut = "closedKeepsMark" THEN @ ELSE NoMark,
-             !.open = {}, !.refs = {},
+             !.open = {}, !.refs = IF Mut = "closedDropsList" THEN {} ELSE @,
              !.e = [k \in Keys |-> IF @[k].w # {} THEN @[k] ELSE NotHeld]]
 
-\* The person signs out, or the cloud refuses to renew the sign-in. A copy in
-\* which nothing waits goes at once. Another one closes until the same person
-\* signs in. The list of refused changes goes in both cases. A sync under way
-\* owes nothing.
+\* The sign-in ends. A copy without a waiting change and without a refused one goes
+\* at once. Another one closes until the same person signs in. A sync under way
+\* owes nothing. At a sign-out by the person, the page deletes the whole copy, which
+\* `BrowserCopy.tla` holds.
 EndSignIn(d) ==
-  LET goes == Waiting(copy[d]) = {} \/ Mut = "signOutDropsWaiting" IN
+  LET goes == (Waiting(copy[d]) = {} /\ copy[d].refs = {}) \/ Mut = "signOutDropsWaiting" IN
   /\ world.signed[d]
   /\ cnt.outs < MaxSignOuts
   /\ world' = [world EXCEPT !.signed[d] = FALSE]
   /\ cnt' = [cnt EXCEPT !.outs = @ + 1]
   /\ IF goes /\ Mut # "signOutLeaves"
        THEN /\ Removed(d, FALSE)
-            /\ g' = [g EXCEPT !.gone = @ \cup copy[d].refs, !.gen[d] = [t \in Tables |-> 0]]
+            /\ g' = [g EXCEPT !.gen[d] = [t \in Tables |-> 0]]
      ELSE IF Mut \in {"closedKeepsAll", "signOutLeaves"} THEN UNCHANGED <<copy, g>>
      ELSE /\ copy' = [copy EXCEPT ![d] = Closed(@)]
-          /\ g' = [g EXCEPT !.gone = @ \cup copy[d].refs]
+          /\ UNCHANGED g
   /\ slot' = [slot EXCEPT ![d] = [s \in Sess |->
        [@[s] EXCEPT !.goal = [k \in Keys |-> 0], !.gw = {}]]]
   /\ UNCHANGED <<now, cloud, cclk, tx, job, dclk, due, late>>
@@ -965,11 +966,12 @@ NoDeletedEntryReturns == ~g.back
 \* A copy loads its entries again only after somebody deleted the data.
 ReloadsOnce == ~g.reloads
 
-\* Without a sign-in, a copy holds the entries with a waiting change alone, and
-\* no list of refused changes.
+\* Without a sign-in, a copy holds of the entries only the ones with a waiting
+\* change, and its list of refused changes names only values of the person.
 ClosedHoldsOwnChanges ==
   \A d \in Comp : ~world.signed[d] =>
-    copy[d].refs = {} /\ \A k \in Keys : copy[d].e[k].has => copy[d].e[k].w # {}
+    /\ \A v \in copy[d].refs : g.who[v][1] = d
+    /\ \A k \in Keys : copy[d].e[k].has => copy[d].e[k].w # {}
 
 \* A change of an entry that somebody deleted counts as kept only when the cloud
 \* had taken it before the deletion. Any other one goes on the person's list, by
@@ -1053,5 +1055,6 @@ NeverDeletedRepeat ==
     /\ \E f \in Fields : ch.f[f].at # 0 /\ ch.f[f].at = cloud[ch.k].f[f].at)
 NeverClosedWithOthers ==
   \A d \in Comp : ~(~world.signed[d] /\ Waiting(copy[d]) # {} /\ \E k \in Keys : cloud[k].at # 0 /\ ~copy[d].e[k].has)
+NeverClosedWithList == \A d \in Comp : ~(~world.signed[d] /\ copy[d].refs # {})
 NeverConflict == \A c \in Cont : ~(tx[c].on /\ cloud[tx[c].k].at # tx[c].read)
 =============================================================================

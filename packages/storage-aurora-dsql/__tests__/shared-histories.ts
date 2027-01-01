@@ -120,8 +120,6 @@ interface Truth {
   readonly deleted: readonly number[];
   /** The computers that lost their copy once, and their list of refused changes with it. */
   readonly lostCopy: readonly boolean[];
-  /** The refused actions whose list went with a sign-out. */
-  readonly unlisted: readonly number[];
 }
 
 const table = (changeBy: string, ofGroup: boolean): DeclaredSharedTable => ({
@@ -172,7 +170,6 @@ export class World {
     all: [],
     deleted: [],
     lostCopy: [false, false, false],
-    unlisted: [],
   };
   private readonly client: DatabaseClient;
 
@@ -331,13 +328,9 @@ export class World {
     this.truth = { ...this.truth, authors: {}, taken: [], deleted: gone };
   }
 
-  /** The person signs the computer out, and in again. */
+  /** The person's session ends, and the person signs in again. */
   private signOutAndIn(who: Person): void {
-    const db = this.computers[who]!;
-    endClosedCopies(db);
-    const { unlisted, refused } = this.truth;
-    const own = refused.filter(({ by }) => by === who).map(({ id }) => id);
-    this.truth = { ...this.truth, unlisted: [...unlisted, ...own] };
+    endClosedCopies(this.computers[who]!);
   }
 
   private rightOf(who: Person) {
@@ -656,7 +649,6 @@ export class World {
   private missingRefusal(): string | null {
     for (const action of this.truth.refused) {
       const { by, key } = action;
-      if (this.truth.unlisted.includes(action.id)) continue;
       if (this.truth.lostCopy[by] || !this.truth.all.some(({ id }) => id === action.id)) continue;
       const owner = { appId: APP, setId: this.setId, personId: PEOPLE[by] };
       const listed = listSharedRefusals(this.computers[by]!, owner);
