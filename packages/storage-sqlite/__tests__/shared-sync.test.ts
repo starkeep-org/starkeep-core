@@ -685,10 +685,14 @@ describe("two sets of one app", () => {
   it("end at a sign-out, but for the one with a waiting change", async () => {
     take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
     expect(waits()).toEqual([]);
-    const before = all(TEAM);
+    const waiting = () => buildSharedRequest(db, TEAM)!.sent.changes;
+    const changes = waiting();
     expect(endClosedCopies(db)).toEqual([APP]);
     expect(all(ANNA)).toEqual([[], [], null, []]);
-    expect(all(TEAM)).toEqual(before);
+    expect(changes).not.toEqual([]);
+    expect(waiting()).toEqual(changes);
+    const before = all(TEAM);
+    expect(before[3]).toEqual([]);
     // A second sign-out changes nothing.
     expect(endClosedCopies(db)).toEqual([APP]);
     expect(all(TEAM)).toEqual(before);

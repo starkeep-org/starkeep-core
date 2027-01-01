@@ -21,6 +21,7 @@ import {
   takeSharedAnswer,
   takeSharedRefusal,
 } from "../src/index.js";
+import { readSharedCopy } from "../src/app-syncable/shared-copy.js";
 import {
   APP,
   SET,
@@ -111,12 +112,26 @@ it("holds nothing when an update of the app took the last mark away, or one mark
   expect(left()).toEqual([]);
 });
 
-it("keeps the names beside the entries of a copy with a waiting change", async () => {
+it("holds the entries with a waiting change alone after a sign-out, and loads the others again", async () => {
   const anna = entriesOf(db, { personId: "anna", mayDeleteAny: false });
   await anna.insertRow("todos", { id: "9", title: "Eggs" });
+  const waits = () => buildSharedRequest(db, ANNA)!.sent.changes;
+  const before = waits();
+  const { copyId, data } = readSharedCopy(db, APP, SET)!;
   expect(endClosedCopies(db)).toEqual([APP]);
-  expect(listSharedPeople(db, ANNA)).toEqual([{ id: "ben", name: "Ben Quist" }]);
-  expect(storedRow(db, "todos", "z1")).toMatchObject({ title: "Zucchini 1" });
+  expect(left()).toEqual([]);
+  expect(listSharedPeople(db, ANNA)).toEqual([]);
+  expect(readSharedCopy(db, APP, SET)).toMatchObject({
+    copyId,
+    data,
+    mark: null,
+    loaded: [],
+    peopleAt: null,
+  });
+  // The person signs in again: the change goes out as it was, and the cloud sends the rest.
+  expect(before).toHaveLength(1);
+  expect(waits()).toEqual(before);
+  expect(buildSharedRequest(db, ANNA)!.request.sets[0]).toMatchObject({ mark: null });
 });
 
 it("holds nothing after Delete data", () => {

@@ -298,10 +298,10 @@ export function endSharedCopy(db: RawDatabase, appId: string, setId: string): vo
 }
 
 /**
- * End the copies on a computer where nobody is signed in. A copy with a waiting
- * change stays, closed, because nobody else has the change, and so does the copy
- * of an app that is not installed. Comes back with the installed apps that have
- * had a copy.
+ * End the copies on a device where nobody is signed in. Nobody else has a waiting
+ * change, so a copy keeps the entries with one, and loses everything else. The
+ * copy of an app that is not installed stays whole. Comes back with the installed
+ * apps that have had a copy.
  */
 export function endClosedCopies(db: RawDatabase): string[] {
   const query = qb.selectFrom(LOCAL_TABLES.appSharedCopies).select(["app_id", "set_id"]).compile();
@@ -310,7 +310,8 @@ export function endClosedCopies(db: RawDatabase): string[] {
     .filter(({ appId }) => getAppSyncableNamespace(db, appId) !== null);
   whole(db, () => {
     for (const { appId, setId } of copies) {
-      if (!hasWaiting(db, appId, setId)) endSharedCopy(db, appId, setId);
+      if (hasWaiting(db, appId, setId)) closeSharedCopy(db, appId, setId);
+      else endSharedCopy(db, appId, setId);
     }
   });
   // Also without a copy: the program may have ended between a removal and this step,
@@ -318,6 +319,20 @@ export function endClosedCopies(db: RawDatabase): string[] {
   emptyLogs.delete(db);
   emptyLog(db);
   return [...new Set(copies.map(({ appId }) => appId))];
+}
+
+/**
+ * Keep the entries with a waiting change alone. The position goes too, because
+ * the cloud sends nothing twice that the position covers.
+ */
+function closeSharedCopy(db: RawDatabase, appId: string, setId: string): void {
+  for (const table of storedCopyTables(db, appId)) {
+    removeRows(db, table, { [COPY_SET_COLUMN]: setId, [COPY_WAITING_COLUMN]: null });
+  }
+  for (const table of [LOCAL_TABLES.appSharedRefusals, LOCAL_TABLES.appSharedPeople]) {
+    removeRows(db, table, { app_id: appId, set_id: setId });
+  }
+  updateSharedCopy(db, appId, setId, { mark: null, loaded: [], peopleAt: null });
 }
 
 function hasWaiting(db: RawDatabase, appId: string, setId: string): boolean {
