@@ -1,4 +1,5 @@
 import { deserializeHLC } from "../hlc/serialize.js";
+import { USER_SEGMENT_PATTERN } from "../storage/object-keys.js";
 
 /**
  * The ID of the one set of users that app shared data knows: every user of the
@@ -164,6 +165,48 @@ export interface SharedAnswer {
   readonly entry?: SharedEntry | null;
 }
 
+/**
+ * The ID of the data in a shared table that the cloud made before such tables
+ * had IDs. A computer whose copy names no ID holds this data.
+ */
+export const FIRST_DATA_ID = "first";
+
+/** The IDs of `?ids=` of `people`, each one once, `undefined` without it, and null for a wrong one. */
+export function askedPeople(value: string | undefined): readonly string[] | undefined | null {
+  if (value === undefined) return undefined;
+  const ids = [...new Set(value.split(",").filter((id) => id !== ""))];
+  return ids.every((id) => USER_SEGMENT_PATTERN.test(id)) ? ids : null;
+}
+
+export const ASKED_PEOPLE_WRONG = "ids is a list of people's IDs, with commas between";
+
+/** How many authors one answer names at most beside the users. */
+export const SHARED_PEOPLE_MAX_ASKED = 100;
+
+/**
+ * The names that an app may show for a set. They are the same that the app gets
+ * in the browser, and they hold no email address.
+ */
+export interface SharedPeople {
+  /** Everybody with a name who may use the app, in the order of the names. */
+  readonly users: readonly { readonly id: string; readonly name: string }[];
+  /**
+   * The authors that the request asked about, and the ones of the entries in the
+   * answer, without those in `users`. One without a `name` has none, or is nobody
+   * whom the app knows.
+   */
+  readonly authors: readonly { readonly id: string; readonly name?: string }[];
+}
+
+/** The authors of the entries that one answer brings. */
+export function authorsOfAnswer(part: {
+  readonly answers: readonly SharedAnswer[];
+  readonly news: readonly SharedEntry[];
+}): string[] {
+  const entries = [...part.answers.flatMap(({ entry }) => entry ?? []), ...part.news];
+  return [...new Set(entries.map(({ row }) => String(row[AUTHOR_COLUMN])))];
+}
+
 /** The field `shared` of a sync request: the sets of which the computer holds a copy. */
 export interface SharedExchangeRequest {
   readonly sets: readonly {
@@ -171,6 +214,8 @@ export interface SharedExchangeRequest {
     /** What the last answer for the set held in `mark`, or null for a new copy. */
     readonly mark: string | null;
     readonly changes: readonly SharedChange[];
+    /** Asks for the names, and for those of these authors, who may use the app no longer. */
+    readonly people?: { readonly ids: readonly string[] };
   }[];
 }
 
@@ -189,12 +234,16 @@ export type SharedExchangeAnswer =
         readonly id: string;
         /** The tables of which computers keep a copy. Any other one leaves the computer. */
         readonly tables: readonly string[];
+        /** The ID of the data in each of these tables. Missing in an answer of an older cloud. */
+        readonly data?: Readonly<Record<string, string>>;
         readonly answers: readonly SharedAnswer[];
         readonly news: readonly SharedEntry[];
         /** What the computer has after this answer. It keeps the text and never reads it. */
         readonly mark: string;
         /** Whether the cloud holds more news than this answer. */
         readonly more: boolean;
+        /** Missing when the request did not ask, when the answer had no room, and after a failure. */
+        readonly people?: SharedPeople;
       }[];
     };
 
