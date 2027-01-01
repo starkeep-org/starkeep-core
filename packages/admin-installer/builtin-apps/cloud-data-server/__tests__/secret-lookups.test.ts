@@ -158,6 +158,59 @@ describe("an app's signed requests", () => {
   });
 });
 
+describe("a refused signature", () => {
+  it("is checked again with the new secret right after a reinstall", async () => {
+    store.put(credentialOf("fresh"), { hmacSecret: "s1" });
+    expect(await signedStatus("fresh", "s1")).toBe(200);
+    pass(1000);
+    store.delete(credentialOf("fresh"));
+    store.put(credentialOf("fresh"), { hmacSecret: "s2" });
+    expect(await signedStatus("fresh", "s2")).toBe(200);
+    expect(await signedStatus("fresh", "s1")).toBe(401);
+    expect(store.decryptions).toHaveLength(2);
+  });
+
+  it("decrypts nothing and asks once while the secret is the same", async () => {
+    store.put(credentialOf("guessed"), { hmacSecret: "s1" });
+    await signedStatus("guessed", "s1");
+    store.forgetReads();
+    for (let i = 0; i < 3; i++) expect(await signedStatus("guessed", "wrong")).toBe(401);
+    expect(store.decryptions).toEqual([]);
+    expect(store.checks).toHaveLength(3);
+    expect(await signedStatus("guessed", "s1")).toBe(200);
+  });
+
+  it("asks nothing when no secret could make the request valid", async () => {
+    store.put(credentialOf("unsigned"), { hmacSecret: "s1" });
+    await signedStatus("unsigned", "s1");
+    store.forgetReads();
+    const old = signRequest({
+      appId: "unsigned",
+      hmacSecret: "s1",
+      method: "GET",
+      path: "/health",
+      timestamp: Date.now() - 10 * 60_000,
+    });
+    for (const headers of [{}, old]) {
+      const event = {
+        rawPath: "/apps/unsigned/health",
+        requestContext: { http: { method: "GET" } },
+        headers,
+      };
+      expect((await handler(event, context)).statusCode).toBe(401);
+    }
+    expect([...store.decryptions, ...store.checks]).toEqual([]);
+  });
+
+  it("stays refused when the store does not answer", async () => {
+    store.put(credentialOf("throttled"), { hmacSecret: "s1" });
+    await signedStatus("throttled", "s1");
+    ssmMock.reset();
+    ssmMock.onAnyCommand().rejects(new Error("Rate exceeded"));
+    expect(await signedStatus("throttled", "wrong")).toBe(401);
+  });
+});
+
 describe("a signed-in computer", () => {
   it("causes no decryption", async () => {
     store.put(credentialOf("notes"), { hmacSecret: "s1" });

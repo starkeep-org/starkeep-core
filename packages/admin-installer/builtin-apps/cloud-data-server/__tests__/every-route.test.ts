@@ -2415,7 +2415,7 @@ const OTHER_USES: Record<string, string> = {
   "verifyDelegation({ subPath })": "Proves an outside program or a job's run.",
   "verifyBrowserKey({ subPath })": "Proves a browser copy.",
   "verifyMobileSignature({ subPath })": "Proves a phone app.",
-  "validateAppHmac(appId, method, subPath, normalizedHeaders, bodyBytes, hmacSecret)":
+  "checkAppHmac(appId, method, subPath, normalizedHeaders, bodyBytes, hmacSecret)":
     "Proves an app's server.",
   "deviceMayCall(method, subPath)": "Refuses a route that a device may not call.",
   "asksFor(appId, subPath)": "Says whether the request asks for the app or for common data.",

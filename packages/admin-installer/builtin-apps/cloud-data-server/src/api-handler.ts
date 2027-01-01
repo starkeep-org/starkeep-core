@@ -904,12 +904,14 @@ function appCredentialName(appId: string): string {
   return `/${stackPrefix}/app-creds/${appId}`;
 }
 
+function appHmacSecretOf(raw: string | undefined): string | null {
+  if (!raw) return null;
+  return (JSON.parse(raw) as { hmacSecret?: string }).hmacSecret || null;
+}
+
 async function loadAppHmacSecret(appId: string): Promise<string | null> {
   try {
-    return await storedSecrets.read(appCredentialName(appId), (raw) => {
-      if (!raw) return null;
-      return (JSON.parse(raw) as { hmacSecret?: string }).hmacSecret || null;
-    });
+    return await storedSecrets.read(appCredentialName(appId), appHmacSecretOf);
   } catch (err) {
     if (err instanceof ParameterNotFound) return null;
     throw err;
@@ -977,6 +979,9 @@ function canonicalSignedPath(path: string): string {
 const APP_SERVER_HEADER = "x-starkeep-app-server";
 const APP_SERVER_PREFIX = "app-server:";
 
+/** The one refusal that another secret could turn into a yes. */
+const INVALID_SIGNATURE = "Invalid signature";
+
 /**
  * Verify the X-Starkeep-App-{Id,Sig,Ts} headers against the appId + subPath
  * from the URL. Returns ok on success; an error object otherwise. Mirrors
@@ -1043,7 +1048,30 @@ export function validateAppHmac(
   );
   if (claimsMark && signs(APP_SERVER_PREFIX)) return { ok: true, appServer: true };
   if (signs("")) return { ok: true, appServer: false };
-  return { ok: false, status: 401, message: "Invalid signature" };
+  return { ok: false, status: 401, message: INVALID_SIGNATURE };
+}
+
+/**
+ * {@link validateAppHmac}, with a second check for a secret that changed since
+ * the cloud last looked, as after a reinstall. A wrong signature makes the
+ * cloud ask once, without decrypting, and only a new secret is decrypted and
+ * checked. When Parameter Store does not answer, the refusal stands.
+ */
+async function checkAppHmac(
+  appId: string,
+  method: string,
+  subPath: string,
+  headers: Record<string, string | undefined>,
+  bodyBytes: Buffer,
+  hmacSecret: string,
+): Promise<ReturnType<typeof validateAppHmac>> {
+  const check = validateAppHmac(appId, method, subPath, headers, bodyBytes, hmacSecret);
+  if (check.ok || check.message !== INVALID_SIGNATURE) return check;
+  const current = await storedSecrets
+    .readAgain(appCredentialName(appId), appHmacSecretOf)
+    .catch(() => null);
+  if (!current || current === hmacSecret) return check;
+  return validateAppHmac(appId, method, subPath, headers, bodyBytes, current);
 }
 
 /**
@@ -3863,7 +3891,7 @@ async function verifyDelegation(req: {
   }
   const hmacSecret = await loadAppHmacSecret(req.appId);
   if (!hmacSecret) return { status: 401, message: `Unknown app: ${req.appId}` };
-  const hmacCheck = validateAppHmac(
+  const hmacCheck = await checkAppHmac(
     req.appId,
     req.method,
     req.subPath,
@@ -4649,7 +4677,7 @@ async function handleEvent(
       if (!hmacSecret) {
         return clientErr(`Unknown app: ${appId}`, 401);
       }
-      const hmacCheck = validateAppHmac(
+      const hmacCheck = await checkAppHmac(
         appId,
         method,
         subPath,

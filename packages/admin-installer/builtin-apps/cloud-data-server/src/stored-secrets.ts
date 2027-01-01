@@ -64,6 +64,14 @@ export class StoredSecrets {
     }
   }
 
+  /**
+   * As `read`, but asks the store now, however recent the last look is. It
+   * decrypts only a changed secret, and a failure leaves the kept one in place.
+   */
+  readAgain<T>(name: string, parse: (raw: string | undefined) => T): Promise<T> {
+    return this.#load(name, parse);
+  }
+
   /** Whether the store holds an entry `name`, whatever its content. Decrypts nothing. */
   async exists(name: string): Promise<boolean> {
     if (this.#fresh(name)) return true;
