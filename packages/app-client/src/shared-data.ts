@@ -393,7 +393,8 @@ export interface RefusedChange {
 
 /**
  * The person's changes in this browser that the cloud did not take, the oldest
- * first. Each one stays until {@link removeRefusedChange} takes it off the list.
+ * first. Each one stays until {@link removeRefusedChange} takes it off the list, or
+ * until the person's session ends.
  */
 export async function listRefusedChanges(
   appId: string,
