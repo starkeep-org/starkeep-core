@@ -30,8 +30,8 @@
  * The bucket policy's `DenyCrossAppPrefixAccess` still denies `apps/*` to a
  * principal without a matching `starkeep:appId` tag, the administrator
  * included, so app objects need a principal tagged for that app. The script
- * reads `DeleteObjects` errors and reports each app prefix it could not clear,
- * rather than counting a denied delete as done.
+ * reads `DeleteObjects` errors, names the command for each app prefix it could not
+ * clear, and ends with status 1 while any file is left.
  *
  *   AWS_PROFILE=default pnpm -F @starkeep/admin-installer exec tsx scripts/clear-user-cloud-data.ts --user <sub>          # dry run
  *   AWS_PROFILE=default pnpm -F @starkeep/admin-installer exec tsx scripts/clear-user-cloud-data.ts --user <sub> --yes    # delete
@@ -85,6 +85,10 @@ const config = JSON.parse(
   ),
 ) as { auroraEndpoint: string; s3Bucket: string; userPoolId: string };
 const region = regionFromUserPoolId(config.userPoolId);
+
+const COMMAND = "pnpm -F @starkeep/admin-installer exec tsx scripts/clear-user-cloud-data.ts";
+/** The cloud tests look for this text. */
+const FILES_LEFT = "files of the user are still in the storage.";
 
 /** DSQL caps the rows one transaction may change, and each DELETE here is one transaction. */
 const DSQL_ROW_LIMIT = 3000;
@@ -348,8 +352,12 @@ async function main(): Promise<void> {
     await client.end();
   }
 
+  let left = 0;
+  const next: string[] = [];
   if (commonData.length > 0) {
     const refused = await deleteKeys(s3, commonData);
+    left += refused;
+    if (refused > 0) next.push(`Run the same command again for the files of the library.`);
     console.log(
       `deleted ${commonData.length - refused} of ${commonData.length} objects under common-data/${userId}/ and shared/${userId}/`,
     );
@@ -359,10 +367,14 @@ async function main(): Promise<void> {
     console.log(
       `deleted ${keys.length - refused} of ${keys.length} objects under apps/${app}/${userId}/`,
     );
+    left += refused;
     if (refused > 0) {
-      console.log(`  Rerun with --apps-only ${app} as a principal tagged starkeep:appId=${app}.`);
+      next.push(
+        `As a principal with the tag starkeep:appId=${app}, run:\n  ${COMMAND} --user ${userId} --apps-only ${app} --yes`,
+      );
     }
   }
+  if (left > 0) throw new Error([`${left} ${FILES_LEFT}`, ...next].join("\n"));
 }
 
 main().catch((err) => {
