@@ -21,7 +21,7 @@ import {
   call,
   groupPath,
   readPage,
-  type ServerCaller,
+  type SharedDataCaller,
   type SharedDataResult,
   type SharedEntry,
   type SharedEntryQuery,
@@ -32,7 +32,7 @@ export type { AppGroup, GroupRight };
 
 const GROUPS = `/app-data/sets/${ALL_GROUPS_ID}`;
 /** The person who asks, for a call that names its group itself. */
-type Person = Omit<ServerCaller, "group">;
+type Person = Omit<SharedDataCaller, "group">;
 
 /** Every group that the person owns, writes in or reads, in one request. */
 export async function listGroups(
@@ -119,7 +119,7 @@ export async function listEntriesOfAllGroups(
 const memberPath = (group: string, personId: string) =>
   `${groupPath(group)}/members/${encodeURIComponent(personId)}`;
 
-const person = (caller: ServerCaller): ServerCaller => ({ ...caller, group: undefined });
+const person = (caller: SharedDataCaller): SharedDataCaller => ({ ...caller, group: undefined });
 
 /** The answer, with the reason why a cloud has no address for groups. */
 function knowsGroups<T>(result: SharedDataResult<T>): SharedDataResult<T> {

@@ -35,7 +35,7 @@ import {
   NO_SUCH_FILE,
   READ_ONLY,
 } from "@starkeep/protocol-primitives";
-import { NO_GROUP, ask, namesNoGroup, setPath, type ServerCaller } from "./shared-data";
+import { NO_GROUP, ask, namesNoGroup, setPath, type SharedDataCaller } from "./shared-data";
 
 /**
  * Why the cloud refused a call.
@@ -105,7 +105,7 @@ const LINKS_PER_REQUEST = 100;
 async function call<T>(
   appId: string,
   path: string,
-  caller: ServerCaller,
+  caller: SharedDataCaller,
   read: (body: unknown) => T,
   write: { method: "POST" | "DELETE"; body?: unknown },
 ): Promise<SharedFileResult<T>> {
@@ -149,7 +149,7 @@ function refusalOf(status: number, body: unknown, ofGroup: boolean): SharedFileR
 export async function startSharedFile(
   appId: string,
   { mimeType, sizeBytes, contentHash }: NewSharedFile,
-  caller: ServerCaller,
+  caller: SharedDataCaller,
 ): Promise<SharedFileResult<StartedSharedFile>> {
   const read = (body: unknown) => {
     const { id, url, headers } = body as { id: string } & StartedSharedFile["upload"];
@@ -169,7 +169,7 @@ export async function startSharedFile(
 export async function keepSharedFile(
   appId: string,
   id: string,
-  caller: ServerCaller,
+  caller: SharedDataCaller,
 ): Promise<SharedFileResult<SharedFile>> {
   const read = (body: unknown) => {
     const { id: kept, mimeType, sizeBytes } = body as SharedFile;
@@ -189,7 +189,7 @@ export async function keepSharedFile(
 export async function sharedFileLinks(
   appId: string,
   files: readonly { readonly id: string; readonly name: string }[],
-  caller: ServerCaller,
+  caller: SharedDataCaller,
 ): Promise<SharedFileResult<Record<string, string | undefined>>> {
   if (namesNoGroup(caller)) return NO_GROUP;
   const links: Record<string, string> = {};
@@ -217,7 +217,7 @@ export async function sharedFileLinks(
 export async function removeSharedFile(
   appId: string,
   id: string,
-  caller: ServerCaller,
+  caller: SharedDataCaller,
 ): Promise<SharedFileResult<null>> {
   return call(appId, `/${encodeURIComponent(id)}`, caller, () => null, {
     method: "DELETE",
