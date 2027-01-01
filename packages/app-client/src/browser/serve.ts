@@ -51,7 +51,7 @@ import {
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
 import { markWiped, type SyncUpstream } from "./store.js";
-import { createBrowserNode, syncBothChannels, type BrowserNode } from "./node.js";
+import { createBrowserNode, mayUseCommonData, syncBothChannels, type BrowserNode } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
 
 /** What the page sends the worker. */
@@ -90,8 +90,16 @@ export type WorkerCommand =
 
 /** What the worker answers. */
 export type WorkerEvent =
-  /** `loaded`: the copy answers every table, also the shared ones. */
-  | { type: "opened"; storage: "persistent" | "memory"; loaded: boolean }
+  /**
+   * `loaded`: the copy answers every table, also those that the app's users keep
+   * together. `sharedAlone`: as in the event of this name.
+   */
+  | {
+      type: "opened";
+      storage: "persistent" | "memory";
+      loaded: boolean;
+      sharedAlone: boolean;
+    }
   /**
    * The open failed. `storage`: the browser refused the file system on every
    * try, as some private windows do.
@@ -116,7 +124,9 @@ export type WorkerEvent =
     }
   | { type: "pending"; pending: number }
   /** A shared entry, a right, a name or the list of refused changes differs from before. */
-  | { type: "entries-changed" }
+  | { type: "entries-changed"; loaded: boolean }
+  /** Whether the copy holds entries that the app's users keep together, and nothing else. */
+  | { type: "shared-alone"; alone: boolean }
   /** Entries that had to leave could not, so the worker deleted the copy and holds none. */
   | { type: "removed" }
   /** A notice or a catch-up asks the leader for a round; the leader answers `round-done`. */
@@ -268,7 +278,7 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     ...(access ? { access } : {}),
     onSharedChange: () => {
       if (!open) return;
-      post({ type: "entries-changed" });
+      post({ type: "entries-changed", loaded: loaded(open.node) });
       post({ type: "pending", pending: pending(open.node) });
     },
     sign: (channel, signedPath, body) =>
@@ -284,9 +294,14 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     remove,
     notices: cmd.notices,
   };
-  post({ type: "opened", storage, loaded: node.shared?.loaded() ?? true });
+  post({ type: "opened", storage, loaded: loaded(node), sharedAlone: sharedAlone(node) });
   post({ type: "pending", pending: pending(node) });
 }
+
+const loaded = ({ shared }: BrowserNode) => shared?.loaded() ?? true;
+
+const sharedAlone = (node: BrowserNode) =>
+  node.shared !== null && node.view === null && !mayUseCommonData(node);
 
 function outcomeOf(err: unknown): SyncOutcome {
   if ((err as { name?: unknown } | null)?.name === "SyncVersionMismatchError") {
@@ -367,10 +382,10 @@ async function syncOnce(): Promise<SyncOutcome> {
       // The cloud forgets a key no exchange used for 30 days (ACCESS-245), and
       // answers 401; registering it again renews it. A key this round just
       // registered, or failed to, needs no second try.
-      if (outcome !== "signed-out" || fresh) return ended(current, outcome);
+      if (outcome !== "signed-out" || fresh) return await ended(current, outcome);
       const again = await register(current).catch(outcomeOf);
-      if (again !== "registered") return ended(current, again);
-      return ended(current, await round());
+      if (again !== "registered") return await ended(current, again);
+      return await ended(current, await round());
     } finally {
       syncing = null;
       // An answer can end a waiting change without another difference.
@@ -583,11 +598,15 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         return post({ type: "session-ended", id: cmd.id });
       case "access": {
         const access = parseAppAccess(cmd.access);
-        if (open && access) open.node.setAccess(access);
+        if (open && access) {
+          open.node.setAccess(access);
+          post({ type: "shared-alone", alone: sharedAlone(open.node) });
+        }
         return;
       }
       case "tables":
         await open?.node.addTables(cmd.declaration);
+        if (open) post({ type: "shared-alone", alone: sharedAlone(open.node) });
         return;
       case "notices":
         setNotices(cmd.on);

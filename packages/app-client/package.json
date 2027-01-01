@@ -69,6 +69,10 @@
     "./browser/worker": {
       "types": "./dist/browser/worker.d.ts",
       "import": "./dist/browser/worker.js"
+    },
+    "./browser/shared-data": {
+      "types": "./dist/browser/shared-data.d.ts",
+      "import": "./dist/browser/shared-data.js"
     }
   },
   "files": [
