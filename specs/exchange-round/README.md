@@ -169,7 +169,7 @@ One limit remains:
 
 ### 11. A second engine beside the last round of the first one would lose a repair
 
-`EngineSwitch.tla` shows why the next engine waits. A computer stops the library's engine when its account loses common data, and starts a new one when common data comes back. The stop is no crash, because the server goes on, and the old engine ends its round. Without a wait, the old round retires the inbound floor that a check of the new engine has armed in between. The lost row never comes back (`models/switch-mutant-row.cfg`, depth 11), or its file never does (`models/switch-mutant-file.cfg`, depth 18). `reconcileLibrary` in `apps/local-data-server/sync-supervisor.ts` therefore starts the next engine only after the last round of the old one. `rescan` does the same for an app that comes back during its last round. The random histories in `account-histories.test.ts` lose a photo for good without this wait.
+`EngineSwitch.tla` shows why the next engine waits. A computer stops the library's engine when its account loses common data, and starts a new one when common data comes back. The stop is no crash, because the server goes on, and the old engine ends its round. Without a wait, the old round retires the inbound floor that a check of the new engine has armed in between. The lost row never comes back (`models/switch-mutant-row.cfg`, depth 11), or its file never does (`models/switch-mutant-file.cfg`, depth 18). `reconcileLibrary` in `apps/local-data-server/sync-supervisor.ts` therefore starts the next engine only after the last round of the old one. An app that comes back during its last round does not wait (`rescan`), because it has to show the newest entries at once (APP-LIFE-1015), so the same loss of a repair stays possible there. The random histories in `account-histories.test.ts` lose a photo for good without this wait.
 
 ### Does anything heal these?
 
@@ -475,7 +475,7 @@ The mutants show the model catches the rules the code's comments call load-beari
 | Action  | Code                                                                                                                         |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `Off`   | `reconcileLibrary` and `stopEngineFor` in `apps/local-data-server/sync-supervisor.ts`: the engine ends its round and no more |
-| `On`    | `reconcileLibrary`, and `rescan` for an app, which wait for `pendingDrains` before they start the next engine                |
+| `On`    | `reconcileLibrary`, which waits for `pendingDrains` before `startDriveEngine`                                                |
 | `Crash` | The server stops. `device-session.json` tells the next start whether the library syncs                                       |
 
 `RepeatedRows.tla` has its own actions:

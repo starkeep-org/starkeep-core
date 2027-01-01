@@ -1094,15 +1094,6 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     );
     for (const appId of desired) {
       if (engines.has(appId)) continue;
-      // Installed again during the last round of its old engine. As for the
-      // library, the next engine waits for the end of that round.
-      const lastWork = pendingDrains.get(appId);
-      if (lastWork) {
-        void lastWork.then(() => {
-          if (started) rescan();
-        });
-        continue;
-      }
       try {
         startEngineFor(appId);
       } catch (err) {
@@ -1302,22 +1293,12 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         // Without common data, the library's place is this computer alone, so its
         // files owe nothing. An engine that is about to start does.
         if (!rowsOnly) {
-          const appWaits = [...pendingDrains.keys()].some(
-            (appId) => appId !== DRIVE_APP_ID && !engines.has(appId),
-          );
-          return {
-            applied,
-            shipped,
-            complete: complete && (libraryRuns || !librarySyncs()) && !appWaits,
-          };
+          return { applied, shipped, complete: complete && (libraryRuns || !librarySyncs()) };
         }
         const perApp = entries.map(({ appId }) => ({ appId, rowsComplete: rowsDone.has(appId) }));
         // An app that asks for the newest rows must not take a missing entry as a yes.
         if (!libraryRuns && !entries.some(({ appId }) => appId === DRIVE_APP_ID)) {
           perApp.unshift({ appId: DRIVE_APP_ID, rowsComplete: false });
-        }
-        if (pendingDrains.has(rowsFor) && !perApp.some(({ appId }) => appId === rowsFor)) {
-          perApp.push({ appId: rowsFor, rowsComplete: false });
         }
         return { applied, shipped, perApp };
       };
