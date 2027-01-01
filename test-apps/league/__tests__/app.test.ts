@@ -252,6 +252,11 @@ describe("League", () => {
     // Files need the cloud, so a computer asks for none.
     expect(asked.mock.calls.map(([url]) => String(url)).join()).not.toMatch(/files/);
 
+    await league.request("/api/refused/r-1", { method: "DELETE" });
+    const [url, init] = asked.mock.calls.at(-1)! as unknown as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/app-data/sets/set-everyone/refused/r-1");
+    expect(init.method).toBe("DELETE");
+
     const signIn = { error: "Sign this computer in", code: "sign-in" };
     vi.stubGlobal("fetch", async () => Response.json(signIn, { status: 401 }));
     const closed = await league.request("/api/entries");

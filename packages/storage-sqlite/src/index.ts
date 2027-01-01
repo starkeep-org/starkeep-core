@@ -34,6 +34,7 @@ export {
   dropSharedCopies,
   listSharedRefusals,
   removeSharedCopies,
+  removeSharedRefusal,
   sharedCopyTableName,
   copiedTables,
   copyFor,
