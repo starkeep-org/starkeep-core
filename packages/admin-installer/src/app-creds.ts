@@ -175,13 +175,12 @@ function makeSsmClient(region: string, creds: AwsCredentials): SSMClient {
  * there. Returns whether this call created it.
  *
  * Create-only, deliberately. A reinstall must not rotate the key: the app's
- * warm Lambdas cache the secret they read, and so does the verifier, for up to
- * five minutes, so a new value would 401 every signed request in that window.
- * And the manager role lacks GetParameter on app-creds (it never reads the
- * secret), so "already there" can only be learned from the create failing with
- * ParameterAlreadyExists. The create carries the tags, which fires the implicit
- * ssm:AddTagsToResource check the manager role is granted (see manager-policy
- * ManagerManageAppCreds).
+ * warm Lambdas keep the secret they read, so the verifier would refuse their
+ * signed requests once it knows a new one. And the manager role lacks
+ * GetParameter on app-creds (it never reads the secret), so "already there" can
+ * only be learned from the create failing with ParameterAlreadyExists. The
+ * create carries the tags, which fires the implicit ssm:AddTagsToResource check
+ * the manager role is granted (see manager-policy ManagerManageAppCreds).
  *
  * The secret is minted here and goes straight to SSM, so no caller ever holds
  * it.

@@ -930,14 +930,14 @@ function isAppInstalled(appId: string): Promise<boolean> {
 
 /**
  * Why a signed-in device may not sync on `appId`'s channel, or null when it
- * may (STA-353, plan section "D4"). The device branch's gate asks it for the
- * path's app, and the notice ticket route asks it for each channel a computer
- * requests, so one check decides both: a check added here narrows the ticket
- * with no second change (R18).
+ * may (STA-353). The device branch's gate asks it for the path's app, and the
+ * notice ticket route asks it for each channel a computer requests, so one
+ * check decides both: a check added here narrows the ticket with no second
+ * change.
  *
- * Today the check is that the cloud holds the app: its HMAC credential,
- * which a mobile-only registration also holds. SSM errors other than "not
- * found" propagate.
+ * The check is that the cloud holds the app: the entry of its HMAC credential
+ * exists, as it does for a mobile-only registration too. SSM errors other than
+ * "not found" propagate.
  */
 async function deviceChannelRefusal(
   claims: { sub: string },
