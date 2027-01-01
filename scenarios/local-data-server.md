@@ -1169,6 +1169,19 @@ Scenario: [LDS-791] A local operator finds a file that arrived around the comput
 
 ```gherkin
 @local
+Scenario: [LDS-1221] A local operator finds new files in the library after the computer stopped reporting a watched folder's changes with an error
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > keeps running when the computer stops reporting a folder, and hears it again after 10 minutes"
+  # Coverage: partial. The test raises the error itself, and moves the clock. It opens no app.
+  Given the local operator watches a folder
+  And the computer stopped reporting the folder's changes with an error
+  When the local operator saves a new file into the folder
+  Then the file appears in the library within 15 minutes while the computer stays awake, without a restart
+  And the apps on the computer keep working
+```
+
+```gherkin
+@local
 Scenario: [LDS-792] A local operator who unplugs the disk of a watched folder sees none of its files reported as lost
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing for an hour while the folder is gone"
