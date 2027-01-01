@@ -20,8 +20,7 @@
  *   the whole connection on one ungranted filter, so a device subscribes only
  *   to the channels its ticket names;
  * - `iot:Receive` on the library's channel topics, without Drive's when the
- *   ticket does not name Drive's channel. A client that resumes an MQTT session
- *   keeps its earlier subscriptions, and `iot:Subscribe` judges only new ones.
+ *   ticket does not name Drive's channel.
  *
  * It never grants `iot:Publish`: devices never send notices (ACCESS-417).
  *
@@ -33,7 +32,7 @@
  *
  * Anyone who knows the endpoint and the authorizer's name can invoke this
  * function, because token signing is off. Each invocation only verifies an
- * HMAC, but a flood of bogus connects takes Lambda concurrency from the broker.
+ * HMAC.
  *
  * It never throws: a thrown authorizer reads as an outage to every device.
  */

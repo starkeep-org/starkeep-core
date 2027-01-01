@@ -1351,7 +1351,7 @@ describe("a mobile app through the broker", () => {
         expect(JSON.stringify(own.body)).not.toContain(HASH);
       }
 
-      // A file row that names a blob of common data would ask whether the cloud holds it.
+      // The account pushes no file row that names a blob of common data.
       const row = fileRow(A, "cover.jpg", "phone-a");
       const planted = { ...row, row: { ...row.row, object_storage_key: KEY } };
       const ask = () =>
