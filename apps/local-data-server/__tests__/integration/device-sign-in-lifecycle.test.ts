@@ -1,12 +1,10 @@
 /**
  * A machine's sign-in over its life, against the fake cloud and its fake pool:
  * data written before the first sign-in, sign-out and sign-in again, a session
- * the pool ends, and a start with the pool out of reach.
+ * the pool ends, a start with the pool out of reach, stale pool ids, an account
+ * without common data, and a sign-out that the pool does not hear.
  *
- * `device-sign-in.test.ts` covers the first sign-in itself. The stale pool
- * ids, the account with no data library and the sign-out the pool did not hear
- * started as `it.fails` in the 2026-10-18 test-gap review. See
- * `~/projects/starkeep/assessment-failing-tests-device-sign-in-2026-10-18.md`.
+ * `device-sign-in.test.ts` covers the first sign-in itself.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFile, rm } from "node:fs/promises";

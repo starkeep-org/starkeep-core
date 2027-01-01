@@ -21,8 +21,8 @@
  *   account's. A restart in between must not answer for the person.
  * - **Whether the account has common data** (`commonData`): the groups of the
  *   last token, so a machine that starts offline knows whether its library syncs
- *   (STA-634). A file from before the field belongs to an account that has it,
- *   because no other account could sign a computer in.
+ *   (STA-634). A file without the field belongs to an account that has it: a
+ *   version that writes no such field signs in no other account.
  * - **A sign-out still waiting on its pool** (`pendingRevocation`): the token
  *   and the pool that issued it, so a retry after a move to another cloud
  *   still reaches the right pool.
@@ -64,7 +64,7 @@ export interface DeviceSessionFile {
   auth(): DeviceAuthConfig | null;
   /** The signed-in user's id, or null when signed out. */
   userId(): string | null;
-  /** Whether the person has yet to agree to the account. False in a file from before the question. */
+  /** Whether the person has yet to agree to the account. False in a file without the field. */
   confirmAccount(): boolean;
   /** The person agreed. */
   accountConfirmed(): void;

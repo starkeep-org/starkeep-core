@@ -1,6 +1,6 @@
 /**
- * What the session file says about common data (STA-634): a file from before the
- * field, a new token, and the next sign-in.
+ * What the session file says about common data (STA-634): a file without the
+ * field, a new token, and the end of the session.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

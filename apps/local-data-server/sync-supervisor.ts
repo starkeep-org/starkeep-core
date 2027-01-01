@@ -332,10 +332,9 @@ export interface SyncSupervisor {
    * Put one common record's bytes back in the cloud, through the Drive channel.
    *
    * The repair for bytes the cloud has lost. Availability already reports `absent`
-   * and reads and restores answer 409, so the loss is visible — and nothing
-   * re-pushed it, because a round ships a record whose clock has moved and this
-   * record's has not. A node still holding the file therefore had no way to put it
-   * back, which this is.
+   * and reads and restores answer 409, so the loss is visible. No round re-pushes
+   * the file, because a round ships a record whose clock has moved and this
+   * record's has not. A node that still holds the file puts it back with this.
    *
    * Idempotent: the transfer short-circuits when the cloud already holds the key.
    *
@@ -588,6 +587,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     notices?.channelsChanged();
   }
 
+  /** The Drive channel's cloud storage. Null before the engine's first start, and without common data. */
+  let driveRemoteStorage: HttpObjectStorageAdapter | null = null;
+
   /**
    * The Drive channel. It ships and applies *all* common records and
    * nothing app-specific (no appSyncableSource, syncCommonRecords true). It
@@ -595,9 +597,6 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
    * identical before and after any app's cloud install. It runs while the
    * account has common data ({@link reconcileLibrary}).
    */
-  /** The Drive channel's cloud storage, once its engine has started. */
-  let driveRemoteStorage: HttpObjectStorageAdapter | null = null;
-
   function startDriveEngine(): void {
     if (engines.has(DRIVE_APP_ID)) return;
     const baseUrl = `${cloudUrlBase}/apps/${encodeURIComponent(DRIVE_APP_ID)}`;
@@ -694,9 +693,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     if (!entry) return;
     // Set before anything else. Clearing the timers stops the *next* tick; this
     // stops the one that may be running right now, at its next round boundary.
-    // Without it, `rescan()` dropping an app left that app's `sync()` draining
-    // — issuing requests against a channel that no longer exists and writing
-    // `sync_state` for an app that has been uninstalled.
+    // Without it, the `sync()` of an app that `rescan()` drops would go on
+    // draining: requests against a channel that no longer exists, and writes of
+    // `sync_state` for an app that is uninstalled.
     entry.stopped = true;
     entry.engine.uploader.stop();
     if (entry.tickTimer) clearTimeout(entry.tickTimer);
@@ -897,8 +896,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       const refused = failed(entry, message);
       entry.backoffMs = Math.min(entry.backoffMs * 2, 5 * 60 * 1000);
       if (awaitingCloudInstall(message, entry.appId)) {
-        // Say it once per run of the condition. The backoff above already
-        // spaces the retries out; what made this noisy was a stack per tick.
+        // Say it once per run of the condition. The backoff above spaces the
+        // retries out, and a stack per tick would bury other errors.
         if (!repeated) {
           console.warn(
             `[sync] app=${entry.appId} has no cloud half yet — the data server ` +
@@ -1101,10 +1100,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       } catch (err) {
         // One app's problem is one app's problem. `makeSignerFor` throws when a
         // registry row has no hmac_secret — deliberately, because unsigned
-        // traffic would 401 in a loop that is easy to miss — but it threw from
-        // inside this loop, so every app sorted after the broken one silently
-        // never got an engine at all. The loud failure was loud about the wrong
-        // scope: nothing said *which* apps had stopped syncing, or that any had.
+        // traffic would 401 in a loop that is easy to miss. Uncaught, the error
+        // would end this loop, and every app after the broken one would get no
+        // engine, with nothing to say which apps do not sync.
         console.error(
           `[sync] could not start the loop for app=${appId}; other apps are unaffected:`,
           err,

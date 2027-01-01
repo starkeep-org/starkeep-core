@@ -215,7 +215,7 @@ export function DashboardPage() {
 
   // Fetch local server data. This effect re-runs on a timer while the server is
   // down, so it must not blank the state it is about to replace: resetting to
-  // null on every pass made the status badge and the watch summary flicker
+  // null on every pass would make the status badge and the watch summary flicker
   // through their loading state every few seconds. Both states are initialized
   // to null and every path below ends by setting a real value, so a stale
   // reading is only ever shown for the length of one probe.
