@@ -34,6 +34,12 @@ import {
   sharedEntryBytes,
   type SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
+import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
+import {
+  createBrowserNode,
+  syncBothChannels,
+  type BrowserNode,
+} from "../../../../../app-client/src/browser/node.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { __resetAccountAppsForTests } from "../../src/account-apps.js";
@@ -1154,6 +1160,95 @@ describe("a write that the cloud cannot store", () => {
     expect(
       await changeSharedEntry(APP, "todos", { id: "1" }, { title: "x" }, callers.sam),
     ).toMatchObject({ ok: false, status: 503 });
+    expect(await seen("sam", "todos")).toEqual(["1 Buy milk (sam)"]);
+  });
+});
+
+describe("the copies of two people's browsers", () => {
+  const SETS = "app-data/sets/set-everyone";
+  const copies: BrowserNode[] = [];
+  afterEach(async () => {
+    for (const copy of copies.splice(0)) await copy.close();
+  });
+
+  /** A person's copy, as the worker of their page opens it. */
+  async function copyOf(id: PersonName): Promise<BrowserNode> {
+    const { headers } = await browserOf(id);
+    const copy = await createBrowserNode({
+      driver: nodeSqliteDriver,
+      path: ":memory:",
+      appId: APP,
+      declaration: { tables: [], shared: MARKED },
+      userId: id,
+      cloudOrigin: CLOUD,
+      sign: (channel, _path, body) => headers(body, APP, channel),
+    });
+    copies.push(copy);
+    return copy;
+  }
+  const ask = (copy: BrowserNode, method: string, path: string, body: object = {}) =>
+    copy.shared!.answer({
+      method,
+      path: `${SETS}/${path}`,
+      search: "",
+      body: JSON.stringify(body),
+    });
+  const titles = async (copy: BrowserNode) => {
+    const answer = await ask(copy, "GET", "db/todos");
+    return (answer!.body as { rows: { title: string }[] }).rows.map(({ title }) => title).sort();
+  };
+  const rename = (copy: BrowserNode, id: string, title: string) =>
+    ask(copy, "PATCH", "db/todos", { where: { id }, patch: { title } });
+  const round = async (copy: BrowserNode) => {
+    const { complete, sharedError, driveError } = await syncBothChannels(copy, 0);
+    expect({ complete, sharedError, driveError }).toMatchObject({ complete: true });
+    expect([sharedError, driveError]).toEqual([undefined, undefined]);
+  };
+
+  beforeEach(() => installMarked());
+
+  it("come to one result with the cloud after changes without a connection", async () => {
+    await add("sam", "todos", { id: "1", title: "Buy milk" });
+    const [sam, kim] = [await copyOf("sam"), await copyOf("kim")];
+    await round(sam);
+    await round(kim);
+    await rename(sam, "1", "Buy oat milk");
+    await ask(kim, "POST", "db/todos", { row: { id: "2", title: "Buy salt" } });
+    await ask(kim, "POST", "db/results", { row: { id: "3", title: "Kim's" } });
+    await round(sam);
+    await round(kim);
+    await round(sam);
+
+    expect(await titles(sam)).toEqual(["Buy oat milk", "Buy salt"]);
+    expect(await titles(kim)).toEqual(["Buy oat milk", "Buy salt"]);
+    expect(await seen("ada", "todos")).toEqual(["1 Buy oat milk (sam)", "2 Buy salt (kim)"]);
+    expect([sam.shared!.waiting(), kim.shared!.waiting()]).toEqual([0, 0]);
+    const people = await ask(sam, "GET", "people");
+    expect(people!.body).toContainEqual({ id: "kim", name: "Kim" });
+  });
+
+  it("name a change that the cloud refused, and show the cloud's entry again", async () => {
+    await add("sam", "todos", { id: "1", title: "Buy milk" });
+    const kim = await copyOf("kim");
+    await round(kim);
+    await rename(kim, "1", "Buy oat milk");
+    await deleteSharedEntry(APP, "todos", { id: "1" }, callers.sam);
+    await round(kim);
+    expect(await titles(kim)).toEqual([]);
+    expect((await ask(kim, "GET", "refused"))!.body).toMatchObject({
+      refused: [{ table: "todos", key: { id: "1" }, code: "after-deletion" }],
+    });
+  });
+
+  it("lose every entry when the person may no longer use the app", async () => {
+    await add("sam", "todos", { id: "1", title: "Buy milk" });
+    const kim = await copyOf("kim");
+    await round(kim);
+    await rename(kim, "1", "Buy oat milk");
+    await allow("kim", []);
+    await expect(syncBothChannels(kim, 0)).rejects.toThrow();
+    expect(await ask(kim, "GET", "db/todos")).toBeNull();
+    expect(kim.shared!.waiting()).toBe(0);
     expect(await seen("sam", "todos")).toEqual(["1 Buy milk (sam)"]);
   });
 });
