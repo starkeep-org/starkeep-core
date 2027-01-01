@@ -403,7 +403,8 @@ describe("a failure of the shared part", () => {
     const answer = await entries.exchange(app, writer, request, 1_000_000);
     if ("error" in answer) throw new Error(answer.error);
     const sets = answer.sets.map((one) => ({ ...one, news: [null] }));
-    expect(() => part.take(sent, { ...answer, sets } as never)).toThrow();
+    const unread = { ...answer, sets, people: { users: [null], authors: [] } };
+    expect(() => part.take(sent, unread as never)).toThrow();
     expect(kim.shared!.removalFailed).toBe(false);
     expect(await groups()).toEqual([]);
     expect(kim.shared!.waiting()).toBe(1);

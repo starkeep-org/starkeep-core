@@ -258,9 +258,9 @@ export function createSharedCopyOfBrowser(options: {
           return outcome;
         } catch (error) {
           if (loses) {
-            // The list of the person's sets alone, so that the lost ones leave in every case
-            // and the waiting changes of the others stay.
-            const list = { ...answer, sets: [] };
+            // The list of the person's sets alone, without entries and names, so that the lost
+            // ones leave in every case and the waiting changes of the others stay.
+            const list = { member: answer.member, sets: [] };
             removing(() => takeSharedAnswer(db, person, sent, list, clock));
             onChange();
           }
