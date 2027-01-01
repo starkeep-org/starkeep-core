@@ -35,6 +35,14 @@ const games = {
     { name: "title", type: "text" },
   ],
 } as const;
+const comments = {
+  ...{ name: "comments", in: "everyone", changeBy: "author", offline: true },
+  belongsTo: [{ table: "games", field: "game_id" }],
+  columns: [
+    { name: "id", type: "text", primaryKey: true, notNull: true },
+    { name: "game_id", type: "text" },
+  ],
+} as const;
 
 let entries: FakeSharedEntries;
 let cloud: FakeCloud;
@@ -70,7 +78,7 @@ const signOut = (discardPending = false) =>
 beforeAll(async () => {
   entries = await createFakeSharedEntries();
   entries.names.people = [{ id: "sam", name: "Sam", mayUseApp: true }];
-  await entries.install(APP, [games] as never);
+  await entries.install(APP, [games, comments] as never);
   cloud = await startFakeCloud({ person: { id: "sam" }, sharedEntries: entries });
   cloud.installApp({
     ...{ id: APP, name: "League", version: "0.1.0", tier: "community" },
@@ -103,7 +111,7 @@ beforeEach(async () => {
   key.keyId = "key-1";
   await told("opened", {
     ...{ type: "open", appId: APP, userId: "sam", access: undefined },
-    declaration: { tables: [], shared: [games] } as never,
+    declaration: { tables: [], shared: [games, comments] } as never,
     upstream: { origin: cloud.url, sessionBase: `${cloud.url}/session` },
   });
   expect(await sync()).toBe("complete");
@@ -206,4 +214,20 @@ describe("a sign-out after an earlier sync lost a change", () => {
     await ask("DELETE", `refused/${(refused![0] as { id?: string }).id}`);
     expect(await signOut()).toMatchObject({ wiped: true, pending: 0 });
   });
+});
+
+it("names a comment that came too late for its deleted entry, also at a later sign-out (ACCESS-243, APP-DATA-1281)", async () => {
+  const kim = entries.as(APP, { personId: "kim", mayDeleteAny: false });
+  await kim.add("games", { id: "g-gone", title: "Semi-final" });
+  await sync();
+  await ask("POST", "db/comments", { row: { id: "c1", game_id: "g-gone" } });
+  await kim.remove("games", { id: "g-gone" });
+  await sync();
+  const { refused } = (await ask("GET", "refused"))!.body;
+  expect(refused).toMatchObject([{ key: { id: "c1" }, code: "parent-deleted" }]);
+
+  expect(await signOut()).toMatchObject({ wiped: false, pending: 1 });
+  const line = (refused![0] as { id?: string }).id!;
+  await ask("DELETE", `refused/${line}`);
+  expect(await signOut()).toMatchObject({ wiped: true, pending: 0 });
 });

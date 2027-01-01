@@ -500,7 +500,7 @@ You need Java 11 or later and `tla2tools.jar`. `../exchange-round/README.md` say
 ```sh
 ./gen-models.sh                          # regenerate models/*.cfg from the table in the script
 ./check-all.sh                           # every model, compared with expected.txt
-QUICK=1 ./check-all.sh                   # only the models tiered "quick" (about 21 minutes, which two hosted jobs share)
+QUICK=1 ./check-all.sh                   # only the models tiered "quick" (about 30 minutes, which three hosted jobs share)
 ./run.sh models/finding-fast-way-back.cfg   # one model, with TLC's full trace
 ```
 

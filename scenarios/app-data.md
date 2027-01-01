@@ -1710,6 +1710,7 @@ Scenario: [APP-DATA-1281] A member learns that a comment came too late for a del
   # Intent: confirmed
   # Test: packages/storage-aurora-dsql/__tests__/integration/whole-action-exchange.test.ts › "a sync > refuses a comment that came too late, and brings no entry back (APP-DATA-1281)"
   # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a sync of a browser > tells the author of a comment that came too late (APP-DATA-1281)"
+  # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "names a comment that came too late for its deleted entry, also at a later sign-out (ACCESS-243, APP-DATA-1281)"
   Given a member wrote a comment on a task in a browser without a connection
   And another person in the team deleted the task
   When the member's browser connects
