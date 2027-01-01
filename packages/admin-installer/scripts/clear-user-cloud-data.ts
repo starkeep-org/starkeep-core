@@ -21,8 +21,8 @@
  * anybody else is deleted as its owner would delete it. Its entries stay in the
  * database, no longer reachable. The files of every deleted group of the user are marked
  * as removed, and the app deletes them from the storage with later uploads and removals.
- * In an app that nobody uses again, they stay until the app's data is deleted. A second
- * run finishes what a first one left.
+ * Without a later upload or removal, they stay until the app's data is deleted. A second
+ * run finishes what a first one left, and needs the account, so the account goes last.
  *
  * It runs as the AWS account's administrator, because no Starkeep identity may
  * delete a user's data: the admin role has no common-data access, and every
@@ -194,14 +194,10 @@ const PLACES = `FROM ${CLOUD_TABLES.appGroupMembers} WHERE user_id = $1`;
 const countPlaces = (client: pg.Client) => countOf(client, `SELECT count(*)::int AS n ${PLACES}`);
 
 async function countOf(client: pg.Client, statement: string): Promise<number> {
-  return ofGroups(async () => (await client.query(statement, [userId])).rows[0]?.n as number);
-}
-
-/** What `read` answers, or 0 on a cloud from before the groups, which has none. */
-async function ofGroups(read: () => Promise<number>): Promise<number> {
   try {
-    return await read();
+    return (await client.query(statement, [userId])).rows[0]?.n as number;
   } catch (err) {
+    // A cloud from before the groups has none.
     if ((err as { code?: unknown }).code === "42P01") return 0;
     throw err;
   }
@@ -296,7 +292,7 @@ async function main(): Promise<void> {
       ownGroups = await countOf(client, COUNT_GROUPS_OF_ONE_PERSON);
       if (ownGroups > 0)
         console.log(`DSQL ${CLOUD_TABLES.appGroups}: ${ownGroups} groups without other people`);
-      const files = await ofGroups(() => countFilesOfPersonsGroups(client, userId));
+      const files = await countFilesOfPersonsGroups(client, userId);
       if (files > 0) console.log(`DSQL: ${files} files in deleted groups and in these groups`);
       named = await hasName(client);
       if (named) console.log(`DSQL ${CLOUD_TABLES.accounts}: the name`);
@@ -329,7 +325,7 @@ async function main(): Promise<void> {
     }
     if (!appsOnly) {
       // Also without a group to delete, because an earlier run may have stopped here.
-      const files = await ofGroups(() => removeFilesOfPersonsGroups(client, userId));
+      const files = await removeFilesOfPersonsGroups(client, userId);
       if (files > 0) {
         console.log(
           `marked ${files} files of deleted groups as removed. Each app deletes them from the storage with later uploads and removals.`,
@@ -374,7 +370,10 @@ async function main(): Promise<void> {
       );
     }
   }
-  if (left > 0) throw new Error([`${left} ${FILES_LEFT}`, ...next].join("\n"));
+  if (left > 0) {
+    next.push("Keep the account until no file is left, because the script needs it.");
+    throw new Error([`${left} ${FILES_LEFT}`, ...next].join("\n"));
+  }
 }
 
 main().catch((err) => {
