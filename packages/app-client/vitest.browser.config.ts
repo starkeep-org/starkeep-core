@@ -45,6 +45,10 @@ export default defineConfig({
     entries: ["src/browser/worker.ts"],
     exclude: ["@sqlite.org/sqlite-wasm"],
   },
+  resolve: {
+    // The page's functions for shared entries hold no key, as in the build (`tsup.config.ts`).
+    alias: [{ find: /^\.\/signed-ask$/, replacement: here("./src/browser/signed-ask.ts") }],
+  },
   worker: { format: "es" },
   test: {
     include: ["__tests__/browser/**/*.test.ts"],

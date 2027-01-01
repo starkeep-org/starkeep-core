@@ -135,7 +135,7 @@ export function createSharedCopyOfBrowser(options: {
     { method, search, body }: OfflineRequest,
   ): Promise<OfflineAnswer | null> {
     const view = entries({ subjectType: "app", subjectId: appId });
-    if (!view) return null;
+    if (!view || !getSharedNamespace(db, appId)?.tableNames.includes(table)) return null;
     try {
       const query = new URLSearchParams(search);
       const answer = await answerRowRequest(view, table, { method, query, body: body || "{}" });

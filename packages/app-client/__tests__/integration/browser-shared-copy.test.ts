@@ -193,6 +193,7 @@ describe("what the copy answers", () => {
     expect((await ask(sam, "GET", `${SET}/db/games`))!.status).toBe(200);
     for (const path of [
       `${SET}/db/messages`,
+      `${SET}/db/unknown`,
       `${SET}/files/note`,
       "app-data/sets/group-1/db/games",
       "app-data/sets/groups",

@@ -17,6 +17,8 @@ const FIRST_PROTOCOL_WITH_FILES = "1.6.0";
 const FIRST_PROTOCOL_WITH_GROUPS = "1.9.0";
 /** The first protocol version with files that belong to groups. */
 const FIRST_PROTOCOL_WITH_GROUP_FILES = "1.10.0";
+/** The first protocol version whose browsers keep a copy of marked shared tables. */
+const FIRST_PROTOCOL_WITH_COPIES = "1.11.0";
 
 /** Columns that a cloud install creates beside the declared ones, and that no other rule refuses. */
 const CLOUD_COLUMNS: readonly string[] = [OWNER_COLUMN, "node_id"];
@@ -33,21 +35,30 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
     );
   }
   const marked = shared.tables.find((table) => table.offline);
-  if (marked) {
+  if (marked && manifest.infraRequirements.offline?.replica !== true) {
     problems.push(
-      `${WHERE}.tables["${marked.name}"]: leave out "offline". Starkeep keeps no copy of shared ` +
-        `entries outside the cloud yet`,
+      `${WHERE}.tables["${marked.name}"].offline needs infraRequirements.offline.replica. A ` +
+        `browser keeps the table in the app's offline copy`,
+    );
+  }
+  const markedGroup = shared.tables.find((table) => table.offline && table.in === "groups");
+  if (markedGroup) {
+    problems.push(
+      `${WHERE}.tables["${markedGroup.name}"]: leave out "offline". A browser keeps no copy of ` +
+        `the entries of groups yet`,
     );
   }
   const grouped = shared.tables.find((table) => table.in === "groups");
   const groupFiles = keepsFilesFor(shared.files, "groups");
-  const [field, first] = groupFiles
-    ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_GROUP_FILES]
-    : grouped
-      ? [`${WHERE}.tables["${grouped.name}"].in`, FIRST_PROTOCOL_WITH_GROUPS]
-      : keepsFilesFor(shared.files, "everyone")
-        ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_FILES]
-        : [WHERE, FIRST_PROTOCOL];
+  const [field, first] = marked
+    ? [`${WHERE}.tables["${marked.name}"].offline`, FIRST_PROTOCOL_WITH_COPIES]
+    : groupFiles
+      ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_GROUP_FILES]
+      : grouped
+        ? [`${WHERE}.tables["${grouped.name}"].in`, FIRST_PROTOCOL_WITH_GROUPS]
+        : keepsFilesFor(shared.files, "everyone")
+          ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_FILES]
+          : [WHERE, FIRST_PROTOCOL];
   if (!protocolSatisfies(first, manifest.protocolMinVersion)) {
     problems.push(
       `${field} needs protocolMinVersion "${first}" or later (got ` +

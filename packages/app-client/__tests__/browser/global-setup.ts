@@ -22,9 +22,20 @@ import {
   startFakeNoticeBroker,
   type FakeNoticeBroker,
 } from "../../../testkit/src/fake-notice-broker.js";
-import { DICE_INSTALLED_ACCESS, DICE_MANIFEST, TODO_WITH_DUE_DATES } from "./fixture.js";
+import {
+  createFakeSharedEntries,
+  type FakeSharedEntries,
+} from "../../../testkit/src/fake-shared-entries.js";
+import {
+  DICE_INSTALLED_ACCESS,
+  DICE_MANIFEST,
+  LEAGUE_MANIFEST,
+  TODO_WITH_DUE_DATES,
+} from "./fixture.js";
 
 let cloud: FakeCloud;
+/** The entries that the users of an app keep together (STA-675). */
+let entries: FakeSharedEntries;
 let broker: FakeNoticeBroker;
 /** The fake cloud's ticket key and stack prefix, which the broker checks (STA-353). */
 const NOTICE_KEY = "browser-test-ticket-key";
@@ -33,8 +44,27 @@ const seedClock = createHLCClock({ nodeId: "stand-in-cloud-seed" });
 let server: Server;
 
 export default async function setup() {
-  cloud = await startFakeCloud();
+  /** The member the session probe names, who also signs the browser's exchanges. */
+  let member = "user-1";
+  entries = await createFakeSharedEntries();
+  entries.names.people = [
+    { id: "user-1", name: "Sam", mayUseApp: true },
+    { id: "user-2", name: "Kim", mayUseApp: true },
+  ];
+  await entries.install(LEAGUE_MANIFEST.id, LEAGUE_MANIFEST.infraRequirements.appSharedData.tables);
+  cloud = await startFakeCloud({
+    sharedEntries: {
+      ...entries,
+      // One fake cloud serves every member here, so the session names the writer.
+      exchange: (appId, writer, request, roomBytes) =>
+        entries.exchange(appId, { ...writer, personId: member }, request, roomBytes),
+    },
+  });
   cloud.installApp(DICE_MANIFEST);
+  cloud.installApp({
+    ...LEAGUE_MANIFEST,
+    infraRequirements: { appSpecificSyncable: { tables: [] }, fileAccess: [] },
+  });
   cloud.installApp(TODO_WITH_DUE_DATES);
   broker = await startFakeNoticeBroker({ key: NOTICE_KEY, prefix: NOTICE_PREFIX });
   /**
@@ -45,12 +75,12 @@ export default async function setup() {
   const target = new URL(cloud.url);
   let keys = 0;
   let signedIn = true;
-  /** The member the session probe names. */
-  let member = "user-1";
   let offline = false;
   /** The app's installed access, as the probe answers it; null for none. */
   let access: unknown = DICE_INSTALLED_ACCESS;
   let proxied = 0;
+  /** How long the app's server holds its answer for the session, as a slow network does. */
+  let holdSessionMs = 0;
   /** Whether Drive's channel refuses a push that carries a label, as the cloud refuses a forbidden one. */
   let refuseLabels = false;
   /** Whether the cloud refuses every exchange with a 403, as it refuses a forbidden push. */
@@ -119,7 +149,9 @@ export default async function setup() {
       ? holdMs
       : path.endsWith("/browser-key")
         ? holdKeysMs
-        : 0;
+        : path.endsWith("/api/session")
+          ? holdSessionMs
+          : 0;
     if (hold > 0) {
       // A page that gave up on the exchange closed the connection. Forwarding
       // its unread body would leave the fake cloud waiting for the body's end
@@ -255,6 +287,48 @@ export default async function setup() {
       });
       return;
     }
+    if (url.pathname === "/__stand-in-cloud/hold-session" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        holdSessionMs = (JSON.parse(body) as { ms: number }).ms;
+        json(200, { holdSessionMs });
+      });
+      return;
+    }
+    // The league's entries in the cloud: a POST adds, changes or removes one as a member online does.
+    if (url.pathname === "/__stand-in-cloud/entries" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const { person, op, table, key, values } = JSON.parse(body) as {
+          person: string;
+          op: "add" | "change" | "remove";
+          table: string;
+          key: Record<string, unknown>;
+          values?: Record<string, unknown>;
+        };
+        const as = entries.as(LEAGUE_MANIFEST.id, { personId: person, mayDeleteAny: false });
+        const done =
+          op === "add"
+            ? as.add(table, { ...key, ...values })
+            : op === "change"
+              ? as.change(table, key, values ?? {})
+              : as.remove(table, key);
+        void done.then(
+          () => json(200, {}),
+          (error: Error) => json(500, { error: error.message }),
+        );
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/entries") {
+      const as = entries.as(LEAGUE_MANIFEST.id, { personId: member, mayDeleteAny: false });
+      void as
+        .list(url.searchParams.get("table") ?? "games")
+        .then((found) => json(200, { entries: found }));
+      return;
+    }
     if (url.pathname === "/__stand-in-cloud/hold-keys" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => (body += c));
@@ -353,7 +427,7 @@ export default async function setup() {
     }
     // The app's data proxy, which these tests reach only for a route the copy
     // leaves online.
-    if (/^\/apps\/(dice|todo)\/api\/local-data\//.test(url.pathname)) {
+    if (/^\/apps\/(dice|todo|league)\/api\/local-data\//.test(url.pathname)) {
       proxied++;
       return json(503, { error: "the data proxy" });
     }
@@ -399,13 +473,17 @@ export default async function setup() {
     if (url.pathname === "/__stand-in-cloud/exchanges") {
       return json(200, { exchanges: cloud.exchangeLog, seen });
     }
-    if (/^\/apps\/(dice|todo)\/api\/session$/.test(url.pathname)) {
+    if (/^\/apps\/(dice|todo|league)\/api\/session$/.test(url.pathname)) {
       if (!signedIn) return json(200, { signedIn: false });
       const asked = url.searchParams.get("include") === "access" && access;
-      return json(200, { signedIn: true, userId: member, ...(asked ? access : {}) });
+      // The league uses no common data.
+      const granted = url.pathname.startsWith("/apps/league/")
+        ? { grants: [], labelKeys: [] }
+        : access;
+      return json(200, { signedIn: true, userId: member, ...(asked ? granted : {}) });
     }
     if (
-      /^\/apps\/(dice|todo)\/api\/session\/browser-key$/.test(url.pathname) &&
+      /^\/apps\/(dice|todo|league)\/api\/session\/browser-key$/.test(url.pathname) &&
       req.method === "POST"
     ) {
       let sent = "";
@@ -492,5 +570,6 @@ export default async function setup() {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await broker.close();
     await cloud.close();
+    await entries.close();
   };
 }

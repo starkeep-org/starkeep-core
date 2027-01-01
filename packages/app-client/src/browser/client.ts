@@ -76,7 +76,8 @@
  * the probe names the same member. When no answer comes within one second, or the
  * probe cannot reach the network, as on a page the shell worker loaded offline,
  * the client shows the copy with the access the replica kept (SYNC-064,
- * ACCESS-252). A later answer that names nobody or another member closes the copy
+ * ACCESS-252). In a browser that remembers no member, the page goes on without a
+ * copy after five seconds, and its copy opens when the answer comes within a minute. A later answer that names nobody or another member closes the copy
  * of this page again. Only that member's sign-out forgets the member. The copy
  * stays readable until then.
  *
@@ -215,6 +216,8 @@ const SIGN_OUT_ANSWER_MS = 35_000;
 const ACCESS_EVERY_MS = 15 * 60_000;
 /** How long a page waits for the session's answer before it shows the remembered member's copy. */
 const SHOW_AFTER_MS = 1_000;
+/** How long a page takes an answer for the session that comes after it went on without one. */
+const ANSWER_WITHIN_MS = 60_000;
 /** How long the end of a session waits for the tab that holds the copy. */
 const END_WAIT_MS = 5_000;
 /** A browser reports one return to a page twice, as shown and as focused. */
@@ -479,7 +482,7 @@ export async function drainRememberedCopy(
 export async function openOfflineData(options: OpenOfflineDataOptions): Promise<OfflineData> {
   // Refuses a manifest that asks for no copy, before the client touches any storage.
   const { appId } = offlineApp(options.manifest);
-  const asking = probeSession(options.basePath, fetchOf(options));
+  const asking = probeSession(options.basePath, fetchOf(options), ANSWER_WITHIN_MS);
   const remembered = await rememberedMember(appId).catch(() => null);
   const keepsCopies = typeof navigator !== "undefined" && !!navigator.locks;
   const upstream = { origin: location.origin, sessionBase: `${options.basePath}/api/session` };
@@ -494,8 +497,22 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     }).catch(() => {});
 
   const copy = remembered && keepsCopies ? await openCopy(options, remembered) : null;
-  const first = copy ? await Promise.race([asking, later(SHOW_AFTER_MS)]) : await asking;
+  const first = await Promise.race([asking, later(copy ? SHOW_AFTER_MS : PROBE_TIMEOUT_MS)]);
   const own = (probe: Probe) => probe.kind === "member" && probe.userId === remembered?.userId;
+  const openFor = async ({ userId, access }: Extract<Probe, { kind: "member" }>) => {
+    await remember(userId);
+    const fresh = await openCopy(options, { userId, upstream, access });
+    fresh.show();
+    return fresh.data;
+  };
+  if (!copy && !first && keepsCopies) {
+    // A cloud whose functions just started can take longer than the page waits.
+    const waiting = replaceable(withoutCopy(options, false));
+    void asking.then(async (probe) => {
+      if (probe.kind === "member") waiting.become(await openFor(probe));
+    });
+    return waiting.data;
+  }
   if (copy && (!first || first.kind === "unreachable")) {
     copy.show();
     void asking.then(async (probe) => {
@@ -520,10 +537,53 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   // The browser forgets the other member only after the entries of other people
   // left that member's copy.
   await copy?.end();
-  await remember(userId);
-  const fresh = await openCopy(options, { userId, upstream, access });
-  fresh.show();
-  return fresh.data;
+  return openFor(first);
+}
+
+/** A client whose page can get a copy later. The page hears of it as of any other change. */
+function replaceable(first: OfflineData): { data: OfflineData; become(next: OfflineData): void } {
+  let current = first;
+  let closed = false;
+  const listeners = new Set<() => void>();
+  const entryListeners = new Set<() => void>();
+  const changed = () => listeners.forEach((l) => l());
+  const entriesChanged = () => entryListeners.forEach((l) => l());
+  first.onChange(changed);
+  return {
+    data: {
+      fetch: (path, init) => current.fetch(path, init),
+      get status() {
+        return current.status;
+      },
+      pendingChanges: () => current.pendingChanges(),
+      get persisted() {
+        return current.persisted;
+      },
+      sync: () => current.sync(),
+      signOut: (opts) => current.signOut(opts),
+      close() {
+        closed = true;
+        current.close();
+      },
+      onChange(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      ready: first.ready,
+      onEntries(listener) {
+        entryListeners.add(listener);
+        return () => entryListeners.delete(listener);
+      },
+    },
+    become(next) {
+      if (closed) return next.close();
+      current = next;
+      next.onChange(changed);
+      next.onEntries(entriesChanged);
+      changed();
+      void next.ready.then(entriesChanged);
+    },
+  };
 }
 
 const later = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));

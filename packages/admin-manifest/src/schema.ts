@@ -533,8 +533,9 @@ export const appSharedTableSchema = withTableRules(
     ...syncableTableFields,
     changeBy: changeBySchema,
     /**
-     * Reserved for copies of the table in the browser. No part of Starkeep keeps
-     * such copies yet, so `app-shared-data.ts` refuses a table with `true`.
+     * Whether each user's browser keeps a copy of the table, so that the app
+     * reads and changes its entries without a connection. It needs
+     * `infraRequirements.offline.replica`. A computer keeps no copy.
      */
     offline: z.boolean().optional(),
     /**

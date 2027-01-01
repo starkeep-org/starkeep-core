@@ -323,13 +323,18 @@ export function validateManifest(raw: unknown): ValidationResult {
 
   // --- Offline copy ----------------------------------------------------
   //
-  // A browser's copy holds the app's syncable rows, so an app with none has
-  // nothing to keep offline. The flag arrived in protocol 1.2.0, so an app
+  // A browser's copy holds the app's syncable rows and its marked shared tables,
+  // so an app with neither has nothing to keep offline. The flag arrived in protocol 1.2.0, so an app
   // that sets it requires a platform that knows it; an older platform then
   // refuses the app by its version rather than by an unknown key.
   if (manifest.infraRequirements.offline?.replica) {
-    if (manifest.infraRequirements.appSpecificSyncable.tables.length === 0) {
-      errors.push("infraRequirements.offline.replica needs a table in appSpecificSyncable.");
+    const { appSpecificSyncable, appSharedData } = manifest.infraRequirements;
+    const keeps = appSharedData?.tables.some((table) => table.offline) ?? false;
+    if (appSpecificSyncable.tables.length === 0 && !keeps) {
+      errors.push(
+        `infraRequirements.offline.replica needs a table in appSpecificSyncable, or one in ` +
+          `appSharedData with "offline": true.`,
+      );
     }
     if (!protocolSatisfies("1.2.0", manifest.protocolMinVersion)) {
       errors.push(

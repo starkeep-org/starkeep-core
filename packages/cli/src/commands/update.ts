@@ -33,8 +33,9 @@ import { sameManifest, readRegistry, type RegistryApp } from "@starkeep/operator
 import {
   consentDiffers,
   consentLines,
-  SHARED_ADDRESS_MOVE_CONSENT,
+  sharedAddressMoveConsent,
   updateProblems,
+  type ConsentManifest,
 } from "@starkeep/admin-installer/consent-text";
 import {
   MANIFEST_FILE,
@@ -1538,11 +1539,17 @@ async function askMoves(
   requireMoveTerminal(io, exposed, yes);
   const declined: string[] = [];
   for (const appId of exposed) {
+    const target = targets.find((t) => t.appId === appId)!;
+    const next = requested(target);
+    const words = sharedAddressMoveConsent(
+      (target.cloud?.manifest ?? {}) as ConsentManifest,
+      next?.kind === "valid" ? next.manifest : {},
+    );
     if (!io.json) {
       io.print();
-      io.print(SHARED_ADDRESS_MOVE_CONSENT);
+      io.print(words);
     } else {
-      io.event({ type: "prompt-needed", reason: "confirm", detail: SHARED_ADDRESS_MOVE_CONSENT });
+      io.event({ type: "prompt-needed", reason: "confirm", detail: words });
     }
     if (!(await io.confirm(`Move ${appId} to the shared address?`, { yes }))) {
       io.print(`Not moved: ${appId}.`);

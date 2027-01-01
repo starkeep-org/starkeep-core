@@ -1,0 +1,415 @@
+/**
+ * The entries that the users of an app keep together, in the browser's copy
+ * (STA-675): the worker on the SQLite WebAssembly build and the origin-private
+ * file system, and the testkit's fake cloud behind the dev server's proxy. Several
+ * clients in one page stand in for several tabs.
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openOfflineData, type OfflineData } from "../../src/browser/client.js";
+import {
+  addSharedEntry,
+  changeSharedEntry,
+  listPeople,
+  listRefusedChanges,
+  listSharedEntries,
+} from "../../src/browser/shared-data.js";
+import { rememberedMember, withStore } from "../../src/browser/store.js";
+import { LEAGUE_MANIFEST } from "./fixture.js";
+
+const APP = LEAGUE_MANIFEST.id;
+const SAM = "user-1";
+const KIM = "user-2";
+const workerUrl = new URL("../../src/browser/worker.ts", import.meta.url);
+const fullDiskWorkerUrl = new URL("./full-disk-worker.ts", import.meta.url);
+const refusedWorkerUrl = new URL("./storage-refused-worker.ts", import.meta.url);
+
+let open: OfflineData[] = [];
+/** The names of this test's entries start with it, because one cloud serves every test. */
+let run = "";
+const id = (name: string) => `${run}-${name}`;
+
+const control = (what: string, body: unknown) =>
+  fetch(`/__stand-in-cloud/${what}`, { method: "POST", body: JSON.stringify(body) });
+
+/** What a page without a network sees: no answer for the session and none of the data proxy. */
+const noNetwork: typeof fetch = async (input, init) => {
+  if (String(input).includes(`/apps/${APP}/`)) throw new TypeError("Failed to fetch");
+  return fetch(input, init);
+};
+
+async function page(
+  over: { roundEveryMs?: number; workerUrl?: URL; fetch?: typeof fetch } = {},
+): Promise<OfflineData> {
+  const client = await openOfflineData({
+    manifest: LEAGUE_MANIFEST,
+    basePath: `/apps/${APP}`,
+    proxyPath: "api/local-data",
+    workerUrl,
+    ...over,
+  });
+  open.push(client);
+  return client;
+}
+
+/** A page whose copy answers. */
+async function readyPage(over: Parameters<typeof page>[0] = {}): Promise<OfflineData> {
+  const client = await page(over);
+  await client.ready;
+  return client;
+}
+
+function shut(client: OfflineData): void {
+  client.close();
+  open = open.filter((one) => one !== client);
+}
+
+const games = async (copy: OfflineData): Promise<Record<string, unknown>[]> => {
+  const where = { id: { prefix: `${run}-` } };
+  const order = [{ col: "id" }];
+  const answer = await listSharedEntries(APP, "games", { copy }, { where, order, limit: 100 });
+  if (!answer.ok) throw new Error(`no entries: ${JSON.stringify(answer)}`);
+  return answer.value.entries;
+};
+const titles = async (copy: OfflineData) => (await games(copy)).map(({ title }) => title);
+const add = (copy: OfflineData, name: string, title: string) =>
+  addSharedEntry(APP, "games", { id: id(name), title }, { copy });
+const change = (copy: OfflineData, name: string, title: string) =>
+  changeSharedEntry(APP, "games", { id: id(name) }, { title }, { copy });
+
+/** What a person does in the cloud, as in another browser. */
+const inCloud = (
+  person: string,
+  op: "add" | "change" | "remove",
+  name: string,
+  values?: Record<string, unknown>,
+  table = "games",
+) => control("entries", { person, op, table, key: { id: id(name) }, values });
+async function cloudTitles(): Promise<unknown[]> {
+  const res = await fetch("/__stand-in-cloud/entries");
+  const { entries } = (await res.json()) as { entries: Record<string, unknown>[] };
+  return entries
+    .filter((row) => String(row["id"]).startsWith(`${run}-`))
+    .map((row) => row["title"]);
+}
+
+/** The requests of the league's copy since `since`: its exchanges, registrations and tickets. */
+async function requests(since: number): Promise<{ path: string; channel: string | null }[]> {
+  const res = await fetch("/__stand-in-cloud/exchanges");
+  const { seen } = (await res.json()) as {
+    seen: { at: number; path: string; channel: string | null }[];
+  };
+  return seen.filter(({ at, path }) => at >= since && path.startsWith(`/apps/${APP}/`));
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+async function until(check: () => boolean | Promise<boolean>, ms = 15_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error("timed out");
+    await wait(50);
+  }
+}
+const inStep = (copy: OfflineData) => until(() => copy.pendingChanges() === 0);
+
+/** The bytes of every file below the person's folder of the copy. */
+async function bytesOf(person: string): Promise<string> {
+  let directory = await navigator.storage.getDirectory();
+  for (const name of ["starkeep", APP, person]) {
+    const next = await directory.getDirectoryHandle(name).catch(() => null);
+    if (!next) return "";
+    directory = next;
+  }
+  const texts: string[] = [];
+  const read = async (folder: FileSystemDirectoryHandle): Promise<void> => {
+    for await (const entry of (
+      folder as unknown as { values(): AsyncIterable<FileSystemHandle> }
+    ).values()) {
+      if (entry.kind === "directory") await read(entry as FileSystemDirectoryHandle);
+      else texts.push(await (await (entry as FileSystemFileHandle).getFile()).text());
+    }
+  };
+  await read(directory);
+  return texts.join("");
+}
+
+beforeEach(() => {
+  run = crypto.randomUUID().slice(0, 8);
+});
+
+afterEach(async () => {
+  await control("hold-session", { ms: 0 });
+  await control("offline", { offline: false });
+  await control("account-apps", { apps: "all" });
+  await control("fail-exchanges", { count: 0 });
+  await control("signed-in", { signedIn: true });
+  for (const client of open) client.close();
+  open = [];
+  // Each test starts without a copy of either person.
+  for (const userId of [SAM, KIM]) {
+    await control("member", { userId });
+    const client = await page();
+    await client.ready;
+    await client.signOut({ discardPending: true });
+    client.close();
+  }
+  open = [];
+  await control("member", { userId: SAM });
+});
+
+describe("shared entries without a connection", () => {
+  it("open, change and wait in the browser, and reach the cloud later (APP-DATA-1239)", async () => {
+    await inCloud(KIM, "add", "g1", { title: "Final", place: "Park" });
+    const first = await readyPage();
+    expect(await titles(first)).toEqual(["Final"]);
+    shut(first);
+
+    await control("offline", { offline: true });
+    const offline = await readyPage({ fetch: noNetwork });
+    expect(await titles(offline)).toEqual(["Final"]);
+    expect(await listPeople(APP, { copy: offline }, { ids: [KIM] })).toMatchObject({
+      value: [{ id: KIM, name: "Kim" }],
+    });
+    await change(offline, "g1", "Big final");
+    await change(offline, "g1", "Biggest final");
+    await add(offline, "g2", "Semi-final");
+    await until(() => offline.pendingChanges() === 2);
+    shut(offline);
+
+    await control("offline", { offline: false });
+    const again = await readyPage();
+    expect(await titles(again)).toEqual(["Biggest final", "Semi-final"]);
+    await inStep(again);
+    expect((await cloudTitles()).sort()).toEqual(["Biggest final", "Semi-final"]);
+  });
+
+  it("show a change in every tab without a reload (APP-DATA-1241)", async () => {
+    const leader = await readyPage();
+    const other = await readyPage();
+    const told = { leader: 0, other: 0 };
+    leader.onEntries(() => told.leader++);
+    other.onEntries(() => told.other++);
+    await add(other, "g1", "Final");
+    await until(() => told.leader > 0 && told.other > 0);
+    expect(await titles(leader)).toEqual(["Final"]);
+
+    await inStep(leader);
+    await inCloud(KIM, "change", "g1", { title: "Big final" });
+    const before = { ...told };
+    await leader.sync();
+    await until(() => told.leader > before.leader && told.other > before.other);
+    expect(await titles(other)).toEqual(["Big final"]);
+  });
+
+  it("count as kept only after the browser stored them (APP-DATA-1240)", async () => {
+    const copy = await readyPage({ workerUrl: fullDiskWorkerUrl });
+    await add(copy, "g1", "Final");
+    await inStep(copy);
+    new BroadcastChannel("full-disk").postMessage("full");
+    const large = "x".repeat(15_000);
+    let kept = 0;
+    await until(async () => {
+      const answer = await add(copy, `x${kept}`, large);
+      if (answer.ok) kept++;
+      return !answer.ok && !answer.cloudRequired && answer.reason === "not-stored";
+    });
+    expect(await games(copy)).toHaveLength(1 + kept);
+    expect(copy.pendingChanges()).toBe(kept);
+  });
+
+  it("tell the person that a change came after a deletion", async () => {
+    await inCloud(SAM, "add", "g1", { title: "Final" });
+    const copy = await readyPage();
+    await control("offline", { offline: true });
+    await change(copy, "g1", "Big final");
+    await inCloud(KIM, "remove", "g1");
+    await control("offline", { offline: false });
+    await copy.sync();
+    await inStep(copy);
+    expect(await titles(copy)).toEqual([]);
+    const listed = await listRefusedChanges(APP, { copy });
+    expect(listed).toMatchObject({
+      ok: true,
+      value: expect.arrayContaining([
+        expect.objectContaining({ key: { id: id("g1") }, code: "after-deletion" }),
+      ]) as unknown,
+    });
+  });
+});
+
+describe("the browser's storage", () => {
+  it("loads what the cloud holds after the browser deleted it (SYNC-1251)", async () => {
+    const first = await readyPage();
+    await add(first, "g1", "Final");
+    await inStep(first);
+    shut(first);
+    await until(async () => {
+      const root = await navigator.storage.getDirectory();
+      return root.removeEntry("starkeep", { recursive: true }).then(
+        () => true,
+        () => false,
+      );
+    });
+    await withStore("readwrite", (store) => store.clear());
+    const again = await readyPage();
+    expect(await titles(again)).toEqual(["Final"]);
+    expect(again.pendingChanges()).toBe(0);
+  });
+
+  it("leaves every call to the data proxy when the browser refuses it (SYNC-1252)", async () => {
+    const copy = await readyPage({ workerUrl: refusedWorkerUrl });
+    expect(copy.status).toBe("storage-unavailable");
+    expect((await copy.fetch("app-data/sets/set-everyone/db/games")).status).toBe(503);
+  });
+});
+
+describe("what leaves the browser", () => {
+  it("is every entry when the person may no longer use the app (ACCESS-1244)", async () => {
+    await inCloud(KIM, "add", "g1", { title: `Secret ${run}` });
+    const copy = await readyPage();
+    await control("offline", { offline: true });
+    await add(copy, "g2", "Waits");
+    await control("offline", { offline: false });
+    await control("account-apps", { apps: ["dice"] });
+    await copy.sync();
+    await until(() => copy.pendingChanges() === 0);
+    await expect(titles(copy)).rejects.toThrow("no entries");
+  });
+
+  it("is every entry of other people once nobody is signed in (ACCESS-1245)", async () => {
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    const copy = await readyPage();
+    await control("offline", { offline: true });
+    await add(copy, "g2", "Waits");
+    await control("offline", { offline: false });
+    await control("signed-in", { signedIn: false });
+    await copy.sync();
+    expect(copy.status).toBe("signed-out");
+    await expect(titles(copy)).rejects.toThrow("no entries");
+    expect(copy.pendingChanges()).toBe(1);
+    shut(copy);
+
+    await control("signed-in", { signedIn: true });
+    const again = await readyPage();
+    await inStep(again);
+    expect(await titles(again)).toEqual(["Final", "Waits"]);
+  });
+
+  it("is every entry of the first person's copy when a second person opens the app (ACCESS-1246)", async () => {
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    const left = await readyPage();
+    expect(await titles(left)).toEqual(["Final"]);
+    await control("member", { userId: KIM });
+    const second = await readyPage();
+    expect(await titles(second)).toEqual(["Final"]);
+    // The tab that the first person left open shows nothing either.
+    await until(() => left.status === "signed-out");
+    await expect(titles(left)).rejects.toThrow("no entries");
+    expect((await rememberedMember(APP))?.userId).toBe(KIM);
+  });
+
+  it("is the whole copy when the disk is too full to remove an entry", async () => {
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    const copy = await readyPage({ workerUrl: fullDiskWorkerUrl });
+    new BroadcastChannel("full-disk").postMessage("stuck");
+    await control("signed-in", { signedIn: false });
+    // The message to the worker and the round travel on two ways.
+    await wait(200);
+    await copy.sync();
+    await until(() => copy.status === "signed-out");
+    await expect(titles(copy)).rejects.toThrow("no entries");
+    shut(copy);
+    expect(await bytesOf(SAM)).not.toContain(run);
+  });
+
+  it("never was an entry of a table without the mark (ACCESS-1249)", async () => {
+    const secret = `Zucchini ${run}`;
+    await inCloud(KIM, "add", "m1", { title: secret }, "messages");
+    await inCloud(KIM, "add", "g1", { title: `Final ${run}` });
+    const copy = await readyPage();
+    await inStep(copy);
+    expect((await copy.fetch("app-data/sets/set-everyone/db/messages")).status).toBe(503);
+    shut(copy);
+    await until(async () => (await bytesOf(SAM)).includes(`Final ${run}`));
+    expect(await bytesOf(SAM)).not.toContain(secret);
+  });
+});
+
+describe("the opening", () => {
+  it("shows the copy after one second when the session gets no answer (SYNC-1277)", async () => {
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    shut(await readyPage());
+    await control("hold-session", { ms: 3_000 });
+    const started = Date.now();
+    const copy = await readyPage();
+    expect(await titles(copy)).toEqual(["Final"]);
+    expect(Date.now() - started).toBeLessThan(2_500);
+    // The answer names the same person, so the page goes on.
+    await wait(2_500);
+    expect(copy.status).toBe("offline-ready");
+    expect(await titles(copy)).toEqual(["Final"]);
+  });
+
+  it("opens the first copy of a browser when the session's answer comes after the wait", async () => {
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    await control("hold-session", { ms: 6_500 });
+    const copy = await readyPage();
+    expect(copy.status).toBe("online-only");
+    let told = 0;
+    copy.onEntries(() => told++);
+    await until(() => copy.status === "offline-ready" && told > 0);
+    expect(await titles(copy)).toEqual(["Final"]);
+    await add(copy, "g2", "Semi-final");
+    await inStep(copy);
+    expect((await cloudTitles()).sort()).toEqual(["Final", "Semi-final"]);
+  });
+
+  it("closes the copy again when a late answer names another person (SYNC-1277)", async () => {
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    shut(await readyPage());
+    await control("member", { userId: KIM });
+    await control("hold-session", { ms: 2_500 });
+    const copy = await readyPage();
+    expect(await titles(copy)).toEqual(["Final"]);
+    let told = 0;
+    copy.onEntries(() => told++);
+    await until(() => copy.status === "signed-out");
+    expect(told).toBeGreaterThan(0);
+    await expect(titles(copy)).rejects.toThrow("no entries");
+  });
+});
+
+describe("a page at rest", () => {
+  it("sends nothing, and a return to any tab brings what others changed (APP-DATA-1232)", async () => {
+    const leader = await readyPage({ roundEveryMs: 200 });
+    const other = await readyPage({ roundEveryMs: 200 });
+    await inStep(leader);
+    await wait(1_200);
+    const since = Date.now();
+    await wait(1_500);
+    expect(await requests(since)).toEqual([]);
+
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    other.onEntries(() => {});
+    window.dispatchEvent(new Event("focus"));
+    await until(async () => (await titles(other)).includes("Final"));
+    await wait(1_000);
+    // Both clients live in this page, so one return reaches both and still costs one exchange.
+    expect(await requests(since)).toHaveLength(1);
+  });
+
+  it("tries again while a change waits, and stops once the cloud has it", async () => {
+    const copy = await readyPage({ roundEveryMs: 300 });
+    await inStep(copy);
+    await control("offline", { offline: true });
+    await add(copy, "g1", "Final");
+    await wait(1_500);
+    expect(copy.pendingChanges()).toBe(1);
+    await control("offline", { offline: false });
+    await inStep(copy);
+    expect(await cloudTitles()).toEqual(["Final"]);
+    await wait(700);
+    const since = Date.now();
+    await wait(1_200);
+    expect(await requests(since)).toEqual([]);
+  });
+});
