@@ -200,6 +200,8 @@ async function bootOnce(
   return { port, url, child, exited, successors, output: () => output, healthy, exitedEarly };
 }
 
+const isLoopbackUrl = (url: string) => /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(url);
+
 export async function startLocalDataServer(
   options: LocalDataServerOptions = {},
 ): Promise<LocalDataServer> {
@@ -232,11 +234,10 @@ export async function startLocalDataServer(
 
   const childEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    // The fake cloud plays the pool at a fixed path under its own address. Set
-    // only when the harness signs in, which is only against a fake cloud: a
-    // real cloud's pool is Cognito itself, and a test that signs in on its own
-    // passes the endpoint it means in `env`.
-    ...(signIn && typeof cloudUrl === "string"
+    // The fake cloud plays the pool at a fixed path under its own address, also for
+    // a test that signs in on its own. Without these addresses the server asks
+    // Cognito itself, which is right for a real cloud alone. `env` overrides them.
+    ...(typeof cloudUrl === "string" && isLoopbackUrl(cloudUrl)
       ? {
           STARKEEP_COGNITO_ENDPOINT: `${cloudUrl.replace(/\/+$/, "")}/cognito/`,
           STARKEEP_COGNITO_TOKEN_ENDPOINT: `${cloudUrl.replace(/\/+$/, "")}/oauth2/token`,
