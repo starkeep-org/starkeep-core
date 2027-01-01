@@ -2396,7 +2396,9 @@ hour, and the gateway then refuses the page's requests with `401`. Call
 `POST /api/session/refresh` once and retry the request. If the refresh fails
 too, send the browser to `/sign-in`. Photos does this in
 `photos/src/lib/data-client.ts`. The example app offers a **Refresh session**
-button instead, which keeps its page small.
+button instead, which keeps its page small. A `503` of a session route means that
+the sign-in service did not answer. The session may go on, so the page can stay open
+and try again later.
 
 **An account may lose your app while the page is open.** A cloud operator can
 choose which apps each account may use. Your pages still load for a signed-in

@@ -3155,7 +3155,8 @@ Scenario: [ACCESS-1247] A member who signs out of an app leaves no shared entry 
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out, after the waiting changes reached the cloud (ACCESS-1247)"
   # Test: packages/app-client/__tests__/shell/league.spec.ts › "signs out with a connection alone, and keeps a waiting change until then (ACCESS-1278, ACCESS-1247)"
-  # Note: ACCESS-243 states the same for the member's own rows, and ACCESS-1278 what happens without a connection.
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out while the sign-in service is silent, unless a change waits (ACCESS-1247, ACCESS-1248)"
+  # Note: ACCESS-243 states the same for the member's own rows, and ACCESS-1278 what happens without a connection. A sign-in service that does not answer stops no sign-out, because the app's server alone ends the session.
   Given a member uses an app with a connection, and a change of a shared entry has not reached the cloud yet
   When the member signs out of the app
   Then the change reaches the cloud
@@ -3173,6 +3174,7 @@ Scenario Outline: [ACCESS-1248] A member keeps every project and every waiting c
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it has the app no more, until an operator installs it again"
   # Test: packages/app-client/__tests__/auth-routes.test.ts › "while the user pool cannot be reached (ACCESS-1248) > no route says that the session ended, or clears a cookie"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > calls a platform that does not know the member's good token a fault, not the end of the session (ACCESS-1248)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out while the sign-in service is silent, unless a change waits (ACCESS-1247, ACCESS-1248)"
   # Note: A sign-in service that does not answer counts as such a failure too. The app's server says that it does not know, because the browser removes other people's entries at the word that a session ended (ACCESS-1245).
   Given a member's browser holds the copies of two projects, and a renamed task waits for the cloud
   And <failure>

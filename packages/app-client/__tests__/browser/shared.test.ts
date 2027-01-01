@@ -181,6 +181,7 @@ afterEach(async () => {
   await control("fail-exchanges", { count: 0 });
   await control("groups", { groups: [] });
   await control("sign-outs", {});
+  await control("sign-in-silent", { silent: false });
   await control("signed-in", { signedIn: true });
   for (const client of open) client.close();
   open = [];
@@ -408,6 +409,23 @@ describe("what leaves the browser", () => {
     // The page has heard of both losses, so the next sign-out goes on.
     expect(await leader.signOut()).toMatchObject({ wiped: true, pending: 0 });
     await expect(titles(follower)).rejects.toThrow("no entries");
+  });
+
+  it("is the whole copy at a sign-out while the sign-in service is silent, unless a change waits (ACCESS-1247, ACCESS-1248)", async () => {
+    const copy = await readyPage();
+    await add(copy, "g1", "Final");
+    await inStep(copy);
+    await control("sign-in-silent", { silent: true });
+    await change(copy, "g1", "Big final");
+    expect(await copy.signOut()).toMatchObject({ wiped: false, pending: 1 });
+    expect(await titles(copy)).toEqual(["Big final"]);
+    await control("sign-in-silent", { silent: false });
+    await copy.sync();
+    await inStep(copy);
+    await control("sign-in-silent", { silent: true });
+    // The app's server ends the session without the sign-in service.
+    expect(await copy.signOut()).toMatchObject({ wiped: true, pending: 0 });
+    expect(await bytesOf(SAM)).toBe("");
   });
 
   it("is the whole copy when the app moved, after the waiting changes reached the cloud (APP-LIFE-1256)", async () => {

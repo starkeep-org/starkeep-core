@@ -88,6 +88,8 @@ export default async function setup() {
   let refuseLabels = false;
   /** Whether the cloud refuses every exchange with a 403, as it refuses a forbidden push. */
   let refuseExchanges = false;
+  /** Whether the session's token ran out while the sign-in service gives no answer. */
+  let signInSilent = false;
   let loseSignOut = false;
   let loseSignOutAnswer = false;
   let holdSignOut = 0;
@@ -181,6 +183,15 @@ export default async function setup() {
       req.on("end", () => {
         signedIn = (JSON.parse(body) as { signedIn: boolean }).signedIn;
         json(200, { signedIn });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/sign-in-silent" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        signInSilent = (JSON.parse(body) as { silent: boolean }).silent;
+        json(200, { signInSilent });
       });
       return;
     }
@@ -528,6 +539,12 @@ export default async function setup() {
     }
     if (url.pathname === "/__stand-in-cloud/exchanges") {
       return json(200, { exchanges: cloud.exchangeLog, seen });
+    }
+    if (signInSilent && /\/api\/session(\/browser-key)?$/.test(url.pathname)) {
+      return json(503, { error: "The sign-in service did not answer. Try again." });
+    }
+    if (signInSilent && /\/(sync\/exchange|push\/ticket)$/.test(url.pathname)) {
+      return json(401, { error: "Not signed in" });
     }
     if (/^\/apps\/(dice|todo|league)\/api\/session$/.test(url.pathname)) {
       if (!signedIn) return json(200, { signedIn: false });

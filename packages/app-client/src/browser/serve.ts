@@ -554,15 +554,19 @@ async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult
     await Promise.race([rounds, new Promise((r) => (timer = setTimeout(r, wipeDeadlineMs)))]);
     clearTimeout(timer);
     waiting = pending(current.node);
-    if (leave && last === "offline") {
-      return { wiped: false, pending: waiting, refused: "no-connection", outcome: last };
-    }
     // A change that these rounds lost stands only on the copy's list, and the person has
     // not read it there. An address move asks nobody, so it counts the waiting changes alone.
     const unread = leave ? refusals().filter((id) => !known.has(id)).length : 0;
     if (waiting + unread > 0 && !discardPending) {
-      return { wiped: false, pending: waiting + unread, ...(last ? { outcome: last } : {}) };
+      return {
+        wiped: false,
+        pending: waiting + unread,
+        ...(leave && last === "offline" ? { refused: "no-connection" as const } : {}),
+        ...(last ? { outcome: last } : {}),
+      };
     }
+    // A sync without an answer does not decide here: while the sign-in service is silent,
+    // the app's server can still end the session.
     if (leave) {
       // A change that came now would go with the copy after the page showed it as done.
       leaving = new Promise((resolve) => (stay = resolve));
