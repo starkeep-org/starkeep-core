@@ -101,6 +101,19 @@ describe("the consent dialog and the terminal install say the same words", () =>
     expect(text.includes("Other apps on the shared address can read this copy.")).toBe(sharedLine);
   });
 
+  // APP-LIFE-1254
+  it.each<ConsentAddress>(["own", "shared"])(
+    "for copies of shared tables on the %s address",
+    async (address) => {
+      const table = { name: "games", changeBy: "everyone" as const, offline: true, columns: [] };
+      const app = entry({ offline: { replica: true }, appSharedData: { tables: [table] } });
+      const text = await dialogText(app, skip, { surface: "web", address });
+      const lines = offlineConsent(app.manifest, address);
+      expect(lines).toHaveLength(address === "shared" ? 2 : 1);
+      for (const line of lines) expect(text).toContain(line);
+    },
+  );
+
   it.each<[string, LocalAppEntry["manifest"]["infraRequirements"], DependencyPlan]>([
     ["no file grants and no dependency install", {}, { kind: "skip", reason: "none" }],
     [

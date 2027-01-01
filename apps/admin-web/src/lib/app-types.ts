@@ -16,7 +16,7 @@ export {
   offlineConsent,
   groupsConsent,
   sharedDataConsent,
-  SHARED_ADDRESS_MOVE_CONSENT,
+  sharedAddressMoveConsent,
   updateProblems,
   type ConsentAddress,
   type DeployedApp,

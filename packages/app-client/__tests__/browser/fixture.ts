@@ -69,3 +69,28 @@ export const TODO_WITH_DUE_DATES = todo("0.2.0", {
   columns: [...TASKS, { name: "due", type: "text" }],
   indexes: [{ columns: ["done", "due"] }],
 });
+
+const GAME = [
+  { name: "id", type: "text" as const, primaryKey: true, notNull: true },
+  { name: "title", type: "text" as const },
+  { name: "place", type: "text" as const },
+];
+const shared = { in: "everyone" as const, changeBy: "everyone" as const, columns: GAME };
+
+/** An app whose users keep entries together and that has nothing else. `messages` stays in the cloud. */
+export const LEAGUE_MANIFEST = {
+  id: "league",
+  name: "League",
+  version: "0.1.0",
+  tier: "community",
+  protocolMinVersion: "1.11.0",
+  infraRequirements: {
+    appSharedData: {
+      tables: [
+        { ...shared, name: "games", offline: true },
+        { ...shared, name: "messages" },
+      ],
+    },
+    offline: { replica: true },
+  },
+};
