@@ -195,22 +195,31 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
   /**
    * Registers the key a browser's offline copy of the app signs its sync
    * exchanges with (STA-95), for the signed-in member. The body is
-   * `{ publicKey }`, a base64 SubjectPublicKeyInfo. The page cannot read its
-   * own `HttpOnly` token, so the route forwards the key under the app's
-   * signature and the member's token.
+   * `{ publicKey, userId }`: a base64 SubjectPublicKeyInfo, and the member
+   * whose copy the key signs for. A copy works with the session of its own
+   * person alone, so a session of another member gets a 409. A page built with
+   * an earlier release names no member. The page cannot read its own
+   * `HttpOnly` token, so the route forwards the key under the app's signature
+   * and the member's token.
    */
   async function browserKey(req: MinimalRequest): Promise<Response> {
     let publicKey: unknown;
+    let userId: unknown;
     try {
-      publicKey = (JSON.parse(await req.text()) as { publicKey?: unknown } | null)?.publicKey;
+      const body = JSON.parse(await req.text()) as { publicKey?: unknown; userId?: unknown } | null;
+      publicKey = body?.publicKey;
+      userId = body?.userId;
     } catch {
       return json({ error: "Body is not valid JSON" }, 400);
     }
     if (typeof publicKey !== "string") return json({ error: "publicKey is required" }, 400);
     const minted = await mintIdToken(req, appId);
     if (!minted) return json({ error: "Not authenticated" }, 401);
-    const result = await registerBrowserKey(appId, { userToken: minted.token, publicKey });
     const cookies = minted.setCookie ? [minted.setCookie] : [];
+    if (userId !== undefined && userId !== minted.claims.sub) {
+      return json({ error: "Another account is signed in" }, 409, cookies);
+    }
+    const result = await registerBrowserKey(appId, { userToken: minted.token, publicKey });
     return result.ok
       ? json({ keyId: result.keyId }, 200, cookies)
       : json({ error: result.error }, result.status, cookies);

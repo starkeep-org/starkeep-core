@@ -59,6 +59,11 @@ export default async function setup() {
   let failExchanges = 0;
   /** Keys numbered up to this one are unknown to the cloud, as after 30 idle days. */
   let forgottenKeys = 0;
+  /** The member who holds each public key, and the member of each key id. */
+  const holders = new Map<string, string>();
+  const keyMembers = new Map<string, string>();
+  /** Whether the app's server is from before registrations named the copy's person. */
+  let olderAppServer = false;
   /** How long the cloud holds each exchange before it answers, as a slow network does. */
   let holdMs = 0;
   /** How long the cloud holds each key registration before it answers. */
@@ -227,8 +232,18 @@ export default async function setup() {
       });
       return;
     }
+    if (url.pathname === "/__stand-in-cloud/older-app-server" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        olderAppServer = (JSON.parse(body) as { older: boolean }).older;
+        json(200, { older: olderAppServer });
+      });
+      return;
+    }
     if (url.pathname === "/__stand-in-cloud/forget-keys" && req.method === "POST") {
       forgottenKeys = keys;
+      holders.clear();
       return json(200, { forgottenKeys });
     }
     if (url.pathname === "/__stand-in-cloud/hold-exchanges" && req.method === "POST") {
@@ -393,9 +408,25 @@ export default async function setup() {
       /^\/apps\/(dice|todo)\/api\/session\/browser-key$/.test(url.pathname) &&
       req.method === "POST"
     ) {
-      return signedIn
-        ? json(200, { keyId: `key-${++keys}` })
-        : json(401, { error: "Not authenticated" });
+      let sent = "";
+      req.on("data", (c) => (sent += c));
+      req.on("end", () => {
+        if (!signedIn) return json(401, { error: "Not authenticated" });
+        const { publicKey, userId } = JSON.parse(sent) as { publicKey: string; userId?: string };
+        // The app's server refuses a key of another person than the session's,
+        // and the cloud refuses a key that another member holds.
+        if (
+          (!olderAppServer && userId !== undefined && userId !== member) ||
+          (holders.get(publicKey) ?? member) !== member
+        ) {
+          return json(409, { error: "The key belongs to another member" });
+        }
+        holders.set(publicKey, member);
+        const keyId = `key-${++keys}`;
+        keyMembers.set(keyId, member);
+        json(200, { keyId });
+      });
+      return;
     }
     if (url.pathname.endsWith("/sync/exchange") && failExchanges > 0) {
       failExchanges--;
@@ -411,7 +442,11 @@ export default async function setup() {
       return json(401, { error: "Not authenticated" });
     }
     const keyId = /^key-(\d+)$/.exec(String(req.headers["x-starkeep-browser-key-id"] ?? ""));
-    if (url.pathname.endsWith("/sync/exchange") && keyId && Number(keyId[1]) <= forgottenKeys) {
+    if (
+      url.pathname.endsWith("/sync/exchange") &&
+      keyId &&
+      (Number(keyId[1]) <= forgottenKeys || keyMembers.get(keyId[0]) !== member)
+    ) {
       return json(401, { error: "Unknown key for this session" });
     }
     const forward = (body: Buffer | null) => {

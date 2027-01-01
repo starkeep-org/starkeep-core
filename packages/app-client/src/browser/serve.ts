@@ -118,7 +118,8 @@ export type WorkerEvent =
 
 /**
  * How a round ended. `signed-out`: the cloud no longer knows the member's
- * session (401). `refused`: the cloud knows the member and refused the copy's
+ * session (401), or the browser's session belongs to another member (409).
+ * `refused`: the cloud knows the member and refused the copy's
  * changes (403), as it refuses a push that the app's access forbids; signing
  * in again changes nothing.
  */
@@ -298,7 +299,13 @@ let registering: Promise<"registered" | "signed-out" | "offline"> | null = null;
 function register(current: Open): Promise<"registered" | "signed-out" | "offline"> {
   registering ??= (async () => {
     try {
-      const result = await registerKey(current.sessionBase, current.key, fetch, registerTimeoutMs);
+      const result = await registerKey(
+        current.sessionBase,
+        current.userId,
+        current.key,
+        fetch,
+        registerTimeoutMs,
+      );
       if (result.status !== "registered") return result.status;
       await saveKeyId(current.appId, current.userId, current.key, result.keyId);
       return "registered";

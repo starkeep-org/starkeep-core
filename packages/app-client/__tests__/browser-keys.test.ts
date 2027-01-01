@@ -114,6 +114,22 @@ describe("POST /api/session/browser-key", () => {
     expect(headers["X-Starkeep-User-Token"]).toBe(idToken);
   });
 
+  it("registers a key for the person it names (ACCESS-1266)", async () => {
+    const cookie = `${TOKEN_COOKIE}=${idToken}`;
+    const body = JSON.stringify({ publicKey: "spki", userId: "user-1" });
+    expect((await routes.POST(req({ cookie, body }), ctx)).status).toBe(200);
+    expect(JSON.parse(String(platformCalls[0]!.init.body))).toEqual({ publicKey: "spki" });
+  });
+
+  it("refuses a key that names another person than the session's, and forwards nothing (ACCESS-1266)", async () => {
+    const cookie = `${TOKEN_COOKIE}=${idToken}`;
+    for (const userId of ["user-2", "", 7, null]) {
+      const body = JSON.stringify({ publicKey: "spki", userId });
+      expect((await routes.POST(req({ cookie, body }), ctx)).status, String(userId)).toBe(409);
+    }
+    expect(platformCalls).toEqual([]);
+  });
+
   it("refuses a signed-out browser and forwards nothing", async () => {
     expect((await routes.POST(req(), ctx)).status).toBe(401);
     expect(platformCalls).toEqual([]);
