@@ -36,6 +36,9 @@ import {
   ASKED_PEOPLE_WRONG,
   askedPeople,
   type HLCClock,
+  type SharedExchangeAnswer,
+  type SharedPeople,
+  USER_SEGMENT_PATTERN,
 } from "@starkeep/protocol-primitives";
 import {
   DsqlSharedEntryApplier,
@@ -51,6 +54,7 @@ import {
   sharedTableName,
   withOccRetry,
   type DatabaseClient,
+  answerSharedExchange,
 } from "@starkeep/storage-aurora-dsql";
 import { loadAccountNames } from "./account-names.js";
 import {
@@ -61,7 +65,7 @@ import {
   type FileScope,
 } from "./app-shared-files.js";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
-import type { GroupScope, Reaches, SetScope } from "./request-scope.js";
+import type { Decision, GroupScope, Reaches, SetScope } from "./request-scope.js";
 
 /** The address of the list of sets, and the prefix of every address of a set. */
 export const SETS_ROUTE = "/app-data/sets";
@@ -219,6 +223,69 @@ export async function answerEntries(
   }
 }
 
+/**
+ * The shared part of an exchange, for a browser's copy of the app. The sets come
+ * from the decision about the person, and never from the request. The person is
+ * asked about again, because the personal part can take a while. A failure becomes
+ * `error`, so the personal part arrives, and the browser keeps its copy.
+ */
+export async function answerSharedPart(
+  request: unknown,
+  roomBytes: number,
+  deps: {
+    decide(): Promise<Decision>;
+    clock(scope: SetScope): Promise<HLCClock>;
+    client: DatabaseClient;
+    /** A connection of Starkeep Drive with no user, for the names. */
+    openPlatform(): Promise<DatabaseClient>;
+  },
+): Promise<SharedExchangeAnswer> {
+  const { client } = deps;
+  try {
+    const decision = await deps.decide();
+    if (!decision.ok || decision.scope.reaches !== "set") {
+      return { error: decision.ok ? "no-set" : decision.reason };
+    }
+    const { scope } = decision;
+    return await answerSharedExchange(request, {
+      appId: scope.appId,
+      sets: [{ id: scope.libraryId, writer: scope }],
+      client,
+      clockOf: () => deps.clock(scope),
+      roomBytes,
+      peopleOf: async (_setId, ids) => {
+        const namespace = await loadSharedNamespace(client, scope.appId);
+        if (!namespace) return { users: [], authors: [] };
+        return peopleForCopy(scope, ids, {
+          platform: await deps.openPlatform(),
+          client,
+          namespace,
+        });
+      },
+    });
+  } catch (err) {
+    console.error("[app-shared-data] the shared part of an exchange failed:", err);
+    return { error: "unavailable" };
+  }
+}
+
+/** The shared part in numbers, for the log. It names no person and no entry. */
+export function sharedPartCounts(answer: SharedExchangeAnswer) {
+  if ("error" in answer) return { error: answer.error };
+  const answers = answer.sets.flatMap((set) => set.answers);
+  const count = (result: string) => answers.filter((a) => a.result === result).length;
+  return {
+    kept: count("kept"),
+    refused: count("refused"),
+    waiting: count("later") + count("clock"),
+    news: answer.sets.reduce((sum, set) => sum + set.news.length, 0),
+    more: answer.sets.some((set) => set.more),
+    ...(answer.sets.some((set) => set.people)
+      ? { people: answer.sets.reduce((sum, { people }) => sum + (people?.users.length ?? 0), 0) }
+      : {}),
+  };
+}
+
 /** Reads and writes of the tables of the scope's kind, for the person of the scope. */
 export function sharedEntries(
   scope: SetScope | GroupScope,
@@ -354,4 +421,16 @@ export function refusalOf(err: unknown, client: DatabaseClient): APIGatewayRespo
   }
   // The parser and the checks of a row throw plain errors about the request.
   return clientErr(err.message, 400);
+}
+
+/** What {@link peopleOf} answers without `ids`, and with them for everybody else. */
+async function peopleForCopy(
+  scope: SetScope,
+  ids: readonly string[],
+  from: Parameters<typeof peopleOf>[2],
+): Promise<SharedPeople> {
+  const users = (await peopleOf(scope, undefined, from, [])) as SharedPeople["users"];
+  const known = new Set(users.map(({ id }) => id));
+  const others = [...new Set(ids)].filter((id) => USER_SEGMENT_PATTERN.test(id) && !known.has(id));
+  return { users, authors: await peopleOf(scope, others, from, []) };
 }
