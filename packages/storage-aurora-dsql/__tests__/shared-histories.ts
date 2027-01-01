@@ -354,10 +354,9 @@ export class World {
       JSON.parse(JSON.stringify({ sets: [{ ...built.request.sets[0], changes }] })),
       {
         appId: APP,
-        setId: SET,
-        writer: this.writer(who),
+        sets: [{ id: SET, writer: this.writer(who) }],
         client: this.client,
-        clock: this.cloudClock(),
+        clockOf: async () => this.cloudClock(),
         roomBytes: Infinity,
         now: () => START + this.minute * MINUTE,
       },

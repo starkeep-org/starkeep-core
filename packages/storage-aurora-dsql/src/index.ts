@@ -40,7 +40,11 @@ export {
   sharedTableName,
   type SharedEntryWriter,
 } from "./app-syncable/apply-shared.js";
-export { answerSharedExchange, type SharedExchangeInput } from "./app-syncable/shared-exchange.js";
+export {
+  answerSharedExchange,
+  type SetOfPerson,
+  type SharedExchangeInput,
+} from "./app-syncable/shared-exchange.js";
 export { isRetryableDsqlConflict, withOccRetry } from "./occ-retry.js";
 export type { OccRetryOpts } from "./occ-retry.js";
 export {
