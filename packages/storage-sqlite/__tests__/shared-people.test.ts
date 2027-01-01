@@ -9,13 +9,16 @@ import {
 } from "@starkeep/protocol-primitives";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { beforeEach, describe, expect, it } from "vitest";
+import { listSharedPeople, takeSharedRefusal } from "../src/index.js";
 import {
-  buildSharedRequest,
-  listSharedPeople,
-  takeSharedAnswer,
-  takeSharedRefusal,
-} from "../src/index.js";
-import { SET, installShared, openStore, ownerOf, sharedTable } from "./helpers/shared-copy.js";
+  SET,
+  installShared,
+  openStore,
+  ownerOf,
+  sharedTable,
+  requestOfSet,
+  takeForSet,
+} from "./helpers/shared-copy.js";
 
 const ANNA = ownerOf("anna");
 const START = 1_800_000_000_000;
@@ -42,7 +45,7 @@ const entryBy = (author: string, id = author): SharedEntry => {
 };
 /** One request and its answer. Comes back with the authors that the computer asked about. */
 function sync({ by = [], people }: { by?: string[]; people?: SharedPeople } = {}) {
-  const { request, sent } = buildSharedRequest(db, ANNA, { now })!;
+  const { request, sent } = requestOfSet(db, ANNA, { now })!;
   const answer: SharedExchangeAnswer = {
     member: [{ id: SET, kind: "everyone" }],
     sets: [
@@ -57,7 +60,7 @@ function sync({ by = [], people }: { by?: string[]; people?: SharedPeople } = {}
       },
     ],
   };
-  const outcome = takeSharedAnswer(db, ANNA, sent, answer, clock, now);
+  const outcome = takeForSet(db, ANNA, sent, answer, clock, now);
   return { asked: request.sets[0]!.people?.ids, outcome };
 }
 const named = (ids: string[], authors: SharedPeople["authors"] = []): SharedPeople => ({

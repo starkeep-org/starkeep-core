@@ -346,8 +346,9 @@ export class World {
   private async exchange(who: Person, onlyOne = false): Promise<Flight | null> {
     const owner = { appId: APP, setId: SET, personId: PEOPLE[who] };
     const built = buildSharedRequest(this.computers[who]!, owner)!;
-    const changes = onlyOne ? built.sent.changes.slice(0, 1) : built.sent.changes;
-    const sent = { ...built.sent, changes };
+    const all = built.sent.get(SET)!;
+    const changes = onlyOne ? all.changes.slice(0, 1) : all.changes;
+    const sent = { ...all, changes };
     const offered = this.truth.waiting[who]!;
     if (!this.access[who]) return { sent, answer: null, offered, arrived: [] };
     const answer = await answerSharedExchange(
@@ -431,7 +432,7 @@ export class World {
       this.truth = { ...this.truth, lostCopy };
       return 0;
     }
-    takeSharedAnswer(db, owner, sent, answer, this.clocks[who]!);
+    takeSharedAnswer(db, owner, new Map([[SET, sent]]), answer, this.clocks[who]!);
     if ("error" in answer) throw new Error(answer.error);
     const part = answer.sets[0]!;
     const far = part.answers

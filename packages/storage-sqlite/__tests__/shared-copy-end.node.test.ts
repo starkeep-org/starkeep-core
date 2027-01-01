@@ -11,14 +11,12 @@ import {
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
-  buildSharedRequest,
   dropSharedCopies,
   emptyLog,
   endClosedCopies,
   listSharedPeople,
   removeSharedCopies,
   sharedCopyTableName,
-  takeSharedAnswer,
   takeSharedRefusal,
 } from "../src/index.js";
 import { readSharedCopy } from "../src/app-syncable/shared-copy.js";
@@ -31,6 +29,8 @@ import {
   ownerOf,
   sharedTable,
   storedRow,
+  requestOfSet,
+  takeForSet,
 } from "./helpers/shared-copy.js";
 
 const ANNA = ownerOf("anna");
@@ -40,7 +40,7 @@ const at = serializeHLC({ wallTime: 1_800_000_000_000, counter: 0, nodeId: "clou
 let folder: string;
 let db: RawDatabase;
 const take = (answer: SharedExchangeAnswer) =>
-  takeSharedAnswer(db, ANNA, buildSharedRequest(db, ANNA)!.sent, answer, clock);
+  takeForSet(db, ANNA, requestOfSet(db, ANNA)!.sent, answer, clock);
 type Part = Exclude<SharedExchangeAnswer, { error: string }>["sets"][number];
 const answerWith = (part: Partial<Part>): SharedExchangeAnswer => ({
   member: [{ id: SET, kind: "everyone" }],
@@ -108,14 +108,14 @@ it("holds nothing when an update of the app took the last mark away, or one mark
   });
   expect(left()).toEqual(["Quist"]);
   installShared(db, [sharedTable("todos", "everyone")]);
-  expect(buildSharedRequest(db, ANNA)).toBeNull();
+  expect(requestOfSet(db, ANNA)).toBeNull();
   expect(left()).toEqual([]);
 });
 
 it("holds the entries with a waiting change alone after a sign-out, and loads the others again", async () => {
   const anna = entriesOf(db, { personId: "anna", mayDeleteAny: false });
   await anna.insertRow("todos", { id: "9", title: "Eggs" });
-  const waits = () => buildSharedRequest(db, ANNA)!.sent.changes;
+  const waits = () => requestOfSet(db, ANNA)!.sent.changes;
   const before = waits();
   const { copyId, data } = readSharedCopy(db, APP, SET)!;
   expect(endClosedCopies(db)).toEqual([APP]);
@@ -131,7 +131,7 @@ it("holds the entries with a waiting change alone after a sign-out, and loads th
   // The person signs in again: the change goes out as it was, and the cloud sends the rest.
   expect(before).toHaveLength(1);
   expect(waits()).toEqual(before);
-  expect(buildSharedRequest(db, ANNA)!.request.sets[0]).toMatchObject({ mark: null });
+  expect(requestOfSet(db, ANNA)!.request.sets[0]).toMatchObject({ mark: null });
 });
 
 it("holds nothing after Delete data", () => {
@@ -167,8 +167,8 @@ it("holds no name of a lost app beside the names of another app", () => {
     installShared(db, [sharedTable("todos", "everyone", true)], app);
     const owner = ownerOf("anna", app);
     const people = peopleOf(word, round);
-    const { sent } = buildSharedRequest(db, owner)!;
-    takeSharedAnswer(db, owner, sent, answerWith({ people }), clock);
+    const { sent } = requestOfSet(db, owner)!;
+    takeForSet(db, owner, sent, answerWith({ people }), clock);
   };
   const names = () =>
     db.prepare("SELECT * FROM platform_app_shared_people WHERE name LIKE 'Stays%'").all();
@@ -208,7 +208,7 @@ it("holds no refused change of a lost set beside the refused changes of another 
 it("keeps a waiting change to the letter when the entries around it leave", async () => {
   const anna = entriesOf(db, { personId: "anna", mayDeleteAny: false });
   await anna.insertRow("todos", { id: "9", title: "Eggs", done: true, size: 7 });
-  const { sent } = buildSharedRequest(db, ANNA)!;
+  const { sent } = requestOfSet(db, ANNA)!;
   // JavaScript's numbers do not hold this one.
   const table = sharedCopyTableName(APP, "todos");
   db.exec(`UPDATE "${table}" SET size = 9007199254740993 WHERE id = '9'`);
@@ -221,7 +221,7 @@ it("keeps a waiting change to the letter when the entries around it leave", asyn
       .all();
   const before = waiting();
   expect(before).toMatchObject([{ size: "9007199254740993", kind: "integer" }]);
-  takeSharedAnswer(db, ANNA, sent, answerWith({ data: { todos: "b" } }), clock);
+  takeForSet(db, ANNA, sent, answerWith({ data: { todos: "b" } }), clock);
   expect(waiting()).toEqual(before);
   expect(left()).toEqual(["Quist"]);
 });
