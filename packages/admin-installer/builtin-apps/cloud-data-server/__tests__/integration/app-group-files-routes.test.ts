@@ -463,6 +463,20 @@ describe("the groups of a person whose account is gone", () => {
     expect(await withFiles()).toEqual([]);
   });
 
+  it("stay with their files when the last other person goes after the owner (ACCESS-1197)", async () => {
+    await takeRight(TRIP, "rita");
+    const file = await attach("will", TRIP);
+    const before = new Map(cloud.s3.bucket);
+    await clearAccount("olga");
+    expect(await clearAccount("will")).toBe(0);
+    for (const who of ["olga", "will", "rita", "ada"] as const) {
+      expect(await open(who, TRIP, file), who).toBeNull();
+    }
+    expect(await living()).toEqual([`${BOTH} ${TRIP}`]);
+    expect(await withFiles()).toEqual([`${BOTH} ${TRIP}`]);
+    expect(cloud.s3.bucket).toEqual(before);
+  });
+
   it("go for this person alone, whatever right somebody else has", async () => {
     const other = id(8);
     done(await ask("nora", "POST", "/groups", { id: DIARY }));
