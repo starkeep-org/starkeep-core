@@ -3680,6 +3680,7 @@ Scenario Outline: [ACCESS-996] A member whose computer's sign-in ended finds the
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > comes with the cloud's word about a sign-out of all devices (ACCESS-996)"
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > keeps a new entry that waits, closed, and sends it after the sign-in (ACCESS-996)"
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > waits for no answer of the pool, and a sign-in meanwhile stays"
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > ends the sign-in although the entries cannot leave yet (ACCESS-996)"
   # Note: The member's personal data stays readable on the computer, as ACCESS-017 says.
   Given a member's computer holds the shared entries of an app, and <waiting>
   When <event>
