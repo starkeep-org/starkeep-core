@@ -3241,6 +3241,7 @@ Scenario Outline: [ACCESS-531] An app developer's device receives notices of the
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > leaves Drive's channel out for a member without common data (ACCESS-531)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > leaves Drive's channel out for a member without common data (ACCESS-531)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > lets a ticket receive common data's notices only when it names Drive's channel (ACCESS-531)"
   # Note: A notice holds no content.
   Given a member's account has no common data and may use an app developer's app
   When <device> asks the cloud for a notice ticket
