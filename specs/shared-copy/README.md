@@ -6,6 +6,8 @@ The protocol lets a device keep a copy of a table that all users of an app keep 
 
 `BrowserCopy.tla` models one browser with its tabs and the people who use it. It asks who opens a copy, who sees it, and under whose name its changes reach the cloud.
 
+`CopyEnds.tla` models how the copy of one person ends, and what becomes of the person's changes. It knows refused changes, lost groups, an outage of the sign-in service, and an answer that the browser cannot store.
+
 The protocol shares only its requests with the exchange round of `../exchange-round`, so the model stands alone.
 
 ## Findings
@@ -77,9 +79,29 @@ No script can read or delete the session cookie, so the app's server alone ends 
 
 Between steps 2 and 3, the worker stores no change. Otherwise a page shows a change as done, and the change goes with the copy (`browser-mutant-stores-on`).
 
-The cloud can refuse a waiting change in step 1. The sign-out then stops once and counts the change, because the list of refused changes would go with the copy before the person reads it. The model knows no refusals, so a test in `shared.test.ts` of `packages/app-client/__tests__/browser/` holds this rule.
+The cloud can refuse a waiting change in step 1. The sign-out then stops once and counts the change, because the list of refused changes would go with the copy before the person reads it. `CopyEnds.tla` holds this rule.
 
 Without an answer, the page says that the sign-out needs a connection, and the copy stays. Two rare cases end the session and leave the copy: the answer gets lost, or the tab ends before step 3 (`browser-witness-halfway`). The next sync or the next page then closes the copy, as after any other end of a session.
+
+## The ends of a copy
+
+`CopyEnds.tla` has one worker, one person with a copy, and one more person who can sign in. It shows what each end needs:
+
+- **A sign-out counts each waiting change and each line on the list of refused changes.** It stops until the person gives them up. A line stays on the list until the person closes it, so a restart of the worker or an older sync changes nothing (`ends-mutant-forgets-loss`, `ends-mutant-counts-no-older`, `ends-mutant-counts-loss`).
+- **Only the app's server says that a session ended.** During an outage of the sign-in service, the server says that it does not know (`ends-mutant-outage-ends`). The cloud answers an exchange with 401 also when one of its servers cannot read the service's keys. When the app's server has just confirmed the session, such an answer ends nothing (`ends-mutant-cloud-ends`).
+- **A sign-out needs no sign-in service.** A sync without an answer does not stop a sign-out without a change (`ends-mutant-stops-offline`). The worker names the changes also during an outage, so the person can give them up (`ends-mutant-asks-nothing`). The app's server then reads the person's name from the unchecked token, only to spare the session of another person (`ends-mutant-reads-no-name`).
+- **An answer that fails to land still ends a lost group**, and nothing else (`ends-mutant-failure-takes-all`, `ends-mutant-names-take-all`, `ends-mutant-lost-stays`).
+
+**Three losses have no word.** The rule `NoSilentLoss` leaves the first two out, and the model does not have the third one:
+
+- The changes of a lost group leave with the group, both the waiting ones and the refused ones.
+- When a full disk holds up the removal of a lost group, the whole copy goes, with the changes that wait. In the code, the same happens at the end of a session.
+- When an app moves to another address, the browser sends the waiting changes and then deletes the copy at the old address. The list of refused changes goes with the copy, and nobody is asked.
+
+**Two limits stay:**
+
+- When the browser has no token left during an outage, nobody can tell whose session it is, so a sign-out can end the session of another person.
+- A worker can end between a failed removal and the deletion of the copy (`ends-witness-restarts-before-going`). The lost group then stays until the next sync (`ends-settle-lost`).
 
 ## The rule about when a sync asks
 
@@ -121,6 +143,15 @@ Each request of a sync that pushes no own rows carries the shared part. The loop
   - **ShowsOnePerson.** A tab shows the copy of the remembered person until it hears of an end.
   - **SignOutHolds.** After a sign-out, no tab shows the copy until the person signs in again. The session and the copy are gone.
   - **EndsOwnSession.** No sign-out ends the app's session of another person.
+- In `CopyEnds.tla`:
+  - **NoSilentLoss.** A change of the person is in the cloud, waits, or stands on the list of refused changes, unless the person closed its line or gave it up at a sign-out. The section "The ends of a copy" names the exceptions.
+  - **OutageEndsNothing.** A copy closes only when the session has ended.
+  - **LostGroupLeaves** and **OtherGroupStays.** A lost group leaves with the answer that leaves it out, also when the browser cannot store this answer. No other group leaves with it.
+  - **EndsOwnSession.** No sign-out ends the app's session of another person whom the token names.
+  - **GoneIsGone.** A copy that a sign-out deleted holds nothing.
+  - **SignOutEnds**, a liveness property. A person who repeats the sign-out and agrees to each loss gets signed out.
+  - **SessionCloses**, a liveness property. After a session ended, the entries of other people leave, unless the person signs in again.
+  - **LostGroupLeavesAtLast**, a liveness property. A lost group leaves also after a full disk and a restart.
 - **NoWriteForgotten.** Every waiting change has a sync that starts soon, or a sync under way that has met the change or will still ask. This holds after a restart as well. After a change that the cloud put off, and after a cloud that says nothing about the app, nothing plans a sync at once. The idle timer then starts the next one. A computer with a notice connection has no idle timer, so the next notice, the next renewal of the connection or the next start of the data server does it.
 - In `SharedSets.tla`:
   - **OtherSetStays** and **LostSetLeaves.** An answer without a set ends the copy of this set, and of no other one.
@@ -140,182 +171,212 @@ The liveness properties assume that a computer goes on starting syncs, that each
 
 `./check-all.sh` compares each verdict with `expected.txt`. Every `pass` is exhaustive. The number of states of a model that has to fail changes from run to run, so the table leaves the number out. With more than one worker, the depth can differ by a few steps between two runs. The models `mutant-*` take one rule of the protocol out, and `witness-*` show that a history happens in the models. Both have to fail.
 
-| Model                           | Shape                                                                                                      | Expected and got       | Distinct states | Depth |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------- | --------------- | ----- |
-| lost-answers                    | 2 lost or failed steps, 3 writes                                                                           | pass                   | 36,268          | 34    |
-| two-computers                   | 2 computers, 2 containers, a browser                                                                       | pass                   | 574,068         | 41    |
-| fields                          | 2 computers change 2 fields of one entry                                                                   | pass                   | 125,727         | 37    |
-| author                          | only the author may change an entry, so changes get refused                                                | pass                   | 233,666         | 36    |
-| bad-value                       | a value that the table cannot take, with a later change under way                                          | pass                   | 13,205          | 29    |
-| two-syncs                       | 2 syncs side by side, 2 entries, answers of one entry                                                      | pass                   | 471,810         | 37    |
-| two-syncs-fail                  | 2 syncs side by side and a failed step                                                                     | pass                   | 142,576         | 37    |
-| late-commit                     | 3 browser writes in 2 containers, one with a slow clock, late commits, cut answers                         | pass                   | 545,809         | 24    |
-| late-commit-keys                | the same with 3 entries                                                                                    | pass                   | 1,845,872       | 24    |
-| fast-mark                       | the same with a computer whose clock runs ahead within the limit                                           | pass                   | 52,031          | 24    |
-| split-judge                     | a judgment whose commit meets another container's write                                                    | pass                   | 717,920         | 43    |
-| tables                          | 2 tables, one loses its mark                                                                               | pass                   | 17,894          | 27    |
-| tables-cut                      | 2 tables, 3 entries, answers of one entry                                                                  | pass                   | 15,123          | 28    |
-| access                          | a person loses the app and gets the app back, a failed step                                                | pass                   | 52,725          | 38    |
-| reinstall                       | the app is reinstalled in the cloud, a failed step                                                         | pass                   | 44,063          | 37    |
-| reinstall-two-syncs             | the same reinstall beside a second sync                                                                    | pass                   | 59,167          | 35    |
-| update                          | the app is updated on the computer beside a second sync                                                    | pass                   | 426,506         | 46    |
-| own-rows                        | own rows fill the first answer                                                                             | pass                   | 19,988          | 37    |
-| fast-clock                      | 2 computers, one clock beyond the limit                                                                    | pass                   | 434,396         | 42    |
-| fast-lost                       | the same clock and a failed step, before the first time gets acceptable                                    | pass                   | 10,048          | 29    |
-| fields-two-syncs                | 2 syncs side by side, 2 fields, a failed step                                                              | pass                   | 6,670,620       | 52    |
-| two-computers-fail              | the same with a failed step                                                                                | pass                   | 21,260,054      | 48    |
-| world                           | 2 tables, and a failed step, an update, a reinstall, a lost mark and 2 changes of the right in one history | pass                   | 3,176,779       | 37    |
-| own-rounds                      | 3 requests for own rows, of which some push                                                                | pass                   | 313,638         | 43    |
-| many-changes                    | requests that hold one change of 3                                                                         | pass                   | 89,744          | 44    |
-| no-room                         | answers with room for one change or entry                                                                  | pass                   | 87,926          | 35    |
-| restart                         | 2 restarts and a failed step                                                                               | pass                   | 206,852         | 47    |
-| settle-endless                  | the same, and the own rows never end (also `EntriesTravel`)                                                | pass                   | 3,431           | 26    |
-| settle                          | 2 computers and a browser                                                                                  | pass                   | 4,767           | 27    |
-| settle-syncs                    | 2 syncs side by side, cut answers                                                                          | pass                   | 37,248          | 31    |
-| settle-access                   | a person loses the app and gets the app back                                                               | pass                   | 9,016           | 32    |
-| settle-marks                    | a table loses its mark, a reinstall in the cloud                                                           | pass                   | 386             | 22    |
-| settle-restart                  | a restart and a failed step                                                                                | pass                   | 7,807           | 27    |
-| settle-world                    | a lost right, a lost mark, a reinstall and a restart                                                       | pass                   | 57,158          | 36    |
-| settle-fast                     | a clock beyond the limit                                                                                   | pass                   | 733             | 25    |
-| settle-own-rows                 | own rows fill the first answer                                                                             | pass                   | 9,925           | 34    |
-| finding-fast-repeat             | finding 2                                                                                                  | RepeatChangesNothing   |                 |       |
-| finding-fast-way-back           | finding 1                                                                                                  | NoWayBack              |                 |       |
-| finding-mark-returns            | finding 3                                                                                                  | NoEntrySkipped         |                 |       |
-| finding-late-refusal            | finding 4                                                                                                  | NoWaitingLost          |                 |       |
-| finding-loop-clock              | finding 5, a clock beyond the limit                                                                        | LoopEndsWithItsStart   |                 |       |
-| finding-loop-many               | finding 5, more changes than a request holds                                                               | LoopEndsWithItsStart   |                 |       |
-| finding-loop-later              | finding 5, a change that the cloud puts off                                                                | LoopEndsWithItsStart   |                 |       |
-| mutant-one-time                 | the position is one highest time                                                                           | NoEntrySkipped         |                 |       |
-| mutant-floor-now                | the floor of the position is the cloud's clock                                                             | NoEntrySkipped         |                 |       |
-| mutant-cut-ignored              | the floor ignores that an answer was cut                                                                   | NoEntrySkipped         |                 |       |
-| mutant-no-overtaken             | an overtaken answer still counts                                                                           | NoEntrySkipped         |                 |       |
-| mutant-overtaken-ends           | an overtaken answer ends its sync                                                                          | SyncBringsAll          |                 |       |
-| mutant-moves-only               | a full first answer ends the sync                                                                          | SyncBringsAll          |                 |       |
-| mutant-ends-all                 | an answer ends a later change of the same field too                                                        | NoWaitingLost          |                 |       |
-| mutant-no-condition             | a commit does not check the entry that it read                                                             | NoAcceptedLost         |                 |       |
-| mutant-arrival-time             | a change counts from its arrival                                                                           | RepeatChangesNothing   |                 |       |
-| mutant-silence-ends             | a cloud without an entry for the app ends the copy                                                         | NoWaitingLost          |                 |       |
-| mutant-stale-refusal            | a remembered refusal counts                                                                                | NoWaitingLost          |                 |       |
-| mutant-refusal-ignored          | a refusal ends no copy                                                                                     | NoCopyWithoutTheApp    |                 |       |
-| mutant-refused-stays            | a refused value stays in the entry                                                                         | RefusedLeaves          |                 |       |
-| mutant-clock-now                | the cloud gives its own time, not one after the entry                                                      | NoWayBack              |                 |       |
-| mutant-rest-forgotten           | the computer forgets changes beyond the size of a request                                                  | SyncBringsAll          |                 |       |
-| mutant-room-silent              | the cloud does not say that an answer had no room                                                          | SyncBringsAll          |                 |       |
-| mutant-folds-away               | a write during a sync starts none                                                                          | NoWriteForgotten       |                 |       |
-| mutant-restart-forgets          | a restart starts no sync                                                                                   | NoWriteForgotten       |                 |       |
-| before-long-sync                | the simpler rule: only the first request carries the shared part                                           | EntriesTravel          |                 |       |
-| before-loop                     | the simpler rule: the loop ends when nothing waits                                                         | NoLoopForLaterWrites   |                 |       |
-| witness-refused                 | a refusal reaches the list                                                                                 | NeverRefused           |                 |       |
-| witness-overtaken               | a later answer overtakes one                                                                               | NeverOvertaken         |                 |       |
-| witness-reinstall               | an answer of silence meets a waiting change                                                                | NeverSilent            |                 |       |
-| witness-given-time              | the cloud gives a time                                                                                     | NeverGivenTime         |                 |       |
-| witness-repeated                | a change arrives twice                                                                                     | NeverRepeated          |                 |       |
-| witness-conflict                | two writers meet                                                                                           | NeverConflict          |                 |       |
-| sign-out                        | 2 ends of a sign-in, a failed step                                                                         | pass                   | 166,733         | 43    |
-| sign-out-two-syncs              | the end of a sign-in beside 2 syncs                                                                        | pass                   | 726,063         | 48    |
-| sign-out-access                 | the end of a sign-in, and a right that goes and comes back                                                 | pass                   | 57,206          | 34    |
-| sign-out-author                 | 2 computers with refused changes, and the end of a sign-in                                                 | pass                   | 176,720         | 43    |
-| deleted                         | the data is deleted in a reinstall                                                                         | pass                   | 10,102          | 34    |
-| deleted-keys                    | the same with 2 entries                                                                                    | pass                   | 54,104          | 34    |
-| deleted-fields                  | the same with 2 fields                                                                                     | pass                   | 25,743          | 34    |
-| deleted-cut                     | the same with 2 tables, 3 entries, answers of one entry                                                    | pass                   | 265,033         | 36    |
-| deleted-update                  | the same, and an update of the app on the computer                                                         | pass                   | 6,879           | 29    |
-| deleted-computers               | the same with 2 computers                                                                                  | pass                   | 121,965         | 36    |
-| deleted-many                    | the same with more changes than a request holds                                                            | pass                   | 16,056          | 34    |
-| deleted-sign-out                | the same, and the end of a sign-in                                                                         | pass                   | 68,632          | 44    |
-| deleted-fail                    | the same with a failed step, without the rule of finding 6                                                 | pass                   | 24,940          | 31    |
-| later-field                     | a change with a field that the cloud does not know yet                                                     | pass                   | 118,820         | 41    |
-| later-many                      | 2 such changes before another one, requests of one change                                                  | pass                   | 8,836           | 42    |
-| later-no-room                   | such a change, answers with room for one                                                                   | pass                   | 12,546          | 41    |
-| deleted-world                   | deleted data, an update, a sign-out, 2 changes of the right and a failed step                              | pass                   | 2,365,252       | 43    |
-| settle-sign-out                 | the end of a sign-in and a failed step                                                                     | pass                   | 10,122          | 29    |
-| settle-deleted                  | the data is deleted in a reinstall                                                                         | pass                   | 1,950           | 28    |
-| settle-later                    | a field that the cloud knows only after its update                                                         | pass                   | 480             | 29    |
-| finding-late-addition           | finding 6                                                                                                  | NoDeletedEntryReturns  |                 |       |
-| mutant-data-ignored             | the computer ignores the ID of the data                                                                    | NoDeletedEntryShown    |                 |       |
-| mutant-mark-alone               | the cloud alone compares the ID                                                                            | NoDeletedEntryShown    |                 |       |
-| mutant-data-drops-waiting       | deleted data takes waiting changes along                                                                   | NoWaitingLost          |                 |       |
-| mutant-old-mark                 | the computer keeps the mark of the deleted data                                                            | ReloadsOnce            |                 |       |
-| mutant-random-id                | data without an ID gets a random one in each answer                                                        | ReloadsOnce            |                 |       |
-| mutant-drop-first               | the tables go before the ID changes                                                                        | ShowsTheTruth          |                 |       |
-| mutant-sign-out-drops-waiting   | the end of a sign-in deletes waiting changes                                                               | NoWaitingLost          |                 |       |
-| mutant-sign-out-leaves          | the end of a sign-in deletes nothing                                                                       | ClosedHoldsOwnChanges  |                 |       |
-| mutant-late-fills               | an answer fills a closed copy                                                                              | ClosedHoldsOwnChanges  |                 |       |
-| mutant-later-first              | a change that was put off stays in front                                                                   | SyncBringsAll          |                 |       |
-| mutant-later-ends               | the sync ends before each change had one try                                                               | SyncBringsAll          |                 |       |
-| sets-leave                      | 2 sets, the person leaves and joins                                                                        | pass                   | 20,147          | 28    |
-| sets-two-syncs                  | the same with 2 syncs side by side                                                                         | pass                   | 1,173,912       | 46    |
-| sets-fail                       | 3 rights, with a lost answer                                                                               | pass                   | 181,452         | 32    |
-| sets-app                        | 2 sets, and the app goes and comes back                                                                    | pass                   | 27,282          | 29    |
-| sets-rights                     | 3 changes of a right                                                                                       | pass                   | 429,382         | 33    |
-| sets-room                       | room for 1 change and 1 entry, 3 rights                                                                    | pass                   | 126,168         | 28    |
-| sets-later                      | the same, and the cloud puts the changes of one set off                                                    | pass                   | 6,642           | 31    |
-| sets-settle                     | the same room, rights and the app change                                                                   | pass                   | 301,006         | 33    |
-| sets-mutant-one-ends-all        | one lost set ends all copies                                                                               | OtherSetStays          |                 |       |
-| sets-mutant-one-id              | the ID of one copy stands for all                                                                          | NoWaitingLost          |                 |       |
-| sets-mutant-loss-ignored        | a lost set ends no copy                                                                                    | LostSetLeaves          |                 |       |
-| sets-mutant-no-overtaken        | an overtaken answer still counts                                                                           | NoEntrySkipped         |                 |       |
-| sets-mutant-first-fills         | the first set uses the room up, and the request says that nothing waits                                    | EverySetGetsItsTurn    |                 |       |
-| sets-mutant-tried-entry         | the name of a put-off change lacks its set                                                                 | EverySetGetsItsTurn    |                 |       |
-| sets-mutant-list-ignored        | a set without a copy starts none                                                                           | EverySetGetsItsTurn    |                 |       |
-| sets-mutant-loss-stands-still   | a lost set does not count as progress                                                                      | EverySetGetsItsTurn    |                 |       |
-| sets-mutant-newer-stands-still  | a refusal beside a newer change does not count as progress                                                 | EverySetGetsItsTurn    |                 |       |
-| sets-mutant-end-keeps-mark      | the position outlives the copy                                                                             | NoEntrySkipped         |                 |       |
-| sets-mutant-end-keeps-waiting   | the waiting change outlives the copy                                                                       | GoneStaysGone          |                 |       |
-| sets-mutant-trusts-copy         | the cloud judges by the right that the copy names                                                          | NoChangeBeyondTheRight |                 |       |
-| sets-mutant-silent-refusal      | a change without a right goes without a word                                                               | RefusalTold            |                 |       |
-| sets-mutant-repeat-refused      | a change that the cloud had taken counts as refused when it arrives again                                  | ToldOnlyOfLoss         |                 |       |
-| sets-mutant-right-news          | the right comes only beside news                                                                           | RightArrives           |                 |       |
-| sets-witness-refused            | the cloud refuses a change                                                                                 | NeverRefused           |                 |       |
-| sets-witness-requests           | a sync needs several requests                                                                              | NeverSeveralRequests   |                 |       |
-| sets-witness-both               | one request carries changes of 2 sets                                                                      | NeverBoth              |                 |       |
-| sets-witness-comes-back         | a set comes back after a change left with it                                                               | NeverComesBack         |                 |       |
-| sets-witness-between            | a right changes between the cloud's read and its judgment                                                  | NeverBetween           |                 |       |
-| sign-out-keys                   | 2 entries, the end of a sign-in, a failed step                                                             | pass                   | 349,270         | 37    |
-| sign-out-deleted-keys           | 2 entries, the end of a sign-in, deleted data                                                              | pass                   | 37,437          | 34    |
-| gone                            | an entry gets deleted, 4 writes                                                                            | pass                   | 7,526           | 32    |
-| gone-fail                       | the same with a failed step                                                                                | pass                   | 12,422          | 29    |
-| gone-fields                     | 2 fields, a deletion and a failed step                                                                     | pass                   | 368,281         | 35    |
-| gone-two                        | 2 devices, and one deletes the entry                                                                       | pass                   | 48,122          | 41    |
-| gone-author                     | the same with the rule "author"                                                                            | pass                   | 29,068          | 33    |
-| gone-syncs                      | a deletion beside 2 syncs                                                                                  | pass                   | 122,227         | 37    |
-| gone-split                      | a deletion while another container judges                                                                  | pass                   | 12,470          | 27    |
-| gone-fast                       | a deletion and a clock that runs ahead                                                                     | pass                   | 7,336           | 27    |
-| gone-sign-out                   | a deletion and the end of a sign-in                                                                        | pass                   | 6,164           | 28    |
-| settle-gone                     | an entry gets deleted                                                                                      | pass                   | 983             | 22    |
-| mutant-closed-keeps-all         | a closed copy keeps every entry                                                                            | ClosedHoldsOwnChanges  |                 |       |
-| mutant-closed-keeps-mark        | a closed copy keeps its position                                                                           | NoEntrySkipped         |                 |       |
-| mutant-closed-drops-list        | a closed copy loses the list of refused changes                                                            | RefusalTold            |                 |       |
-| mutant-deleted-kept             | a change of a deleted entry counts as kept                                                                 | NoSilentDeletion       |                 |       |
-| mutant-deleted-all              | a repeated change of a deleted entry counts as refused                                                     | ToldOnlyOfLoss         |                 |       |
-| witness-told-of-deletion        | a person hears of a deletion                                                                               | NeverToldOfDeletion    |                 |       |
-| witness-deleted-repeat          | a change arrives again after the deletion                                                                  | NeverDeletedRepeat     |                 |       |
-| witness-closed-others           | a closed copy lacks an entry of the cloud                                                                  | NeverClosedWithOthers  |                 |       |
-| witness-closed-list             | a closed copy holds a refused change                                                                       | NeverClosedWithList    |                 |       |
-| browser-tabs                    | 2 tabs, 3 changes, tabs that end                                                                           | pass                   | 1,208,574       | 33    |
-| browser-sign-out                | a sign-out with a waiting change, 2 people, lost answers                                                   | pass                   | 1,593,036       | 38    |
-| browser-sign-out-ends           | 2 tabs end, also during the sign-out                                                                       | pass                   | 947,169         | 37    |
-| browser-sign-out-again          | 1 tab, 2 sign-outs, 2 sign-ins, a session that runs out                                                    | pass                   | 3,587,613       | 52    |
-| browser-two-outs                | 2 tabs, 2 sign-outs, 2 sign-ins                                                                            | pass                   | 4,700,700       | 57    |
-| browser-people                  | 2 people, and a session that runs out                                                                      | pass                   | 163,120         | 38    |
-| browser-people-return           | 1 tab, a person who returns, and a forgotten key                                                           | pass                   | 374,715         | 41    |
-| browser-mutant-no-lock          | a second tab opens the copy                                                                                | OneWriter              |                 |       |
-| browser-mutant-answers-early    | the worker answers before it stores                                                                        | AnsweredIsStored       |                 |       |
-| browser-mutant-new-id           | a repeated change gets a new ID                                                                            | RepeatIsOneChange      |                 |       |
-| browser-mutant-closed-keeps-all | a closed copy keeps every entry                                                                            | ClosedHoldsOwnChanges  |                 |       |
-| browser-mutant-late-fills       | an answer fills a closed copy                                                                              | ClosedHoldsOwnChanges  |                 |       |
-| browser-mutant-registers-anyone | the key belongs to whoever is signed in                                                                    | OwnNameAlone           |                 |       |
-| browser-mutant-tells-nobody     | the other tabs hear of no end                                                                              | ShowsOnePerson         |                 |       |
-| browser-mutant-old-answer       | an answer about the session counts after a sign-out                                                        | SignOutHolds           |                 |       |
-| browser-mutant-copy-first       | the copy goes before the session ends                                                                      | ShowsOnePerson         |                 |       |
-| browser-mutant-stores-on        | the worker stores a change while the session ends                                                          | AnsweredIsStored       |                 |       |
-| browser-mutant-names-nobody     | the sign-out ends any session                                                                              | EndsOwnSession         |                 |       |
-| browser-witness-takes-over      | a second worker meets a stored change                                                                      | NeverTakesOver         |                 |       |
-| browser-witness-two-people      | two tabs show two people                                                                                   | NeverTwoPeople         |                 |       |
-| browser-witness-closed-waiting  | a change waits while another person is signed in                                                           | NeverClosedWaiting     |                 |       |
-| browser-witness-stale-answer    | an answer from before the sign-out                                                                         | NeverStaleAnswer       |                 |       |
-| browser-witness-halfway         | a session that is over beside an open copy                                                                 | NeverHalfway           |                 |       |
-| browser-witness-meets-other     | a sign-out while another person is signed in                                                               | NeverMeetsOther        |                 |       |
+| Model                              | Shape                                                                                                      | Expected and got         | Distinct states | Depth |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------ | --------------- | ----- |
+| lost-answers                       | 2 lost or failed steps, 3 writes                                                                           | pass                     | 36,268          | 34    |
+| two-computers                      | 2 computers, 2 containers, a browser                                                                       | pass                     | 574,068         | 41    |
+| fields                             | 2 computers change 2 fields of one entry                                                                   | pass                     | 125,727         | 37    |
+| author                             | only the author may change an entry, so changes get refused                                                | pass                     | 233,666         | 36    |
+| bad-value                          | a value that the table cannot take, with a later change under way                                          | pass                     | 13,205          | 29    |
+| two-syncs                          | 2 syncs side by side, 2 entries, answers of one entry                                                      | pass                     | 471,810         | 37    |
+| two-syncs-fail                     | 2 syncs side by side and a failed step                                                                     | pass                     | 142,576         | 37    |
+| late-commit                        | 3 browser writes in 2 containers, one with a slow clock, late commits, cut answers                         | pass                     | 545,809         | 24    |
+| late-commit-keys                   | the same with 3 entries                                                                                    | pass                     | 1,845,872       | 24    |
+| fast-mark                          | the same with a computer whose clock runs ahead within the limit                                           | pass                     | 52,031          | 24    |
+| split-judge                        | a judgment whose commit meets another container's write                                                    | pass                     | 717,920         | 43    |
+| tables                             | 2 tables, one loses its mark                                                                               | pass                     | 17,894          | 27    |
+| tables-cut                         | 2 tables, 3 entries, answers of one entry                                                                  | pass                     | 15,123          | 28    |
+| access                             | a person loses the app and gets the app back, a failed step                                                | pass                     | 52,725          | 38    |
+| reinstall                          | the app is reinstalled in the cloud, a failed step                                                         | pass                     | 44,063          | 37    |
+| reinstall-two-syncs                | the same reinstall beside a second sync                                                                    | pass                     | 59,167          | 35    |
+| update                             | the app is updated on the computer beside a second sync                                                    | pass                     | 426,506         | 46    |
+| own-rows                           | own rows fill the first answer                                                                             | pass                     | 19,988          | 37    |
+| fast-clock                         | 2 computers, one clock beyond the limit                                                                    | pass                     | 434,396         | 42    |
+| fast-lost                          | the same clock and a failed step, before the first time gets acceptable                                    | pass                     | 10,048          | 29    |
+| fields-two-syncs                   | 2 syncs side by side, 2 fields, a failed step                                                              | pass                     | 6,670,620       | 52    |
+| two-computers-fail                 | the same with a failed step                                                                                | pass                     | 21,260,054      | 48    |
+| world                              | 2 tables, and a failed step, an update, a reinstall, a lost mark and 2 changes of the right in one history | pass                     | 3,176,779       | 37    |
+| own-rounds                         | 3 requests for own rows, of which some push                                                                | pass                     | 313,638         | 43    |
+| many-changes                       | requests that hold one change of 3                                                                         | pass                     | 89,744          | 44    |
+| no-room                            | answers with room for one change or entry                                                                  | pass                     | 87,926          | 35    |
+| restart                            | 2 restarts and a failed step                                                                               | pass                     | 206,852         | 47    |
+| settle-endless                     | the same, and the own rows never end (also `EntriesTravel`)                                                | pass                     | 3,431           | 26    |
+| settle                             | 2 computers and a browser                                                                                  | pass                     | 4,767           | 27    |
+| settle-syncs                       | 2 syncs side by side, cut answers                                                                          | pass                     | 37,248          | 31    |
+| settle-access                      | a person loses the app and gets the app back                                                               | pass                     | 9,016           | 32    |
+| settle-marks                       | a table loses its mark, a reinstall in the cloud                                                           | pass                     | 386             | 22    |
+| settle-restart                     | a restart and a failed step                                                                                | pass                     | 7,807           | 27    |
+| settle-world                       | a lost right, a lost mark, a reinstall and a restart                                                       | pass                     | 57,158          | 36    |
+| settle-fast                        | a clock beyond the limit                                                                                   | pass                     | 733             | 25    |
+| settle-own-rows                    | own rows fill the first answer                                                                             | pass                     | 9,925           | 34    |
+| finding-fast-repeat                | finding 2                                                                                                  | RepeatChangesNothing     |                 |       |
+| finding-fast-way-back              | finding 1                                                                                                  | NoWayBack                |                 |       |
+| finding-mark-returns               | finding 3                                                                                                  | NoEntrySkipped           |                 |       |
+| finding-late-refusal               | finding 4                                                                                                  | NoWaitingLost            |                 |       |
+| finding-loop-clock                 | finding 5, a clock beyond the limit                                                                        | LoopEndsWithItsStart     |                 |       |
+| finding-loop-many                  | finding 5, more changes than a request holds                                                               | LoopEndsWithItsStart     |                 |       |
+| finding-loop-later                 | finding 5, a change that the cloud puts off                                                                | LoopEndsWithItsStart     |                 |       |
+| mutant-one-time                    | the position is one highest time                                                                           | NoEntrySkipped           |                 |       |
+| mutant-floor-now                   | the floor of the position is the cloud's clock                                                             | NoEntrySkipped           |                 |       |
+| mutant-cut-ignored                 | the floor ignores that an answer was cut                                                                   | NoEntrySkipped           |                 |       |
+| mutant-no-overtaken                | an overtaken answer still counts                                                                           | NoEntrySkipped           |                 |       |
+| mutant-overtaken-ends              | an overtaken answer ends its sync                                                                          | SyncBringsAll            |                 |       |
+| mutant-moves-only                  | a full first answer ends the sync                                                                          | SyncBringsAll            |                 |       |
+| mutant-ends-all                    | an answer ends a later change of the same field too                                                        | NoWaitingLost            |                 |       |
+| mutant-no-condition                | a commit does not check the entry that it read                                                             | NoAcceptedLost           |                 |       |
+| mutant-arrival-time                | a change counts from its arrival                                                                           | RepeatChangesNothing     |                 |       |
+| mutant-silence-ends                | a cloud without an entry for the app ends the copy                                                         | NoWaitingLost            |                 |       |
+| mutant-stale-refusal               | a remembered refusal counts                                                                                | NoWaitingLost            |                 |       |
+| mutant-refusal-ignored             | a refusal ends no copy                                                                                     | NoCopyWithoutTheApp      |                 |       |
+| mutant-refused-stays               | a refused value stays in the entry                                                                         | RefusedLeaves            |                 |       |
+| mutant-clock-now                   | the cloud gives its own time, not one after the entry                                                      | NoWayBack                |                 |       |
+| mutant-rest-forgotten              | the computer forgets changes beyond the size of a request                                                  | SyncBringsAll            |                 |       |
+| mutant-room-silent                 | the cloud does not say that an answer had no room                                                          | SyncBringsAll            |                 |       |
+| mutant-folds-away                  | a write during a sync starts none                                                                          | NoWriteForgotten         |                 |       |
+| mutant-restart-forgets             | a restart starts no sync                                                                                   | NoWriteForgotten         |                 |       |
+| before-long-sync                   | the simpler rule: only the first request carries the shared part                                           | EntriesTravel            |                 |       |
+| before-loop                        | the simpler rule: the loop ends when nothing waits                                                         | NoLoopForLaterWrites     |                 |       |
+| witness-refused                    | a refusal reaches the list                                                                                 | NeverRefused             |                 |       |
+| witness-overtaken                  | a later answer overtakes one                                                                               | NeverOvertaken           |                 |       |
+| witness-reinstall                  | an answer of silence meets a waiting change                                                                | NeverSilent              |                 |       |
+| witness-given-time                 | the cloud gives a time                                                                                     | NeverGivenTime           |                 |       |
+| witness-repeated                   | a change arrives twice                                                                                     | NeverRepeated            |                 |       |
+| witness-conflict                   | two writers meet                                                                                           | NeverConflict            |                 |       |
+| sign-out                           | 2 ends of a sign-in, a failed step                                                                         | pass                     | 166,733         | 43    |
+| sign-out-two-syncs                 | the end of a sign-in beside 2 syncs                                                                        | pass                     | 726,063         | 48    |
+| sign-out-access                    | the end of a sign-in, and a right that goes and comes back                                                 | pass                     | 57,206          | 34    |
+| sign-out-author                    | 2 computers with refused changes, and the end of a sign-in                                                 | pass                     | 176,720         | 43    |
+| deleted                            | the data is deleted in a reinstall                                                                         | pass                     | 10,102          | 34    |
+| deleted-keys                       | the same with 2 entries                                                                                    | pass                     | 54,104          | 34    |
+| deleted-fields                     | the same with 2 fields                                                                                     | pass                     | 25,743          | 34    |
+| deleted-cut                        | the same with 2 tables, 3 entries, answers of one entry                                                    | pass                     | 265,033         | 36    |
+| deleted-update                     | the same, and an update of the app on the computer                                                         | pass                     | 6,879           | 29    |
+| deleted-computers                  | the same with 2 computers                                                                                  | pass                     | 121,965         | 36    |
+| deleted-many                       | the same with more changes than a request holds                                                            | pass                     | 16,056          | 34    |
+| deleted-sign-out                   | the same, and the end of a sign-in                                                                         | pass                     | 68,632          | 44    |
+| deleted-fail                       | the same with a failed step, without the rule of finding 6                                                 | pass                     | 24,940          | 31    |
+| later-field                        | a change with a field that the cloud does not know yet                                                     | pass                     | 118,820         | 41    |
+| later-many                         | 2 such changes before another one, requests of one change                                                  | pass                     | 8,836           | 42    |
+| later-no-room                      | such a change, answers with room for one                                                                   | pass                     | 12,546          | 41    |
+| deleted-world                      | deleted data, an update, a sign-out, 2 changes of the right and a failed step                              | pass                     | 2,365,252       | 43    |
+| settle-sign-out                    | the end of a sign-in and a failed step                                                                     | pass                     | 10,122          | 29    |
+| settle-deleted                     | the data is deleted in a reinstall                                                                         | pass                     | 1,950           | 28    |
+| settle-later                       | a field that the cloud knows only after its update                                                         | pass                     | 480             | 29    |
+| finding-late-addition              | finding 6                                                                                                  | NoDeletedEntryReturns    |                 |       |
+| mutant-data-ignored                | the computer ignores the ID of the data                                                                    | NoDeletedEntryShown      |                 |       |
+| mutant-mark-alone                  | the cloud alone compares the ID                                                                            | NoDeletedEntryShown      |                 |       |
+| mutant-data-drops-waiting          | deleted data takes waiting changes along                                                                   | NoWaitingLost            |                 |       |
+| mutant-old-mark                    | the computer keeps the mark of the deleted data                                                            | ReloadsOnce              |                 |       |
+| mutant-random-id                   | data without an ID gets a random one in each answer                                                        | ReloadsOnce              |                 |       |
+| mutant-drop-first                  | the tables go before the ID changes                                                                        | ShowsTheTruth            |                 |       |
+| mutant-sign-out-drops-waiting      | the end of a sign-in deletes waiting changes                                                               | NoWaitingLost            |                 |       |
+| mutant-sign-out-leaves             | the end of a sign-in deletes nothing                                                                       | ClosedHoldsOwnChanges    |                 |       |
+| mutant-late-fills                  | an answer fills a closed copy                                                                              | ClosedHoldsOwnChanges    |                 |       |
+| mutant-later-first                 | a change that was put off stays in front                                                                   | SyncBringsAll            |                 |       |
+| mutant-later-ends                  | the sync ends before each change had one try                                                               | SyncBringsAll            |                 |       |
+| sets-leave                         | 2 sets, the person leaves and joins                                                                        | pass                     | 20,147          | 28    |
+| sets-two-syncs                     | the same with 2 syncs side by side                                                                         | pass                     | 1,173,912       | 46    |
+| sets-fail                          | 3 rights, with a lost answer                                                                               | pass                     | 181,452         | 32    |
+| sets-app                           | 2 sets, and the app goes and comes back                                                                    | pass                     | 27,282          | 29    |
+| sets-rights                        | 3 changes of a right                                                                                       | pass                     | 429,382         | 33    |
+| sets-room                          | room for 1 change and 1 entry, 3 rights                                                                    | pass                     | 126,168         | 28    |
+| sets-later                         | the same, and the cloud puts the changes of one set off                                                    | pass                     | 6,642           | 31    |
+| sets-settle                        | the same room, rights and the app change                                                                   | pass                     | 301,006         | 33    |
+| sets-mutant-one-ends-all           | one lost set ends all copies                                                                               | OtherSetStays            |                 |       |
+| sets-mutant-one-id                 | the ID of one copy stands for all                                                                          | NoWaitingLost            |                 |       |
+| sets-mutant-loss-ignored           | a lost set ends no copy                                                                                    | LostSetLeaves            |                 |       |
+| sets-mutant-no-overtaken           | an overtaken answer still counts                                                                           | NoEntrySkipped           |                 |       |
+| sets-mutant-first-fills            | the first set uses the room up, and the request says that nothing waits                                    | EverySetGetsItsTurn      |                 |       |
+| sets-mutant-tried-entry            | the name of a put-off change lacks its set                                                                 | EverySetGetsItsTurn      |                 |       |
+| sets-mutant-list-ignored           | a set without a copy starts none                                                                           | EverySetGetsItsTurn      |                 |       |
+| sets-mutant-loss-stands-still      | a lost set does not count as progress                                                                      | EverySetGetsItsTurn      |                 |       |
+| sets-mutant-newer-stands-still     | a refusal beside a newer change does not count as progress                                                 | EverySetGetsItsTurn      |                 |       |
+| sets-mutant-end-keeps-mark         | the position outlives the copy                                                                             | NoEntrySkipped           |                 |       |
+| sets-mutant-end-keeps-waiting      | the waiting change outlives the copy                                                                       | GoneStaysGone            |                 |       |
+| sets-mutant-trusts-copy            | the cloud judges by the right that the copy names                                                          | NoChangeBeyondTheRight   |                 |       |
+| sets-mutant-silent-refusal         | a change without a right goes without a word                                                               | RefusalTold              |                 |       |
+| sets-mutant-repeat-refused         | a change that the cloud had taken counts as refused when it arrives again                                  | ToldOnlyOfLoss           |                 |       |
+| sets-mutant-right-news             | the right comes only beside news                                                                           | RightArrives             |                 |       |
+| sets-witness-refused               | the cloud refuses a change                                                                                 | NeverRefused             |                 |       |
+| sets-witness-requests              | a sync needs several requests                                                                              | NeverSeveralRequests     |                 |       |
+| sets-witness-both                  | one request carries changes of 2 sets                                                                      | NeverBoth                |                 |       |
+| sets-witness-comes-back            | a set comes back after a change left with it                                                               | NeverComesBack           |                 |       |
+| sets-witness-between               | a right changes between the cloud's read and its judgment                                                  | NeverBetween             |                 |       |
+| sign-out-keys                      | 2 entries, the end of a sign-in, a failed step                                                             | pass                     | 349,270         | 37    |
+| sign-out-deleted-keys              | 2 entries, the end of a sign-in, deleted data                                                              | pass                     | 37,437          | 34    |
+| gone                               | an entry gets deleted, 4 writes                                                                            | pass                     | 7,526           | 32    |
+| gone-fail                          | the same with a failed step                                                                                | pass                     | 12,422          | 29    |
+| gone-fields                        | 2 fields, a deletion and a failed step                                                                     | pass                     | 368,281         | 35    |
+| gone-two                           | 2 devices, and one deletes the entry                                                                       | pass                     | 48,122          | 41    |
+| gone-author                        | the same with the rule "author"                                                                            | pass                     | 29,068          | 33    |
+| gone-syncs                         | a deletion beside 2 syncs                                                                                  | pass                     | 122,227         | 37    |
+| gone-split                         | a deletion while another container judges                                                                  | pass                     | 12,470          | 27    |
+| gone-fast                          | a deletion and a clock that runs ahead                                                                     | pass                     | 7,336           | 27    |
+| gone-sign-out                      | a deletion and the end of a sign-in                                                                        | pass                     | 6,164           | 28    |
+| settle-gone                        | an entry gets deleted                                                                                      | pass                     | 983             | 22    |
+| mutant-closed-keeps-all            | a closed copy keeps every entry                                                                            | ClosedHoldsOwnChanges    |                 |       |
+| mutant-closed-keeps-mark           | a closed copy keeps its position                                                                           | NoEntrySkipped           |                 |       |
+| mutant-closed-drops-list           | a closed copy loses the list of refused changes                                                            | RefusalTold              |                 |       |
+| mutant-deleted-kept                | a change of a deleted entry counts as kept                                                                 | NoSilentDeletion         |                 |       |
+| mutant-deleted-all                 | a repeated change of a deleted entry counts as refused                                                     | ToldOnlyOfLoss           |                 |       |
+| witness-told-of-deletion           | a person hears of a deletion                                                                               | NeverToldOfDeletion      |                 |       |
+| witness-deleted-repeat             | a change arrives again after the deletion                                                                  | NeverDeletedRepeat       |                 |       |
+| witness-closed-others              | a closed copy lacks an entry of the cloud                                                                  | NeverClosedWithOthers    |                 |       |
+| witness-closed-list                | a closed copy holds a refused change                                                                       | NeverClosedWithList      |                 |       |
+| browser-tabs                       | 2 tabs, 3 changes, tabs that end                                                                           | pass                     | 1,208,574       | 33    |
+| browser-sign-out                   | a sign-out with a waiting change, 2 people, lost answers                                                   | pass                     | 1,593,036       | 38    |
+| browser-sign-out-ends              | 2 tabs end, also during the sign-out                                                                       | pass                     | 947,169         | 37    |
+| browser-sign-out-again             | 1 tab, 2 sign-outs, 2 sign-ins, a session that runs out                                                    | pass                     | 3,587,613       | 52    |
+| browser-two-outs                   | 2 tabs, 2 sign-outs, 2 sign-ins                                                                            | pass                     | 4,700,700       | 57    |
+| browser-people                     | 2 people, and a session that runs out                                                                      | pass                     | 163,120         | 38    |
+| browser-people-return              | 1 tab, a person who returns, and a forgotten key                                                           | pass                     | 374,715         | 41    |
+| browser-mutant-no-lock             | a second tab opens the copy                                                                                | OneWriter                |                 |       |
+| browser-mutant-answers-early       | the worker answers before it stores                                                                        | AnsweredIsStored         |                 |       |
+| browser-mutant-new-id              | a repeated change gets a new ID                                                                            | RepeatIsOneChange        |                 |       |
+| browser-mutant-closed-keeps-all    | a closed copy keeps every entry                                                                            | ClosedHoldsOwnChanges    |                 |       |
+| browser-mutant-late-fills          | an answer fills a closed copy                                                                              | ClosedHoldsOwnChanges    |                 |       |
+| browser-mutant-registers-anyone    | the key belongs to whoever is signed in                                                                    | OwnNameAlone             |                 |       |
+| browser-mutant-tells-nobody        | the other tabs hear of no end                                                                              | ShowsOnePerson           |                 |       |
+| browser-mutant-old-answer          | an answer about the session counts after a sign-out                                                        | SignOutHolds             |                 |       |
+| browser-mutant-copy-first          | the copy goes before the session ends                                                                      | ShowsOnePerson           |                 |       |
+| browser-mutant-stores-on           | the worker stores a change while the session ends                                                          | AnsweredIsStored         |                 |       |
+| browser-mutant-names-nobody        | the sign-out ends any session                                                                              | EndsOwnSession           |                 |       |
+| browser-witness-takes-over         | a second worker meets a stored change                                                                      | NeverTakesOver           |                 |       |
+| browser-witness-two-people         | two tabs show two people                                                                                   | NeverTwoPeople           |                 |       |
+| browser-witness-closed-waiting     | a change waits while another person is signed in                                                           | NeverClosedWaiting       |                 |       |
+| browser-witness-stale-answer       | an answer from before the sign-out                                                                         | NeverStaleAnswer         |                 |       |
+| browser-witness-halfway            | a session that is over beside an open copy                                                                 | NeverHalfway             |                 |       |
+| browser-witness-meets-other        | a sign-out while another person is signed in                                                               | NeverMeetsOther          |                 |       |
+| ends-refusals                      | 2 groups, 2 lost rights, a lost group, 2 sign-outs, an answer that fails to land, a lost answer            | pass                     | 554,048         | 30    |
+| ends-outage                        | 2 outages, a lost right, a lost answer, 2 sign-outs                                                        | pass                     | 48,531          | 28    |
+| ends-session                       | a session that runs out, a sign-in of either person, a lost answer, 2 sign-outs                            | pass                     | 87,816          | 27    |
+| ends-outage-session                | an outage beside a session that ends and a sign-in                                                         | pass                     | 9,087           | 19    |
+| ends-bad                           | 2 answers that fail to land, a lost group, a session that runs out                                         | pass                     | 718,816         | 30    |
+| ends-full-disk                     | a removal that fails on a full disk, a session that runs out                                               | pass                     | 118,389         | 26    |
+| ends-restart                       | the same, and a worker that ends at any moment                                                             | pass                     | 890,596         | 31    |
+| ends-settle                        | a person who insists on the sign-out, with a waiting change and an outage that ends                        | pass                     | 7,297           | 24    |
+| ends-settle-silent                 | the same, and the outage never ends                                                                        | pass                     | 24,238          | 28    |
+| ends-settle-lost                   | a lost group, a full disk, a session that runs out and a restart                                           | pass                     | 12,128          | 22    |
+| ends-settle-close                  | a session that ends, an outage and a lost answer                                                           | pass                     | 6,015           | 19    |
+| ends-mutant-stops-offline          | a sign-out stops after a sync without an answer                                                            | SignOutEnds              |                 |       |
+| ends-mutant-asks-nothing           | a sign-out during an outage names no waiting change, so nobody can agree                                   | SignOutEnds              |                 |       |
+| ends-mutant-cloud-ends             | a 401 of the cloud ends a session that the app's server has just confirmed                                 | OutageEndsNothing        |                 |       |
+| ends-mutant-reads-no-name          | a sign-out during an outage ignores whom the token names                                                   | EndsOwnSession           |                 |       |
+| ends-mutant-forgets-loss           | a sign-out counts the waiting changes alone                                                                | NoSilentLoss             |                 |       |
+| ends-mutant-counts-no-older        | a sign-out passes over a change that stood on the list before                                              | NoSilentLoss             |                 |       |
+| ends-mutant-counts-loss            | a sign-out compares the lengths of the lists before and after its sync                                     | NoSilentLoss             |                 |       |
+| ends-mutant-outage-ends            | the app's server calls a session ended during an outage                                                    | OutageEndsNothing        |                 |       |
+| ends-mutant-failure-takes-all      | an answer that ends a group and fails to land takes the whole copy                                         | NoSilentLoss             |                 |       |
+| ends-mutant-names-take-all         | the same only for a name that the browser cannot store                                                     | NoSilentLoss             |                 |       |
+| ends-mutant-lost-stays             | a lost group stays when the answer fails to land                                                           | LostGroupLeaves          |                 |       |
+| ends-witness-names-loss            | a sign-out names a refused change                                                                          | NeverNamesLoss           |                 |       |
+| ends-witness-older-list            | an older refused change goes while a new one comes                                                         | NeverOlderListGoes       |                 |       |
+| ends-witness-restarts-before-going | a worker ends between a failed removal and the deletion of the copy                                        | NeverRestartsBeforeGoing |                 |       |
+| ends-witness-silent-cloud          | the cloud cannot check a session that goes on                                                              | NeverSilentCloud         |                 |       |
+| ends-witness-out-in-silence        | a person signs out during an outage                                                                        | NeverOutInSilence        |                 |       |
+| ends-witness-open-in-silence       | a sync gets its answer during an outage                                                                    | NeverOpenInSilence       |                 |       |
+| ends-witness-fails-beside-loss     | a change waits after an answer that ended another group failed to land                                     | NeverFailsBesideLoss     |                 |       |
+| ends-witness-closed-waiting        | a closed copy holds a waiting and a refused change                                                         | NeverClosedWithWaiting   |                 |       |
 
 ## Action-to-code map
 
@@ -335,6 +396,9 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | `RenewData`, `DropTables`                        | "Delete data" in `admin-installer/src/dsql-ddl.ts`                                                                                                                                                                            |
 | `UpdateApp`                                      | `reloadSharedCopies` in `storage-sqlite/src/app-syncable/namespace.ts`                                                                                                                                                        |
 | `SignOutBegins`, `SessionEnds`, `CopyGoes`       | `wipe` in `app-client/src/browser/serve.ts`, and `endSession` in `sign-out.ts`                                                                                                                                                |
+| `Registers`, `Asks`, `Probe`                     | `syncOnce` and `register` in `app-client/src/browser/serve.ts`, `createSessionRoutes` in `auth/routes.ts`, and `verifyBrowserKey` in `cloud-data-server/src/api-handler.ts`                                                   |
+| `Lands`, `AllGoes`                               | `take` in `app-client/src/browser/shared-copy.ts`, and `removeCopy` in `serve.ts`                                                                                                                                             |
+| `ClosesList`, `Decides`                          | the address `refused` in `shared-copy.ts`, and `wipe` in `serve.ts`                                                                                                                                                           |
 
 Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app while a request is under way, and for two data servers on one folder.
 
@@ -349,6 +413,7 @@ Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app whil
 - A field that an app's update adds. The model loads every entry again and does not look at new columns.
 - An older cloud or an older computer, and a cloud restored from a backup. An older cloud names no data, and the computer then compares nothing. `NewWrites` covers a field that the cloud does not know yet.
 - A second person in `SharedCopy.tla`, which the browser models add, and "Delete data" on the device. The end of the sign-in is one action, by a refused renewal. `BrowserCopy.tla` holds the sign-out by the person, which deletes the whole copy. In the code, a full disk can hold the removal of the entries up. The copy is closed meanwhile, and a sign-in before the removal opens it again.
+- In `CopyEnds.tla`: the order of tabs, a late answer about the session, a removal that fails at a sign-out, the first load of a group, and a change that another tab makes between the sign-out's question and the person's agreement.
 - The author of an entry and deletions in `SharedSets.tla`, where each set has one entry and the later change wins.
 - An uninstall on the computer that lasts. The model lets the app write in each state in which the copy is open.
 - A first phase that pushes own rows for ever. `EntriesTravel` assumes that such requests end.
