@@ -320,12 +320,9 @@ onAdd("add-todo", "todos", (data) => ({ title: data.get("title"), done: false })
 
 function showWaiting(): void {
   const waiting = copy.pendingChanges();
-  byId("waiting").textContent =
-    waiting === 0
-      ? ""
-      : waiting === 1
-        ? "1 entry waits to sync."
-        : `${waiting} entries wait to sync.`;
+  const count = waiting === 1 ? "1 entry waits to sync." : `${waiting} entries wait to sync.`;
+  const risk = copy.persisted ? "" : " Connect soon, because this browser may delete its storage.";
+  byId("waiting").textContent = waiting === 0 ? "" : count + risk;
   if (copy.status === "signed-out") void signIn();
 }
 copy.onChange(showWaiting);

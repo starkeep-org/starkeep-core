@@ -2077,7 +2077,8 @@ asks the browser to keep it and reports the answer in `data.persisted`. Safari
 may delete a site's data after seven days without a visit, together with the
 worker and its kept files; an app added to the home screen on an iPhone keeps
 its data. Tell iPhone members to add the app to the home screen, and keep the
-waiting count visible.
+waiting count visible. While a change waits and `data.persisted` is false, ask the
+member to connect soon.
 
 **Own address or shared address.** Every app on the shared address shares one
 browser origin, so any app there can read another app's copy, and the install
