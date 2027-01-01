@@ -364,6 +364,9 @@ async function syncOnce(): Promise<SyncOutcome> {
   const current = open;
   const { node } = current;
   if (syncing) return syncing;
+  const hadKey = Boolean(current.key.keyId);
+  /** Whether the app's server confirmed the session in this sync, by a registration. */
+  let confirmed = false;
   const round = async (): Promise<SyncOutcome> => {
     try {
       // A key with no id registers first, as on the first round of a copy
@@ -371,6 +374,7 @@ async function syncOnce(): Promise<SyncOutcome> {
       if (!current.key.keyId) {
         const registered = await register(current);
         if (registered !== "registered") return registered;
+        confirmed = true;
       }
       const round = await syncBothChannels(node, ownPending(node));
       const { sent, complete, driveError, sharedError } = round;
@@ -385,15 +389,22 @@ async function syncOnce(): Promise<SyncOutcome> {
   };
   syncing = (async () => {
     try {
-      const fresh = !current.key.keyId;
-      const outcome = await round();
+      let outcome = await round();
       // The cloud forgets a key no exchange used for 30 days (ACCESS-245), and
       // answers 401; registering it again renews it. A key this round just
       // registered, or failed to, needs no second try.
-      if (outcome !== "signed-out" || fresh) return await ended(current, outcome);
-      const again = await register(current).catch(outcomeOf);
-      if (again !== "registered") return await ended(current, again);
-      return await ended(current, await round());
+      if (outcome === "signed-out" && hadKey) {
+        const again = await register(current).catch(outcomeOf);
+        if (again === "registered") {
+          confirmed = true;
+          outcome = await round();
+        } else outcome = again;
+      }
+      // Only the app's server says that a session ended. It has just confirmed this one,
+      // so a 401 has another reason, such as a server of the cloud that cannot read the
+      // sign-in service's keys, and the next sync asks again (ACCESS-1248).
+      if (outcome === "signed-out" && confirmed) outcome = "failed";
+      return await ended(current, outcome);
     } finally {
       syncing = null;
       // An answer can end a waiting change without another difference.
