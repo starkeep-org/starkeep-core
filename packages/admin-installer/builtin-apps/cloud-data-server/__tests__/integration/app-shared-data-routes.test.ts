@@ -7,7 +7,6 @@
  * What two requests at the same moment do is in `app-shared-entries.test.ts` of
  * `storage-aurora-dsql`, because PGlite has one connection.
  */
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
@@ -29,7 +28,6 @@ import {
   EVERYONE_SET_ID,
   SHARED_ENTRY_MAX_BYTES,
   deserializeHLC,
-  mobileSignedMessage,
   serializeHLC,
   sharedEntryBytes,
   type SharedExchangeAnswer,
@@ -43,6 +41,7 @@ import {
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { __resetAccountAppsForTests } from "../../src/account-apps.js";
+import { ORIGIN_SECRET, registerBrowser } from "../browser-key-fixture.js";
 import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
 import { PUSH_ENV } from "../notice-harness.js";
 import { SYNC_HEADERS } from "../sync-headers.js";
@@ -116,7 +115,6 @@ const cluster = {
 
 const APP = "league";
 const DEVICE_CLIENT = "test-device-client";
-const ORIGIN_SECRET = "o".repeat(40);
 const CLOUD = "https://cloud.execute-api.test";
 /** Sam and Kim use the app, and Ada administers the cloud and uses the app, too. */
 const PEOPLE = {
@@ -702,37 +700,8 @@ const deviceToken = (id: PersonName) =>
   mintTestUserToken({ sub: id, aud: DEVICE_CLIENT, "cognito:groups": PEOPLE[id].groups });
 
 /** A person's browser, with its registered key for an app and the cookie of the session. */
-async function browserOf(id: PersonName, app = APP) {
-  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const spki = publicKey.export({ type: "spki", format: "der" });
-  const keyId = createHash("sha256").update(spki).digest("hex");
-  const now = Date.now();
-  await state.pg.query(
-    `INSERT INTO platform.browser_keys (key_id, user_id, app_id, public_key, created_at_ms, last_used_at_ms)
-     VALUES ($1, $2, $3, $4, $5, $5)`,
-    [keyId, id, app, spki.toString("base64"), now],
-  );
-  return {
-    async headers(body: string, appId: string, channel = appId): Promise<Record<string, string>> {
-      const ts = Date.now();
-      const message = mobileSignedMessage(channel, "POST", "/sync/exchange", ts, Buffer.from(body));
-      return {
-        "x-starkeep-browser-key-id": keyId,
-        "x-starkeep-key-sig": sign("sha256", message, {
-          key: privateKey,
-          dsaEncoding: "ieee-p1363",
-        }).toString("base64"),
-        "x-starkeep-app-ts": String(ts),
-        "x-starkeep-host-mode": "shared",
-        "x-starkeep-origin": ORIGIN_SECRET,
-        "sec-fetch-site": "same-origin",
-        "sec-fetch-mode": "cors",
-        cookie: `sk_token=${callers[id].userToken}`,
-        ...(channel === appId ? {} : { "x-starkeep-sync-channel": channel }),
-      };
-    },
-  };
-}
+const browserOf = (id: PersonName, app = APP) =>
+  registerBrowser(state.pg, { personId: id, appId: app, token: callers[id].userToken });
 
 /** The app with both shared tables marked for a browser's copy, unless `tables` say otherwise. */
 const MARKED = [shared("results", "author", true), shared("todos", "everyone", true)];
@@ -846,10 +815,11 @@ describe("the exchange of a browser's copy", () => {
 
   describe("asks for the names", () => {
     const asking = (ids: unknown, ...changes: unknown[]) => ({
-      sets: [{ ...part(...changes).sets[0]!, people: { ids } }],
+      ...part(...changes),
+      people: { ids },
     });
     const namesIn = (answer: Answer | undefined) =>
-      (answer!.sets![0] as { people?: { users: object[]; authors: object[] } }).people;
+      (answer as { people?: { users: object[]; authors: object[] } }).people;
 
     it("and gets the ones that the browser shows", async () => {
       await add("leo", "todos", { id: "1", title: "Leo's" });
@@ -984,7 +954,7 @@ describe("the exchange of a browser's copy", () => {
     await add("kim", "todos", { id: "1", title: "Buy milk" });
     const sent = part(change("todos", "1", { title: "Buy bread" }));
     for (const pattern of [
-      /^select "shared_tables_json"/,
+      /^select \* from .*"app_syncable_namespaces"/,
       /^select \* from "app_data"\."league___starkeep_set_todos".*"updated_at" >/,
     ]) {
       failing = pattern;

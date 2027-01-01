@@ -1519,6 +1519,8 @@ const belowSet = (subPath: string) =>
 const BEYOND_THE_SET =
   /"common_data"|"public_sharing"|"access_grants"|"planner__(?!_starkeep_set_|_starkeep_shared_files|_starkeep_node_watermarks)/;
 const SET_READ = /"shared_tables_json"|"shared_files_enabled"/;
+/** How a sync reads which tables have a copy in browsers. */
+const ALL_LISTS = /^select \* from "platform"\."app_syncable_namespaces"/;
 const OUR_FILES = "apps/planner/set-everyone/syncable/";
 
 /**
@@ -1648,11 +1650,16 @@ describe("a route of an app, below the address of the set of all users", () => {
       actAs("member");
       // The person's own library is empty. Each door scripts its own proof.
       db.on(/^(?!.*"(browser_keys|jobs|grants)")/s, []);
+      const [table] = JSON.parse(SHARED_TABLES) as object[];
+      const marked = JSON.stringify([{ ...table, in: "groups", offline: true }]);
+      db.on(ALL_LISTS, [{ shared_tables_json: "[]", group_tables_json: marked }]);
       const res = await door.send({ method: "POST", subPath: "/sync/exchange", body });
       expect(res.statusCode, `${name}: ${res.body}`).toBe(200);
       const opens = name === "a browser copy on its own channel";
       expect("shared" in (JSON.parse(res.body) as object), name).toBe(opens);
-      expect(db.calls(SET_READ).length > 0, name).toBe(opens);
+      for (const read of [ALL_LISTS, LISTS]) {
+        expect(db.calls(read).length > 0, `${name}: ${read}`).toBe(opens);
+      }
     }
   });
 

@@ -142,7 +142,9 @@ export function createSharedCopyOfBrowser(options: {
     { method, search, body }: OfflineRequest,
   ): Promise<OfflineAnswer | null> {
     const view = entriesOf(setId);
-    if (!view || !getSharedNamespace(db, appId)?.tableNames.includes(table)) return null;
+    const held = getSharedNamespace(db, appId)?.tables?.find(({ name }) => name === table);
+    // A table belongs to groups or to all users, and the cloud knows it at no other address.
+    if (!view || !held || (held.in === "groups") !== (setId !== EVERYONE_SET_ID)) return null;
     const query = new URLSearchParams(search);
     return refusing(async () => {
       const answer = await answerRowRequest(view, table, { method, query, body: body || "{}" });

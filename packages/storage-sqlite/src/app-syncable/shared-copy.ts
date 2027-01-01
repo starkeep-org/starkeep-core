@@ -168,7 +168,9 @@ export function createSharedCopyTables(
   appId: string,
   tables: readonly (DeclaredSharedTable & Pick<SyncableTableDeclaration, "indexes">)[],
 ): void {
-  const marked = tables.filter((table) => table.offline === true).map(sharedTableToCreate);
+  const marked = tables
+    .filter((table) => table.offline === true)
+    .map((table) => ({ ...sharedTableToCreate(table), name: sharedTableStoredAs(table.name) }));
   createAppSyncableTables(
     db,
     appId,

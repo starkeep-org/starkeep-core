@@ -23,12 +23,13 @@ import { runAppInstallDdl, runAppUninstallDdl } from "../../../src/dsql-ddl.js";
 import { initializeCloudSchema } from "../../../src/dsql-schema-init.js";
 import { __resetAccountAppsForTests } from "../src/account-apps.js";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
+import { ORIGIN_SECRET, registerBrowser } from "./browser-key-fixture.js";
 import { BUCKET, createFakeS3 } from "./fake-s3.js";
 import { PUSH_ENV } from "./notice-harness.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
 
-const CLOUD = "https://cloud.execute-api.test";
+export const CLOUD = "https://cloud.execute-api.test";
 const CLUSTER = {
   hostname: "fake.dsql.us-east-1.on.aws",
   region: "us-east-1",
@@ -74,6 +75,7 @@ export async function openLocalCloud<P extends string>(
     AWS_ACCESS_KEY_ID: "AKIAFAKE",
     AWS_SECRET_ACCESS_KEY: "fake-secret",
     STARKEEP_APP_CLIENT_MODE: "cloud",
+    STARKEEP_ORIGIN_SECRET: ORIGIN_SECRET,
     ...PUSH_ENV,
   });
   const database = new PGlite();
@@ -245,6 +247,10 @@ export async function openLocalCloud<P extends string>(
       creds: credsOf(appId),
     }),
 
+    /** A new browser of a person, with its key for an app. */
+    browserOf: (id: P, appId: string) =>
+      registerBrowser(database, { personId: id, appId, token: tokens[id] }),
+
     /** One request of an app's server for a person, past the functions of the client. */
     async ask(
       id: P,
@@ -266,6 +272,7 @@ export async function openLocalCloud<P extends string>(
     async close(): Promise<void> {
       Object.assign(pg, original);
       delete process.env.STARKEEP_APP_CLIENT_MODE;
+      delete process.env.STARKEEP_ORIGIN_SECRET;
       vi.unstubAllGlobals();
       await database.close();
     },
