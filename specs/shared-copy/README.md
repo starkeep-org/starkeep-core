@@ -226,7 +226,7 @@ Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app whil
 - An update on the computer that takes a mark away. The computer then removes the entries without asking the cloud.
 - A field that an app's update adds. The model loads every entry again and does not look at new columns.
 - An older cloud or an older computer, and a cloud restored from a backup. An older cloud names no data, and the computer then compares nothing. `NewWrites` covers a field that the cloud does not know yet.
-- A second person on one computer, and "Delete data" on the computer. The end of the sign-in is one action, by the person or by a refused renewal.
+- A second person on one computer, and "Delete data" on the computer. The end of the sign-in is one action, by the person or by a refused renewal. In the code, a full disk can hold the removal of the entries up. The copy is closed meanwhile, and a sign-in before the removal opens it again.
 - A change that the cloud refuses in `SharedSets.tla`, where the later change wins.
 - An uninstall on the computer that lasts. The model lets the app write in each state in which the copy is open.
 - A first phase that pushes own rows for ever. `EntriesTravel` assumes that such requests end.

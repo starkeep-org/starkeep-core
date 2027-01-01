@@ -896,6 +896,27 @@ describe("the end of a computer's sign-in", () => {
     expect(await shows(ida)).toContain("Zucchini");
   });
 
+  it("ends the sign-in although the entries cannot leave yet (ACCESS-996)", async () => {
+    // Another program holds the database. A full disk refuses the removal in the same way.
+    const other = new DatabaseSync(join(ida.server.starkeepDir, "data.db"));
+    other.exec("BEGIN IMMEDIATE");
+    try {
+      expect((await signOut()).status).toBe(200);
+      await expectClosed();
+      const file = join(ida.server.starkeepDir, "device-session.json");
+      expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({
+        session: null,
+        pendingRevocation: null,
+      });
+    } finally {
+      other.exec("COMMIT");
+      other.close();
+    }
+    // The server tries again by itself.
+    await new Promise((resolve) => setTimeout(resolve, 11_000));
+    expectNothingOfOthers();
+  });
+
   it("finishes at the next start when the program ended in between", async () => {
     // The sign-in file says signed out, and the copy still stands.
     await restart(() => {

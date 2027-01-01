@@ -226,15 +226,19 @@ export type RevocationOutcome =
  * The token is parked as a pending revocation *before* the session is cleared,
  * so a process killed in between leaves a token still to revoke rather than
  * one forgotten while valid.
+ *
+ * `onSignedOut` runs once the store holds no session, before the pool answers.
  */
 export async function signOut<A>(
   clientFor: CognitoClientFor<A>,
   store: SessionStore<A>,
   session: StoredSession,
   auth: A,
+  onSignedOut?: () => void,
 ): Promise<RevocationOutcome> {
   await store.writePendingRevocation({ refreshToken: session.refreshToken, auth });
   await store.clear();
+  onSignedOut?.();
   return revokePendingSignOut(clientFor, store);
 }
 
