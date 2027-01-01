@@ -811,6 +811,59 @@ describe("the sync of a signed-in computer", () => {
     expect(logged()[0]).not.toHaveProperty("shared");
   });
 
+  describe("asks for the names", () => {
+    const asking = (ids: unknown, ...changes: unknown[]) => ({
+      sets: [{ ...part(...changes).sets[0]!, people: { ids } }],
+    });
+    const namesIn = (answer: Answer | undefined) =>
+      (answer!.sets![0] as { people?: { users: object[]; authors: object[] } }).people;
+
+    it("and gets the ones that the browser shows (APP-DATA-991)", async () => {
+      await add("leo", "todos", { id: "1", title: "Leo's" });
+      await add("max", "todos", { id: "2", title: "Max's" });
+      await allow("leo", ["planner"]);
+      // Zoe never used the app, and the computer asks for her and for IDs of nobody.
+      const ids = ["leo", "kim", "zoe", "max", "nobody", "a/b", "", 7, null, "leo"];
+      const names = namesIn((await sync("sam", asking(ids))).shared)!;
+      const people = await listPeople(APP, callers.sam);
+      expect(people.ok && people.value.length).toBe(3);
+      expect(names.users).toEqual(people.ok && people.value);
+      expect(names.authors).toEqual([
+        { id: "leo", name: "Leo" },
+        { id: "zoe" },
+        { id: "max" },
+        { id: "nobody" },
+      ]);
+      expect(JSON.stringify(names)).not.toMatch(/Zoe|email|@/);
+      // The log counts the people, and names none.
+      const line = logged().at(-1)!;
+      expect(line.shared).toMatchObject({ people: 3 });
+      expect(JSON.stringify(line)).not.toMatch(/Kim|Leo/);
+    });
+
+    it("in no other question, and about 100 authors at once", async () => {
+      expect(namesIn((await sync("sam", part())).shared)).toBeUndefined();
+      const many = Array.from({ length: 150 }, (_, n) => `person-${n}`);
+      const names = namesIn((await sync("sam", asking(many))).shared)!;
+      expect(names.authors).toHaveLength(100);
+      for (const wrong of [undefined, "leo", { length: 3 }]) {
+        expect(namesIn((await sync("sam", asking(wrong))).shared)).toMatchObject({ authors: [] });
+      }
+    });
+
+    it("and keeps the entries and the changes when nobody can read them", async () => {
+      await add("kim", "todos", { id: "1", title: "Buy milk" });
+      failing = /"display_name"/;
+      const added = change("todos", "2", { title: "Salt", place: null, deleted_at: null }, true);
+      const { shared: answer } = await sync("sam", asking([], added));
+      failing = null;
+      expect(namesIn(answer)).toBeUndefined();
+      expect(answer!.sets![0]).toMatchObject({ answers: [{ result: "kept" }] });
+      expect(answer!.sets![0]!.news).toHaveLength(2);
+      expect(await seen("kim", "todos")).toHaveLength(2);
+    });
+  });
+
   it("lets an admin delete another person's entry, and nobody else (APP-DATA-993)", async () => {
     await add("kim", "results", { id: "1", title: "42 points" });
     const deletes = part(change("results", "1", { deleted_at: at() }));

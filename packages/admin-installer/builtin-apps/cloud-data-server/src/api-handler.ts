@@ -7770,6 +7770,7 @@ async function handleEvent(
           decide: () => askAsPlatform(accountId, toClose, (open) => decide(caller, open)),
           clock: (set) => makeSetClock(client, set),
           client,
+          openPlatform: () => platformClient(accountId, toClose),
         });
       }
       // One structured line per exchange. Without it the cloud leg of a sync
