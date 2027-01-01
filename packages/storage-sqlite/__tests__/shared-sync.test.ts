@@ -14,7 +14,7 @@ import {
   type SharedExchangeAnswer,
   type SharedMember,
 } from "@starkeep/protocol-primitives";
-import { createAppSpecificFactory } from "@starkeep/common-data-api";
+import { createAppSpecificFactory, queryParamsFrom } from "@starkeep/common-data-api";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -27,6 +27,7 @@ import {
   endClosedCopies,
   getSharedNamespace,
   listSharedRefusals,
+  readGroupsInCopy,
   removeSharedRefusal,
   sharedCopyAccess,
   sharedCopyTableName,
@@ -864,5 +865,59 @@ describe("a refusal of the app", () => {
   it("means nothing for an app without a copy", () => {
     installShared(db, [sharedTable("todos", "everyone")], "other");
     expect(takeSharedRefusal(db, ownerOf("anna", "other"))).toBe(false);
+  });
+});
+
+describe("a table that an update of the app has just marked", () => {
+  const GROUPS = ["set-trip", "set-garden"] as const;
+  const ofGroups = (name: string) => ({
+    ...sharedTable(name, "everyone", true),
+    in: "groups" as const,
+  });
+  /** An answer with one entry in each of these tables of one group. */
+  const takeGroup = (id: string, tables: string[]) => {
+    const { sent } = buildSharedRequest(db, ANNA)!;
+    const news = tables.map((table) => cloudEntry("1", "Milk", {}, table));
+    const answer = answerWith({ news, tables });
+    const [part] = (answer as { sets: object[] }).sets;
+    const person = { can: "owner", owner: "anna", people: [] } as const;
+    const groups = GROUPS.map((group) => ({ id: group, kind: "group" as const, ...person }));
+    const member: SharedMember[] = [{ id: SET, kind: "everyone" }, ...groups];
+    takeSharedAnswer(db, ANNA, sent, { member, sets: [{ ...part, id }] as never }, clock);
+  };
+  const inAllGroups = async (table: string) =>
+    (await readGroupsInCopy(db, ANNA, table, {}))!.rows
+      .map((row) => `${String(row["group_id"])} ${String(row["title"])}`)
+      .sort();
+  /** The todos of one group that have a note of the same ID. */
+  const withNote = async (setId: string) => {
+    const { query } = createAppSpecificFactory({
+      namespace: { get: (id) => getSharedNamespace(db, id), list: () => [] },
+      applier: new SqliteSharedEntryApplier(db, setId, { personId: "anna" }, clock),
+      clock,
+      userId: () => setId,
+    })({ subjectType: "app", subjectId: APP })!;
+    const where = {
+      exists: [{ table: "notes", where: { "notes.id": { eq: { col: "todos.id" } } } }],
+    };
+    const page = await query("todos", queryParamsFrom({ where: JSON.stringify(where) }));
+    return page.rows.map((row) => row["title"]);
+  };
+
+  it("needs the cloud until its entries arrived, also in a subquery and for all groups", async () => {
+    installShared(db, [ofGroups("todos")]);
+    // The first answer brings the list, and the next ones the entries of each group.
+    for (const id of [GROUPS[0], ...GROUPS]) takeGroup(id, ["todos"]);
+    expect(await inAllGroups("todos")).toEqual(["set-garden Milk", "set-trip Milk"]);
+
+    installShared(db, [ofGroups("todos"), ofGroups("notes")]);
+    await expect(inAllGroups("notes")).rejects.toThrow("not-loaded");
+    await expect(withNote(GROUPS[0])).rejects.toThrow("not-loaded");
+    expect(await inAllGroups("todos")).toHaveLength(2);
+    takeGroup(GROUPS[0], ["todos", "notes"]);
+    await expect(inAllGroups("notes")).rejects.toThrow("not-loaded");
+    expect(await withNote(GROUPS[0])).toEqual(["Milk"]);
+    takeGroup(GROUPS[1], ["todos", "notes"]);
+    expect(await inAllGroups("notes")).toHaveLength(2);
   });
 });

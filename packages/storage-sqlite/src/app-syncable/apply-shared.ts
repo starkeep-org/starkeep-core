@@ -233,7 +233,8 @@ function withoutCopyColumns(row: Record<string, unknown>): Record<string, unknow
 
 /**
  * Run a query over the entries of some sets. The rows keep the columns of the copy.
- * Only the cloud can answer a query that also names a table without a copy.
+ * Only the cloud can answer a query that also names a table without a copy, or one
+ * whose entries have not arrived for each set.
  */
 async function runSharedQuery(
   db: RawDatabase,
@@ -249,6 +250,10 @@ async function runSharedQuery(
       physicalName(name) {
         if (!tables.some((t) => t.name === name)) {
           throw new SharedCopyClosedError("cloud-required", name);
+        }
+        // An update of the app can mark a table whose entries have not arrived yet.
+        if (!setIds.every((id) => readSharedCopy(db, appId, id)?.loaded.includes(name))) {
+          throw new SharedCopyClosedError("not-loaded", name);
         }
         return sharedCopyTableName(appId, name);
       },
