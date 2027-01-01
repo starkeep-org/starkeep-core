@@ -38,7 +38,17 @@ for (const [name, id, port] of [
 
   // The parts of a cloud that League's own server does not have.
   const app = new Hono();
-  app.get("/api/session", (c) => c.json({ signedIn: true, userId: id }));
+  let signedIn = true;
+  app.get("/api/session", (c) => c.json(signedIn ? { signedIn, userId: id } : { signedIn }));
+  app.post("/api/session/sign-out", (c) => {
+    signedIn = false;
+    return c.json({ signedIn, signOutUrl: "/auth/sign-out" });
+  });
+  app.get("/auth/sign-out", (c) => c.redirect("/sign-in"));
+  app.get("/auth/start", (c) => {
+    signedIn = true;
+    return c.redirect("/");
+  });
   app.post("/api/session/browser-key", (c) => c.json({ keyId: id }));
   app.all(`/apps/${APP_ID}/*`, async (c) => {
     const { pathname, search } = new URL(c.req.url);

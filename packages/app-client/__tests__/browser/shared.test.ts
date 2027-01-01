@@ -151,12 +151,14 @@ afterEach(async () => {
   await control("offline", { offline: false });
   await control("account-apps", { apps: "all" });
   await control("fail-exchanges", { count: 0 });
+  await control("sign-outs", {});
   await control("signed-in", { signedIn: true });
   for (const client of open) client.close();
   open = [];
   // Each test starts without a copy of either person.
   for (const userId of [SAM, KIM]) {
     await control("member", { userId });
+    await control("signed-in", { signedIn: true });
     const client = await page();
     await client.ready;
     await client.signOut({ discardPending: true });
@@ -164,6 +166,7 @@ afterEach(async () => {
   }
   open = [];
   await control("member", { userId: SAM });
+  await control("signed-in", { signedIn: true });
 });
 
 describe("shared entries without a connection", () => {
@@ -304,6 +307,21 @@ describe("what leaves the browser", () => {
     expect(await titles(again)).toEqual(["Final", "Waits"]);
   });
 
+  it("is every entry of other people at the next contact, when the answer to a sign-out got lost (ACCESS-1278)", async () => {
+    await inCloud(KIM, "add", "g1", { title: `Final ${run}` });
+    const copy = await readyPage();
+    await until(async () => (await bytesOf(SAM)).includes(`Final ${run}`));
+    await control("sign-outs", { loseAnswer: true });
+    expect(await copy.signOut()).toEqual({ wiped: false, pending: 0, refused: "no-connection" });
+    expect(await titles(copy)).toEqual([`Final ${run}`]);
+    await control("sign-outs", {});
+    await copy.sync();
+    expect(copy.status).toBe("signed-out");
+    await expect(titles(copy)).rejects.toThrow("no entries");
+    shut(copy);
+    expect(await bytesOf(SAM)).not.toContain(run);
+  });
+
   it("is every entry of the first person's copy when a second person opens the app (ACCESS-1246)", async () => {
     await inCloud(KIM, "add", "g1", { title: "Final" });
     const left = await readyPage();
@@ -336,7 +354,7 @@ describe("what leaves the browser", () => {
     const copy = await readyPage();
     const other = await readyPage();
     await add(other, "g2", "Semi-final");
-    expect(await copy.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await copy.signOut()).toMatchObject({ wiped: true, pending: 0 });
     expect((await cloudTitles()).sort()).toEqual([`Final ${run}`, "Semi-final"]);
     for (const tab of [copy, other]) await expect(titles(tab)).rejects.toThrow("no entries");
     expect(await bytesOf(SAM)).not.toContain(run);

@@ -85,6 +85,9 @@ export default async function setup() {
   let refuseLabels = false;
   /** Whether the cloud refuses every exchange with a 403, as it refuses a forbidden push. */
   let refuseExchanges = false;
+  let loseSignOut = false;
+  let loseSignOutAnswer = false;
+  let holdSignOut = 0;
   /** How many of the next exchanges fail with a 503, as a cloud that fails for a moment does. */
   let failExchanges = 0;
   /** Keys numbered up to this one are unknown to the cloud, as after 30 idle days. */
@@ -193,6 +196,26 @@ export default async function setup() {
       req.on("end", () => {
         offline = (JSON.parse(body) as { offline: boolean }).offline;
         json(200, { offline });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/sign-outs" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const {
+          lose = false,
+          loseAnswer = false,
+          holdMs = 0,
+        } = JSON.parse(body) as {
+          lose?: boolean;
+          loseAnswer?: boolean;
+          holdMs?: number;
+        };
+        loseSignOut = lose;
+        loseSignOutAnswer = loseAnswer;
+        holdSignOut = holdMs;
+        json(200, { lose, holdMs });
       });
       return;
     }
@@ -432,10 +455,12 @@ export default async function setup() {
       return json(503, { error: "the data proxy" });
     }
     // No network: the connection drops, as a browser sees it offline.
+    if (loseSignOut && url.pathname.endsWith("/sign-out")) return void req.socket.destroy();
     if (
       offline &&
       (url.pathname.endsWith("/sync/exchange") ||
         url.pathname.endsWith("/browser-key") ||
+        url.pathname.endsWith("/sign-out") ||
         url.pathname.endsWith("/push/ticket"))
     ) {
       req.socket.destroy();
@@ -503,6 +528,21 @@ export default async function setup() {
         const keyId = `key-${++keys}`;
         keyMembers.set(keyId, member);
         json(200, { keyId });
+      });
+      return;
+    }
+    if (url.pathname.endsWith("/api/session/sign-out") && req.method === "POST") {
+      let sent = "";
+      req.on("data", (c) => (sent += c));
+      req.on("end", () => {
+        const { userId } = JSON.parse(sent) as { userId?: string };
+        if (signedIn && userId !== undefined && userId !== member) {
+          return json(409, { error: "Another account is signed in" });
+        }
+        signedIn = false;
+        if (loseSignOutAnswer) return void req.socket.destroy();
+        const answer = { signedIn: false, signOutUrl: "/auth/sign-out?app=dice" };
+        setTimeout(() => json(200, answer), holdSignOut);
       });
       return;
     }

@@ -2926,7 +2926,9 @@ Scenario: [ACCESS-258] An app developer whose installed app does not ask for an 
 Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no copy of the member's data in that browser
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > deletes the copy on sign-out, so the next open starts empty (ACCESS-243)"
-  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the copy without a network while the cloud lacks a change, unless told to discard it (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the changes that the cloud refuses, unless told to discard them (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > takes no change from another tab while the session ends, so none counts as done and gets lost (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > ends the session also when the browser refuses the deletion, and deletes the copy at the next sign-out (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > ships a write made during the sign-out's round before it deletes the copy (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers a sign-out whose rounds outlast the deadline with the waiting count, and deletes nothing afterwards (ACCESS-243)"
@@ -2939,8 +2941,23 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
   Given a member uses an offline-ready app in a browser
   When the member signs out of the app
   Then the browser holds no copy of the member's rows or records for the app
-  And changes that had not reached the cloud reach it before the copy is deleted, when the network is up
-  And with no network, the app tells the member how many changes would be lost and signs out only if the member confirms
+  And changes that had not reached the cloud reach it before the copy is deleted
+  And when the cloud refuses a change, the app tells the member how many changes would be lost and signs out only if the member confirms
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1278] A member cannot sign out of an app in the browser without a connection
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the session and the copy without a network, also when told to discard the changes (ACCESS-1278)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the session and the copy when the connection goes after the changes left (ACCESS-1278)"
+  # Test: packages/app-client/__tests__/shell/league.spec.ts › "signs out with a connection alone, and keeps a waiting change until then (ACCESS-1278, ACCESS-1247)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of other people at the next contact, when the answer to a sign-out got lost (ACCESS-1278)"
+  # Note: Only the app's server can end the session, because no script can touch the sign-in cookie. When the connection goes after the server ended the session and before its answer arrives, the app says the same, and the next contact signs the member out as in ACCESS-1245.
+  Given a member uses an offline-ready app in a browser without a connection
+  When the member signs out of the app
+  Then the app says that a sign-out needs a connection
+  And the member stays signed in, and the browser keeps the copy and the waiting changes
 ```
 
 ```gherkin
@@ -2950,7 +2967,7 @@ Scenario: [ACCESS-257] A second member who signs in to an offline-ready app in t
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)"
   # Coverage: partial. The fake cloud keeps one data set for every member, so the test checks only rows that never reached the cloud; no test checks that the cloud sends the second member none of the first member's rows.
   # Note: The browser keeps one copy per app and member (option 6A). Another member's copy never opens beside this one, and a sign-out deletes the signed-out member's copy alone.
-  Given a member signed out of an offline-ready app in a browser with no network, and kept the changes the cloud had not received
+  Given a member used an offline-ready app in a browser, and the cloud has not received some of the member's changes
   When a second member signs in to the app in the same browser
   Then the app shows only the second member's rows and records
   And the second member's sign-out leaves the first member's waiting changes in the browser
@@ -3097,7 +3114,8 @@ Scenario: [ACCESS-1246] A member who signs in after another person in one browse
 Scenario: [ACCESS-1247] A member who signs out of an app leaves no shared entry in the browser
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out, after the waiting changes reached the cloud (ACCESS-1247)"
-  # Note: ACCESS-243 states the same for the member's own rows, and what happens without a connection.
+  # Test: packages/app-client/__tests__/shell/league.spec.ts › "signs out with a connection alone, and keeps a waiting change until then (ACCESS-1278, ACCESS-1247)"
+  # Note: ACCESS-243 states the same for the member's own rows, and ACCESS-1278 what happens without a connection.
   Given a member uses an app with a connection, and a change of a shared entry has not reached the cloud yet
   When the member signs out of the app
   Then the change reaches the cloud

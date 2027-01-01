@@ -74,6 +74,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   await clients.find((c) => c.status === "offline-ready")?.signOut({ discardPending: true });
+  await fetch("/__stand-in-cloud/signed-in", {
+    method: "POST",
+    body: JSON.stringify({ signedIn: true }),
+  });
   for (const c of clients.splice(0)) c.close();
   for (const tab of tabs.splice(0)) tab.close();
 });

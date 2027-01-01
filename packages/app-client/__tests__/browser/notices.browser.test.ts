@@ -140,6 +140,10 @@ afterEach(async () => {
       c.close();
     }
   }
+  await fetch("/__stand-in-cloud/signed-in", {
+    method: "POST",
+    body: JSON.stringify({ signedIn: true }),
+  });
   await push(false);
   tabVisible(true);
 });

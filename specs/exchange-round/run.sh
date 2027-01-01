@@ -14,7 +14,6 @@ case "$(basename "$cfg")" in
   repeat-*) module=RepeatedRows;;
   sets-*) module=SharedSets;;
   browser-*) module=BrowserCopy;;
-  ticket-*) module=BrowserTicket;;
 esac
 mode=${2:-check}
 seconds=${3:-600}

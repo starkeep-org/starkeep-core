@@ -140,8 +140,27 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
    * it the next "Sign in" would skip the password. Neither revokes the refresh
    * token — AdminUserGlobalSignOut is the tool for that, and it is an operator
    * action rather than something a page should be able to trigger.
+   *
+   * The offline copy names its member, `{ userId }`. The session of another
+   * member, who signed in to the app in another tab, stays and gets a 409.
    */
-  function signOut(req: MinimalRequest): Response {
+  async function signOut(req: MinimalRequest): Promise<Response> {
+    let userId: unknown;
+    try {
+      userId = (JSON.parse(await req.text()) as { userId?: unknown } | null)?.userId;
+    } catch {
+      // A page that names no member sends no body.
+    }
+    if (typeof userId === "string") {
+      const minted = await mintIdToken(req, appId);
+      if (minted && minted.claims.sub !== userId) {
+        return json(
+          { error: "Another account is signed in" },
+          409,
+          minted.setCookie ? [minted.setCookie] : [],
+        );
+      }
+    }
     return json(
       { signedIn: false, signOutUrl: signOutAddress(appId) },
       200,
