@@ -338,6 +338,8 @@ describe("a change", () => {
       change("todos", "1", { title: null }),
       change("todos", "1", { title: "a\0b" }),
       change("todos", "1", { deleted_at: true }),
+      // The field that a later version may declare comes first.
+      change("todos", "1", { due: "2027-01-01", title: 5 }),
       change("todos", "1", { deleted_at: 7 }),
       ...[
         "",

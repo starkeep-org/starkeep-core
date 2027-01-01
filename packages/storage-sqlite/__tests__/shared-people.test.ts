@@ -87,6 +87,13 @@ describe("the names of the people", () => {
     expect(sync().asked).toEqual([]);
   });
 
+  it("keep the cloud's order when somebody new comes first", () => {
+    sync({ people: named(["u2", "u3"]) });
+    now += 11 * MINUTE;
+    sync({ people: named(["u9", "u2", "u3"]) });
+    expect(list().map(({ id }) => id)).toEqual(["u9", "u2", "u3"]);
+  });
+
   it("are asked for again in the sync that brings the entry of somebody new", () => {
     sync({ people: named(["anna"]) });
     const first = sync({ by: ["old", "anna"] });

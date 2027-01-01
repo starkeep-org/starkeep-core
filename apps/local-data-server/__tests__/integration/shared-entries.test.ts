@@ -917,6 +917,23 @@ describe("the end of a computer's sign-in", () => {
     expectNothingOfOthers();
   });
 
+  it("takes nothing from a person who signs in again before the entries could leave", async () => {
+    const copyId = () => rowsOf(ida, "platform_app_shared_copies")[0]?.["copy_id"];
+    const before = copyId();
+    const other = new DatabaseSync(join(ida.server.starkeepDir, "data.db"));
+    other.exec("BEGIN IMMEDIATE");
+    try {
+      expect((await signOut()).status).toBe(200);
+    } finally {
+      other.exec("COMMIT");
+      other.close();
+    }
+    await signIn();
+    await new Promise((resolve) => setTimeout(resolve, 11_000));
+    expect(copyId()).toBe(before);
+    expect(await shows(ida)).toContain("Zucchini");
+  });
+
   it("finishes at the next start when the program ended in between", async () => {
     // The sign-in file says signed out, and the copy still stands.
     await restart(() => {
