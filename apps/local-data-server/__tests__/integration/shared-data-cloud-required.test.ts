@@ -1,6 +1,6 @@
 /**
  * App shared data lives in the cloud. On a computer, the app client says so,
- * and the app's personal rows work as before.
+ * and the app's personal rows work there.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
