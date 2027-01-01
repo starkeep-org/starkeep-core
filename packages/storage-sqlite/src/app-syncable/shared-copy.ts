@@ -289,8 +289,10 @@ export function removeSharedCopies(
  */
 export function endSharedCopy(db: RawDatabase, appId: string, setId: string): void {
   whole(db, () => {
-    keepOnlyTables(db, appId, setId, []);
+    // First, because `keepOnlyTables` deletes the refused changes too, and
+    // `removeRows` does nothing for rows that are gone.
     for (const table of RECORD_TABLES) removeRows(db, table, { app_id: appId, set_id: setId });
+    keepOnlyTables(db, appId, setId, []);
   });
 }
 
