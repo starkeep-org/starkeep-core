@@ -1,7 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import { FAKE_CLOUD_ACCOUNT, startFakeCloud } from "../../src/fake-cloud.js";
+import { adminPasswordSignIn } from "../../src/fake-pool.js";
 import { getFreePort, startLocalDataServer } from "../../src/local-data-server.js";
 
 /** Holds a loopback port, as another process in a parallel test run would. */
@@ -60,6 +62,29 @@ describe("local-data-server harness", () => {
       await second.stop(); // does not own the dir → leaves it in place
     }
     await expect(stat(first.starkeepDir)).resolves.toBeDefined();
+  }, 60_000);
+
+  it("sends a test's own sign-in to the fake pool, never to the real one", async () => {
+    // An address where nobody listens, should the harness name none.
+    vi.stubEnv("STARKEEP_COGNITO_ENDPOINT", "http://127.0.0.1:9/");
+    const cloud = await startFakeCloud();
+    const server = await startLocalDataServer({
+      config: { apiGatewayUrl: cloud.url },
+      signIn: false,
+    });
+    try {
+      const refreshToken = await adminPasswordSignIn(cloud.cognitoEndpoint, FAKE_CLOUD_ACCOUNT);
+      const res = await fetch(`${server.url}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken }),
+      });
+      expect(await res.json()).toMatchObject({ ok: true });
+    } finally {
+      await server.stop();
+      await cloud.close();
+      vi.unstubAllEnvs();
+    }
   }, 60_000);
 
   it("reports the child's output when the server fails to boot", async () => {
