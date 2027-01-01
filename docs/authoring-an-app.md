@@ -618,9 +618,11 @@ the page opens or gets the focus (section 9c). Build the page with these rules:
   and a change with a newer field waits on the computer until the cloud's update.
 
 The entries and the names leave the computer when the person signs the computer
-out, loses your app, or when a cloud operator deletes your app's data. After a
-sign-out, a copy with a change that waits for the cloud stays closed until the
-same person signs in again.
+out, loses your app or common data, or when a cloud operator deletes your app's
+data. After a sign-out, a copy with a change that waits for the cloud stays closed
+until the same person signs in again. After a loss of common data, each call for
+entries answers the `reason` `not-loaded`, and the entries and the waiting change
+return when the account has common data again.
 
 An app that uses names or `removeRefusedChange` on a computer declares
 `"protocolMinVersion": "1.11.0"`, and an app with only the mark `"1.7.0"`.

@@ -3710,20 +3710,23 @@ Scenario: [ACCESS-1201] A member who signs a computer out leaves no name of anot
 
 ```gherkin
 @local @cloud
-Scenario: [ACCESS-1205] A member who loses common data keeps the shared entries on the computer until the sign-out
+Scenario: [ACCESS-1205] A member who loses common data finds the shared entries gone from the computer after the next contact with the cloud
   # Intent: unclear
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > keeps the copy of an account without common data until its sign-out (ACCESS-1205)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > stays with a waiting change while the account has no common data, also without the app (ACCESS-1205)"
-  # Note: Only an account with common data can sign a computer in. ACCESS-994 states what happens when the member loses the app alone.
-  Given a member's computer holds the shared entries of an app, with a new todo that waits for the cloud
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an account that loses common data (ACCESS-1205) > finds no entry and no name of another person until it has common data again"
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an account that loses common data (ACCESS-1205) > keeps a waiting change closed, also through a restart, and sends it later"
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an account that loses common data (ACCESS-1205) > loses the waiting change when the app is gone too once common data is back"
+  # Test: apps/local-data-server/__tests__/shared-entries.test.ts › "ends the copies that the refusal NO_COMMON_DATA is about"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > closes with a waiting change while the account has no common data, also without the app (ACCESS-1205)"
+  # Note: The member uses the app in the browser or on a phone meanwhile. ACCESS-994 states what happens when the member loses the app alone.
+  Given a signed-in member's computer holds the shared entries of two apps, with a new todo in the first app that waits for the cloud
   And a cloud operator took common data away from the member's account more than 15 minutes ago
   When the computer reaches the cloud
-  Then the app on the computer still shows the entries, the names and the new todo, and gets nothing new
-  And the new todo reaches nobody
-  When the member signs the computer out
-  Then the app on the computer shows no shared entry, and the computer refuses a new sign-in of the member
-  When a cloud operator gives the account common data again and the member signs in
-  Then the app shows the entries as they are now, and the new todo reaches everybody
+  Then both apps on the computer show no shared entry and no name of another person
+  And the new todo reaches nobody yet
+  And the apps still show the member's personal rows
+  When a cloud operator gives the account common data again and the computer reaches the cloud
+  Then both apps show the entries as they are now without a new sign-in
+  And the new todo reaches everybody
 ```
 
 ```gherkin
