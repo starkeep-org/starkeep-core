@@ -171,11 +171,20 @@ export interface OfflineData {
   /** A `fetch` for paths under the data proxy's mount, such as `app-data/db/scores`. */
   fetch(path: string, init?: RequestInit): Promise<Response>;
   readonly status: OfflineStatus;
+  /**
+   * The ID of the signed-in person, as `created_by` names an author, also without a
+   * connection. Null while this page knows of nobody.
+   */
+  readonly userId: string | null;
   /** Writes made here that have not reached the cloud yet. */
   pendingChanges(): number;
   /** Whether the browser agreed to keep the copy under storage pressure. */
   readonly persisted: boolean;
-  /** Run a round now. */
+  /**
+   * Run a round now. `not-leader` comes from a page without a copy, and from a tab whose
+   * copy another tab holds open. For an app whose users keep entries together, the other
+   * tab then runs the round, and {@link OfflineData.onEntries} reports what it brought.
+   */
   sync(): Promise<SyncOutcome | "not-leader">;
   /**
    * Send waiting changes, then delete this member's copy and key. With
@@ -233,6 +242,8 @@ type Relay =
   | { kind: "ready" }
   /** A person came back to a tab that does not lead. */
   | { kind: "returned" }
+  /** The page of a tab that does not lead called `sync`. */
+  | { kind: "sync-wanted" }
   /** The leader's worker reports changed entries. */
   | { kind: "entries" }
   /** A page's probe named nobody or another member. */
@@ -507,7 +518,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   };
   if (!copy && !first && keepsCopies) {
     // A cloud whose functions just started can take longer than the page waits.
-    const waiting = replaceable(withoutCopy(options, false));
+    const waiting = replaceable(withoutCopy(options, null, false));
     void asking.then(async (probe) => {
       if (probe.kind === "member") waiting.become(await openFor(probe));
     });
@@ -525,9 +536,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   }
   if (!first || first.kind !== "member") {
     void copy?.end();
-    return withoutCopy(options, first?.kind === "signed-out" && remembered !== null);
+    return withoutCopy(options, first, remembered !== null);
   }
-  if (!keepsCopies) return withoutCopy(options, false);
+  if (!keepsCopies) return withoutCopy(options, first, false);
   const { userId, access } = first;
   if (copy && own(first)) {
     await remember(userId);
@@ -554,6 +565,9 @@ function replaceable(first: OfflineData): { data: OfflineData; become(next: Offl
       fetch: (path, init) => current.fetch(path, init),
       get status() {
         return current.status;
+      },
+      get userId() {
+        return current.userId;
       },
       pendingChanges: () => current.pendingChanges(),
       get persisted() {
@@ -600,15 +614,21 @@ function onlineOf(options: OpenOfflineDataOptions) {
 }
 
 /** The client of a page that shows no copy: every call goes to the data proxy. */
-function withoutCopy(options: OpenOfflineDataOptions, signedOut: boolean): OfflineData {
+function withoutCopy(
+  options: OpenOfflineDataOptions,
+  first: Probe | null,
+  remembers: boolean,
+): OfflineData {
   const { appId, declaration } = offlineApp(options.manifest);
   const listeners = new Set<() => void>();
-  let status: OfflineStatus = signedOut ? "signed-out" : "online-only";
+  let status: OfflineStatus =
+    first?.kind === "signed-out" && remembers ? "signed-out" : "online-only";
   return {
     fetch: onlineOf(options),
     get status() {
       return status;
     },
+    userId: first?.kind === "member" ? first.userId : null,
     pendingChanges: () => 0,
     persisted: false,
     sync: async () => "not-leader",
@@ -1066,6 +1086,8 @@ async function openCopy(
       entriesChanged();
     } else if (msg.kind === "returned") {
       if (leader) returned();
+    } else if (msg.kind === "sync-wanted") {
+      if (leader) void noticeRound();
     } else if (msg.kind === "session-ended") {
       if (!leader || !keepsShared()) return;
       await closeShared();
@@ -1187,11 +1209,21 @@ async function openCopy(
     get status() {
       return status;
     },
+    get userId() {
+      return ending ? null : userId;
+    },
     pendingChanges: () => pending,
     get persisted() {
       return persisted;
     },
-    sync: round,
+    async sync() {
+      const outcome = await round();
+      // No timed round brings the entries of other people to this tab later.
+      if (outcome === "not-leader" && keepsShared() && shown && !closed) {
+        channel.postMessage({ kind: "sync-wanted" } satisfies Relay);
+      }
+      return outcome;
+    },
     async signOut(opts = {}) {
       const discardPending = opts.discardPending === true;
       if (leader) return bare(await wipe(discardPending));
