@@ -1137,7 +1137,7 @@ Scenario: [APP-DATA-632] An app developer's app keeps the first of two results t
 ```gherkin
 @cloud
 Scenario: [APP-DATA-745] An app developer's app cannot store a shared entry of more than 16 KiB
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/storage-aurora-dsql/__tests__/integration/app-shared-entries.test.ts › "the size of one entry > ends at the limit, for a new entry and for one that several changes let grow"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "a write that the cloud cannot store > names the limit of one entry, and the limit keeps a list of 500 entries small (APP-DATA-745)"
   # Test: packages/app-client/__tests__/shared-data.test.ts › "what an app must tell apart > an entry that is too large, at once or after a small change (APP-DATA-745)"
