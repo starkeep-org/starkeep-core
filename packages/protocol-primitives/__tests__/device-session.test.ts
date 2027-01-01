@@ -277,6 +277,29 @@ describe("signing out", () => {
     expect(await store.readPendingRevocation()).toBeNull();
   });
 
+  it("tells the host that the session is gone before the pool answers", async () => {
+    const steps: string[] = [];
+    const store = await storeWith({ refreshToken: "r1", email: "a@example.com" }).seed();
+    const client = clientThat(notRefreshing, async () => {
+      steps.push("revoke");
+    });
+    const clear = store.clear.bind(store);
+    store.clear = async () => {
+      await clear();
+      steps.push("cleared");
+    };
+
+    await signOut(
+      () => client,
+      store,
+      live("r1"),
+      AUTH,
+      () => steps.push("told"),
+    );
+
+    expect(steps).toEqual(["cleared", "told", "revoke"]);
+  });
+
   it("signs out locally without a network, and keeps the token to revoke later", async () => {
     const client = clientThat(notRefreshing, () =>
       Promise.reject(new TypeError("Network request failed")),

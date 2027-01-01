@@ -42,6 +42,7 @@ import { nodeStoreCopies } from "../../packages/storage-sqlite/src/node-copies.j
 import {
   SqliteAppSyncableNamespaceStore,
   SqliteAppSyncableApplier,
+  emptyLog,
   endClosedCopies,
   getAppSyncableNamespace,
   sqliteCompiler as qb,
@@ -251,6 +252,8 @@ const PORT = parseInt(process.env.STARKEEP_PORT || "9820", 10);
 // operation, where the daemon is meant to outlive whoever launched it.
 const OWNER_PID = parseInt(process.env.STARKEEP_EXIT_WITH_PID || "", 10);
 const OWNER_CHECK_INTERVAL_MS = 5_000;
+/** How long the removal of closed copies waits after an attempt that failed. */
+const END_COPIES_RETRY_MS = 10_000;
 // Intentionally not configurable. The request-auth model in this server treats
 // the loopback bind as the boundary for administrative and host-level routes
 // (see LOOPBACK_AUTHORIZED_PATTERNS below). Changing this address without
@@ -1321,12 +1324,25 @@ async function main() {
     endSharedCopies();
   }
 
+  /**
+   * A full disk or another program that uses the database can hold the removal up.
+   * The copies are closed meanwhile, so the sign-out goes on, and this tries again.
+   */
   function endSharedCopies(): void {
-    for (const appId of endClosedCopies(localDb)) showSharedEntries(appId);
+    let finished = false;
+    try {
+      if (sessionState.state === "signed-out") {
+        for (const appId of endClosedCopies(localDb)) showSharedEntries(appId);
+      }
+      finished = emptyLog(localDb);
+    } catch (err) {
+      console.warn("[auth] the shared entries of a closed copy could not leave yet:", err);
+    }
+    if (!finished) setTimeout(endSharedCopies, END_COPIES_RETRY_MS).unref();
   }
 
-  // A sign-out that the end of the process cut short finishes now.
-  if (sessionState.state === "signed-out") endSharedCopies();
+  // A removal that the end of the process cut short finishes now.
+  endSharedCopies();
 
   let sessionPoll: NodeJS.Timeout | null = null;
 
@@ -1880,13 +1896,20 @@ async function main() {
       if (path === "/auth/sign-out" && req.method === "POST") {
         const stored = await deviceSession.store.read();
         const storedAuth = deviceSession.auth();
-        // First, because the pool may answer late, and the person may sign in meanwhile.
-        signedOut();
         let revocation: "none" | "revoked" | "pending" = "none";
         if (stored && storedAuth) {
-          revocation = await signOut(cognitoClientFor, deviceSession.store, stored, storedAuth);
+          // `signedOut` waits for no answer of the pool, because the pool may answer late,
+          // and the person may sign in meanwhile.
+          revocation = await signOut(
+            cognitoClientFor,
+            deviceSession.store,
+            stored,
+            storedAuth,
+            signedOut,
+          );
         } else {
           await deviceSession.store.clear();
+          signedOut();
         }
         console.log(`[auth] this machine signed out (revocation: ${revocation})`);
         json(res, { ok: true, revocation });
