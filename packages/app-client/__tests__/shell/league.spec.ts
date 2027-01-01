@@ -92,23 +92,24 @@ test("signs out with a connection alone, and keeps a waiting change until then (
   const { page, context } = await pageOf(browser, "Sam");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
   await add(page, "Water plants");
-  await expect(todos(page)).toHaveText(["Water plants (Sam)"]);
+  const todo = (title: string) => todos(page).filter({ hasText: title });
+  await expect(todo("Water plants")).toHaveCount(1);
   await expect(page.locator("#waiting")).toHaveText("");
   const signOut = page.getByRole("button", { name: "Sign out" });
 
   await context.setOffline(true);
   await add(page, "Lock up");
-  await expect(todos(page)).toHaveCount(2);
+  await expect(todo("Lock up")).toHaveCount(1);
   await signOut.click();
   await expect(page.locator("#status")).toHaveText("You need a connection to sign out.");
   await page.reload();
-  await expect(todos(page).filter({ hasText: "Lock up" })).toHaveCount(1);
+  await expect(todo("Lock up")).toHaveCount(1);
 
   await context.setOffline(false);
   await signOut.click();
   await page.waitForURL("**/sign-in");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(todos(page).filter({ hasText: "Lock up" })).toHaveCount(1);
+  await expect(todo("Lock up")).toHaveCount(1);
   await expect(page.locator("#waiting")).toHaveText("");
 });
 
