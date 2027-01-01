@@ -343,6 +343,7 @@ describe("the opening", () => {
     const copy = await readyPage();
     expect(await titles(copy)).toEqual(["Final"]);
     expect(Date.now() - started).toBeLessThan(2_500);
+    expect(copy.userId).toBe(SAM);
     // The answer names the same person, so the page goes on.
     await wait(2_500);
     expect(copy.status).toBe("offline-ready");
@@ -354,9 +355,11 @@ describe("the opening", () => {
     await control("hold-session", { ms: 6_500 });
     const copy = await readyPage();
     expect(copy.status).toBe("online-only");
+    expect(copy.userId).toBeNull();
     let told = 0;
     copy.onEntries(() => told++);
     await until(() => copy.status === "offline-ready" && told > 0);
+    expect(copy.userId).toBe(SAM);
     expect(await titles(copy)).toEqual(["Final"]);
     await add(copy, "g2", "Semi-final");
     await inStep(copy);
@@ -374,6 +377,8 @@ describe("the opening", () => {
     copy.onEntries(() => told++);
     await until(() => copy.status === "signed-out");
     expect(told).toBeGreaterThan(0);
+    // A round can learn of the end of the session before the answer comes.
+    await until(() => copy.userId === null);
     await expect(titles(copy)).rejects.toThrow("no entries");
   });
 });
@@ -395,6 +400,15 @@ describe("a page at rest", () => {
     await wait(1_000);
     // Both clients live in this page, so one return reaches both and still costs one exchange.
     expect(await requests(since)).toHaveLength(1);
+  });
+
+  it("brings what others changed when any tab asks for it", async () => {
+    const leader = await readyPage();
+    const other = await readyPage();
+    await inStep(leader);
+    await inCloud(KIM, "add", "g1", { title: "Final" });
+    await other.sync();
+    await until(async () => (await titles(other)).includes("Final"));
   });
 
   it("tries again while a change waits, and stops once the cloud has it", async () => {
