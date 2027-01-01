@@ -94,6 +94,12 @@ export interface AppSyncableTableInfo {
   readonly offline?: true;
   /** Set for a shared table whose entries belong to groups, and missing when they belong to all users. */
   readonly in?: "groups";
+  /**
+   * Which stored data the cloud's table holds: a random ID, which only the
+   * deletion of the app's cloud data changes. A computer ends its copy of other
+   * data. Without the field, the ID is `FIRST_DATA_ID`.
+   */
+  readonly data?: string;
 }
 
 /**

@@ -164,6 +164,12 @@ export interface SharedAnswer {
   readonly entry?: SharedEntry | null;
 }
 
+/**
+ * The ID of the data in a shared table that the cloud made before such tables
+ * had IDs. A computer whose copy names no ID holds this data.
+ */
+export const FIRST_DATA_ID = "first";
+
 /** The IDs of `?ids=` of `people`, each one once, `undefined` without it, and null for a wrong one. */
 export function askedPeople(value: string | undefined): readonly string[] | undefined | null {
   if (value === undefined) return undefined;
