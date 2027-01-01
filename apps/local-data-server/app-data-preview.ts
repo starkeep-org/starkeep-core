@@ -2,9 +2,8 @@
  * What deleting an app's kept data on this machine would destroy, read before
  * the operator confirms.
  *
- * The dialog shows counts only. An earlier version also showed sample values,
- * which disclosed note bodies and filenames on a loopback route; counts make
- * the warning concrete without that.
+ * The dialog shows counts only. Sample values would disclose note bodies and
+ * filenames on a loopback route; counts make the warning concrete without them.
  *
  * App-syncable tables are soft-deleted: a retracted row stays with
  * `deleted_at` set so its tombstone can ship. Counting those would overstate
