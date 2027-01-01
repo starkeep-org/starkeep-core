@@ -1109,6 +1109,8 @@ describe("the common-record routes from the copy", () => {
     await commonData(false);
     const c = await client();
     await until(() => c.status === "offline-ready");
+    // A change made during the open's round would stay counted until the next one.
+    expect(await c.sync()).toBe("complete");
     await offline(true);
     expect((await insert(c, "row", 1)).status).toBe(200);
     await offline(false);
@@ -1137,6 +1139,7 @@ describe("the common-record routes from the copy", () => {
     const since = Date.now();
     const c = await client();
     await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
     expect((await insert(c, "row", 1)).status).toBe(200);
     expect(await c.sync()).toBe("complete");
     expect(c.pendingChanges()).toBe(0);
