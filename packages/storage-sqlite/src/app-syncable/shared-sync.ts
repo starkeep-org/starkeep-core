@@ -105,6 +105,7 @@ export function buildSharedRequest(
   if (tables.length === 0) {
     // An update of the app took the last mark away.
     if (copy) removeSharedCopies(db, appId);
+    emptyLog(db);
     return null;
   }
   if (copy === null) {
@@ -208,7 +209,6 @@ export function takeSharedAnswer(
 ): SharedAnswerOutcome {
   const { appId, setId, personId } = owner;
   if ("error" in answer) return NOTHING;
-  let ended = false;
   const outcome = whole(db, (): SharedAnswerOutcome => {
     const copy = readSharedCopy(db, appId, setId);
     if (copy?.copyId !== sent.copyId || copy.personId !== personId) return NOTHING;
@@ -220,7 +220,6 @@ export function takeSharedAnswer(
     const member = answer.member.find(({ id }) => id === setId);
     if (member === undefined) {
       endSharedCopy(db, appId, setId);
-      ended = true;
       return { changed: true, moved: false, more: false };
     }
     const mayDeleteAny = member.mayDeleteAny === true;
@@ -241,7 +240,6 @@ export function takeSharedAnswer(
       (name) => (data[name] ?? FIRST_DATA_ID) !== (copy.data[name] ?? FIRST_DATA_ID),
     );
     for (const name of deleted) endDeletedEntries(db, appId, setId, name);
-    ended = deleted.length > 0;
     const take = new AnswerTaker(db, owner, sent, clock, copy.lastGivenTime);
     for (const one of part.answers) {
       const table = tables.get(one.table);
@@ -277,7 +275,8 @@ export function takeSharedAnswer(
       more: part.more || sent.rest || take.putOff || (newAuthor && !sent.people),
     };
   });
-  if (ended) emptyLog(db);
+  // It does nothing unless something left, now or before an attempt that failed.
+  emptyLog(db);
   return outcome;
 }
 

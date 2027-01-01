@@ -1,6 +1,6 @@
 /** The bytes that the end of a copy leaves in the database file and in the log beside it (STA-463). */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -12,8 +12,11 @@ import type { RawDatabase } from "@starkeep/storage-adapter";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
   buildSharedRequest,
+  dropSharedCopies,
+  emptyLog,
   endClosedCopies,
   removeSharedCopies,
+  sharedCopyTableName,
   takeSharedAnswer,
   takeSharedRefusal,
 } from "../src/index.js";
@@ -93,6 +96,88 @@ it("holds nothing after the next start when the program ended right after the re
   expect(left()).not.toEqual([]);
   endClosedCopies(db);
   expect(left()).toEqual([]);
+});
+
+it("holds nothing when an update of the app took the last mark away, or one mark", () => {
+  installShared(db, [sharedTable("todos", "everyone"), sharedTable("polls", "everyone", true)]);
+  take({
+    member: [{ id: SET, kind: "everyone" }],
+    sets: [{ id: SET, tables: ["polls"], answers: [], news: [], mark: "n", more: false }],
+  });
+  expect(left()).toEqual(["Quist"]);
+  installShared(db, [sharedTable("todos", "everyone")]);
+  expect(buildSharedRequest(db, ANNA)).toBeNull();
+  expect(left()).toEqual([]);
+});
+
+it("holds nothing after Delete data", () => {
+  dropSharedCopies(db, APP);
+  expect(left()).toEqual([]);
+});
+
+it("holds nothing once another program has stopped reading", () => {
+  const reader = new DatabaseSync(join(folder, "data.db"), { readOnly: true });
+  reader.exec("BEGIN");
+  reader.prepare("SELECT count(*) FROM sqlite_master").get();
+  takeSharedRefusal(db, ANNA);
+  expect(left()).not.toEqual([]);
+  expect(emptyLog(db)).toBe(false);
+  reader.exec("COMMIT");
+  reader.close();
+  // The next answer of the cloud tries again, and so does the local data server.
+  take({ member: [], sets: [] });
+  expect(left()).toEqual([]);
+  expect(emptyLog(db)).toBe(true);
+});
+
+it("holds no name of a lost app beside the names of another app", () => {
+  // Enough names for several pages, which the two apps share.
+  const peopleOf = (word: string, round: number) => ({
+    authors: [],
+    users: Array.from({ length: 30 + round * 10 }, (_, n) => ({
+      id: `${(n * 7919 * round) % 10007}-${n}`,
+      name: `${word} ${n} ${"n".repeat((n * round) % 30)}`,
+    })),
+  });
+  const load = (app: string, word: string, round: number) => {
+    installShared(db, [sharedTable("todos", "everyone", true)], app);
+    const owner = ownerOf("anna", app);
+    const people = peopleOf(word, round);
+    const { sent } = buildSharedRequest(db, owner)!;
+    takeSharedAnswer(db, owner, sent, answerWith({ people }), clock);
+  };
+  const names = () =>
+    db.prepare("SELECT * FROM platform_app_shared_people WHERE name LIKE 'Stays%'").all();
+  for (let round = 1; round <= 20; round += 1) {
+    load(`kept${round}`, "Stays", round);
+    load(`lost${round}`, "Quist", round);
+    const before = names();
+    takeSharedRefusal(db, ownerOf("anna", `lost${round}`));
+    takeSharedRefusal(db, ANNA);
+    expect(left(), `round ${round}`).toEqual([]);
+    expect(names()).toEqual(before);
+  }
+});
+
+it("keeps a waiting change to the letter when the entries around it leave", async () => {
+  const anna = entriesOf(db, { personId: "anna", mayDeleteAny: false });
+  await anna.insertRow("todos", { id: "9", title: "Eggs", done: true, size: 7 });
+  const { sent } = buildSharedRequest(db, ANNA)!;
+  // JavaScript's numbers do not hold this one.
+  const table = sharedCopyTableName(APP, "todos");
+  db.exec(`UPDATE "${table}" SET size = 9007199254740993 WHERE id = '9'`);
+  const waiting = () =>
+    db
+      .prepare(
+        `SELECT title, done, CAST(size AS TEXT) AS size, typeof(size) AS kind, updated_at,
+           _starkeep_waiting AS waiting FROM "${table}" WHERE id = '9'`,
+      )
+      .all();
+  const before = waiting();
+  expect(before).toMatchObject([{ size: "9007199254740993", kind: "integer" }]);
+  takeSharedAnswer(db, ANNA, sent, answerWith({ data: { todos: "b" } }), clock);
+  expect(waiting()).toEqual(before);
+  expect(left()).toEqual(["Quist"]);
 });
 
 it("holds nothing after a sign-out when an update of the app took the last mark away", () => {

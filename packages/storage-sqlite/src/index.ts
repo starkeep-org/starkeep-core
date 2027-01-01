@@ -32,6 +32,7 @@ export {
   countSharedCopies,
   createSharedCopyTables,
   dropSharedCopies,
+  emptyLog,
   endClosedCopies,
   listSharedRefusals,
   removeSharedCopies,
