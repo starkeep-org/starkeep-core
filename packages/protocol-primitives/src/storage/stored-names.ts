@@ -103,6 +103,7 @@ export const LOCAL_TABLES = {
   retainedAppData: "platform_retained_app_data",
   appSharedCopies: "platform_app_shared_copies",
   appSharedRefusals: "platform_app_shared_refusals",
+  appSharedPeople: "platform_app_shared_people",
 } as const;
 
 /** The SQLite index that refuses a second file with one name and content under one parent. */

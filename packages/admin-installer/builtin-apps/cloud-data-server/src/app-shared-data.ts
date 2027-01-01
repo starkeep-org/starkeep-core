@@ -33,7 +33,8 @@ import {
   EVERYONE_SET_ID,
   NOT_AUTHOR,
   READ_ONLY,
-  USER_SEGMENT_PATTERN,
+  ASKED_PEOPLE_WRONG,
+  askedPeople,
   type HLCClock,
 } from "@starkeep/protocol-primitives";
 import {
@@ -184,8 +185,8 @@ export async function answerPeople(
   /** The people whom the asking person knows without an entry of theirs. */
   known: (platform: DatabaseClient) => Promise<readonly string[]> = async () => [],
 ): Promise<APIGatewayResponse> {
-  const ids = idsOf(input.query["ids"]);
-  if (ids === null) return clientErr("ids is a list of people's IDs, with commas between", 400);
+  const ids = askedPeople(input.query["ids"]);
+  if (ids === null) return clientErr(ASKED_PEOPLE_WRONG, 400);
   try {
     const platform = await connections.openPlatform();
     return ok(await peopleOf(scope, ids, { platform, ...from }, await known(platform)));
@@ -250,13 +251,6 @@ export function sharedEntries(
 function withoutAuthor(row: Record<string, unknown>): Record<string, unknown> {
   const { [AUTHOR_COLUMN]: _author, ...rest } = row;
   return rest;
-}
-
-/** The IDs of `?ids=`, each one once, `undefined` without the parameter, and null for a wrong one. */
-function idsOf(value: string | undefined): readonly string[] | undefined | null {
-  if (value === undefined) return undefined;
-  const ids = [...new Set(value.split(",").filter((id) => id !== ""))];
-  return ids.every((id) => USER_SEGMENT_PATTERN.test(id)) ? ids : null;
 }
 
 /**
