@@ -9,7 +9,7 @@
  *
  * The function verifies only the ticket's HMAC, its prefix and its expiry,
  * with the key from its environment. It calls neither Cognito, SSM nor the
- * database (R20). The ticket route already ran the branch's admission, so a
+ * database. The ticket route already ran the branch's admission, so a
  * ticket names only channels its holder may sync.
  *
  * The answer grants:
@@ -34,7 +34,7 @@
  *
  * Anyone who knows the endpoint and the authorizer's name can invoke this
  * function, because token signing is off. Each invocation only verifies an
- * HMAC; the plan's contingency K5 covers a flood of bogus connects.
+ * HMAC, but a flood of bogus connects takes Lambda concurrency from the broker.
  *
  * It never throws: a thrown authorizer reads as an outage to every device.
  */

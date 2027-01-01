@@ -432,7 +432,7 @@ describe("the apps that a computer's member may use", () => {
     }
   });
 
-  /** The channels of a ticket from before, and of the next one with a fresh token. */
+  /** The channels of a ticket before the member loses common data, and of the next one after it. */
   const beforeAndAfter = async (rows: Record<string, unknown>[]) => {
     db.on(ACCOUNT_APPS, rows);
     const first = await ticketFor(ASKED);

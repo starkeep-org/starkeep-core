@@ -398,8 +398,8 @@ export function buildCloudDataServerProgram(
          * That flag is enforced by AWS at the moment of deletion. This one is
          * enforced by Pulumi at the moment of *planning*, so a plan that would
          * replace this cluster fails before it touches anything — rather than
-         * getting partway, as the bucket's replacement did, and leaving the
-         * stack in a state where some resources are gone and some are not.
+         * getting partway and leaving the stack in a state where some resources
+         * are gone and some are not.
          *
          * Two layers because they fail at different times, and the earlier
          * failure is the more useful one.
@@ -1515,7 +1515,7 @@ export function buildCloudDataServerProgram(
       target: pulumi.interpolate`integrations/${integration.id}`,
     });
 
-    // Step 2: cloud-side /app-data/* surface (mirrors local-data-server's
+    // The cloud-side /app-data/* surface (mirrors local-data-server's
     // /app-data/db/<table> and /app-data/files/<key> routes). Handler logic
     // lives in api-handler.ts; this route is what makes it reachable through
     // the gateway. Identity gated by the HMAC verifier, same as the others.
@@ -1719,10 +1719,10 @@ export function buildCloudDataServerProgram(
     // A second origin (the files bucket, locked with OAC) plus a `common-data/*`
     // behavior that requires CloudFront-signed requests from a key group. The
     // cloud-data-server Lambda signs URLs with the private key (read from SSM);
-    // the read path stops minting S3 presigned URLs for common-data bytes.
+    // the read path mints no S3 presigned URLs for common-data bytes.
     //
-    // Trust note (see docs/data-roles-and-permissions.md): this removes
-    // the per-app IAM ceiling from the common-data *read* path. Blast radius is
+    // Trust note (see docs/data-roles-and-permissions.md): no per-app IAM
+    // ceiling applies to the common-data *read* path. Blast radius is
     // capped structurally at `common-data/*` — the distribution has no behavior for
     // apps/* or any other prefix, and OAC opens the bucket only to this
     // distribution. Writes and app-data files are untouched.

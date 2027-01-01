@@ -93,11 +93,9 @@ export interface InProcessTransportOptions {
     readonly applier: AppSyncableApplier;
   };
   /**
-   * Object storage backing the records this transport serves. Used only as a
-   * reference for the file-transfer pass elsewhere; the exchange protocol
-   * itself does no blob inspection.
+   * Object storage backing the records this transport serves. It answers the one
+   * question of an exchange about a file: whether this side holds it.
    */
-  /** Answers the one question of an exchange about a file: whether this side holds it. */
   readonly objectStorage: Pick<ObjectStorageAdapter, "has">;
   /**
    * Channel split (responder side). When true (default), this transport
