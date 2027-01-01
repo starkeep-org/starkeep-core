@@ -68,7 +68,10 @@ test("opens and takes changes without a connection, and names what the cloud ref
   await expect(todos(kim)).toHaveText(["Buy stamps (Sam)"]);
   await kim.getByLabel("Done: Buy stamps").check();
   await add(kim, "Call Sam");
-  await expect(kim.locator("#waiting")).toContainText("2 entries wait to sync.");
+  // The page warns the person whose browser has not promised to keep its storage.
+  const kept = await kim.evaluate(() => navigator.storage.persisted());
+  const risk = kept ? "" : " Connect soon, because this browser may delete its storage.";
+  await expect(kim.locator("#waiting")).toHaveText(`2 entries wait to sync.${risk}`);
   await sam
     .locator("#todos li", { hasText: "Buy stamps" })
     .getByRole("button", { name: "Delete" })
