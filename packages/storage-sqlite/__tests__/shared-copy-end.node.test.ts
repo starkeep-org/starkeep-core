@@ -15,6 +15,7 @@ import {
   dropSharedCopies,
   emptyLog,
   endClosedCopies,
+  listSharedPeople,
   removeSharedCopies,
   sharedCopyTableName,
   takeSharedAnswer,
@@ -108,6 +109,14 @@ it("holds nothing when an update of the app took the last mark away, or one mark
   installShared(db, [sharedTable("todos", "everyone")]);
   expect(buildSharedRequest(db, ANNA)).toBeNull();
   expect(left()).toEqual([]);
+});
+
+it("keeps the names beside the entries of a copy with a waiting change", async () => {
+  const anna = entriesOf(db, { personId: "anna", mayDeleteAny: false });
+  await anna.insertRow("todos", { id: "9", title: "Eggs" });
+  expect(endClosedCopies(db)).toEqual([APP]);
+  expect(listSharedPeople(db, ANNA)).toEqual([{ id: "ben", name: "Ben Quist" }]);
+  expect(storedRow(db, "todos", "z1")).toMatchObject({ title: "Zucchini 1" });
 });
 
 it("holds nothing after Delete data", () => {
