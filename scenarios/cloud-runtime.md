@@ -605,6 +605,7 @@ Scenario: [CLOUD-RUN-1297] A cloud operator finds no decryption of an app's secr
   # Note: AWS bills each decryption of a stored secret. The cloud asks Parameter Store only whether an app is installed when a computer, a phone or the sign-in page needs no more, and AWS bills no decryption for that question. An app's own signed request needs the secret, and a running copy of the cloud data server decrypts it once and again only after a change.
   Given a member's computer is joined to a cloud with several apps
   And the computer is on and changes nothing, and nobody opens an app in the cloud
+  And no app runs a scheduled job
   When the cloud operator looks at a day's events of the Key Management Service in the AWS console
   Then no event decrypts an app's secret
 ```
