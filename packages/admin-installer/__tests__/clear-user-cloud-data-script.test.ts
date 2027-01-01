@@ -36,6 +36,8 @@ const cloud = vi.hoisted(() => ({
   named: false as boolean | Error,
   statements: [] as string[],
   deleted: [] as string[],
+  /** The app whose folder AWS refuses to an operator without the app's tag. */
+  refusedApp: null as string | null,
 }));
 
 vi.mock("@starkeep/app-client/load-env", () => ({}));
@@ -59,13 +61,27 @@ vi.mock("@aws-sdk/client-s3", async (original) => {
     constructor({ region }: { region: string }) {
       cloud.regions.push(region);
     }
-    async send(command: { input: { Prefix?: string; Delete?: { Objects: { Key: string }[] } } }) {
+    async send(command: {
+      input: {
+        Prefix?: string;
+        ContinuationToken?: string;
+        Delete?: { Objects: { Key: string }[] };
+      };
+    }) {
       if (command instanceof real.DeleteObjectsCommand) {
-        cloud.deleted.push(...command.input.Delete!.Objects!.map((o) => o.Key!));
-        return {};
+        const keys = command.input.Delete!.Objects!.map((o) => o.Key!);
+        expect(keys.length).toBeLessThanOrEqual(1000);
+        const refused = (key: string) => key.startsWith(`apps/${cloud.refusedApp}/`);
+        cloud.deleted.push(...keys.filter((key) => !refused(key)));
+        return { Errors: keys.filter(refused).map((Key) => ({ Key, Code: "AccessDenied" })) };
       }
-      const prefix = command.input.Prefix!;
-      return { Contents: cloud.keys.filter((k) => k.startsWith(prefix)).map((Key) => ({ Key })) };
+      // S3 lists at most 1,000 keys at once.
+      const from = Number(command.input.ContinuationToken ?? 0);
+      const found = cloud.keys.filter((k) => k.startsWith(command.input.Prefix!));
+      return {
+        Contents: found.slice(from, from + 1000).map((Key) => ({ Key })),
+        NextContinuationToken: found.length > from + 1000 ? String(from + 1000) : undefined,
+      };
     }
   }
   return { ...real, S3Client };
@@ -145,6 +161,7 @@ afterAll(() => {
 beforeEach(() => {
   vi.resetModules();
   cloud.deleted = [];
+  cloud.refusedApp = null;
   cloud.groups = [];
   cloud.listed = [];
   cloud.views = 0;
@@ -158,14 +175,17 @@ beforeEach(() => {
 });
 
 /** Runs the script with --yes and `flags`, and answers what it printed and its exit status. */
-async function run(...flags: string[]): Promise<{ out: string; status: number }> {
+const run = (...flags: string[]) => start("--yes", ...flags);
+
+/** Runs the script with `flags` alone, so without --yes it is a dry run. */
+async function start(...flags: string[]): Promise<{ out: string; status: number }> {
   writeFileSync(
     join(dir, "config.json"),
     JSON.stringify({ auroraEndpoint: "db", s3Bucket: "files", userPoolId: "us-west-2_pool" }),
   );
   vi.stubEnv("STARKEEP_DIR", dir);
   const argv = process.argv;
-  process.argv = ["node", "clear-user-cloud-data.ts", "--user", USER, "--yes", ...flags];
+  process.argv = ["node", "clear-user-cloud-data.ts", "--user", USER, ...flags];
   const lines: string[] = [];
   const hear = (...args: unknown[]) => void lines.push(args.join(" "));
   vi.spyOn(console, "log").mockImplementation(hear);
@@ -183,7 +203,7 @@ async function run(...flags: string[]): Promise<{ out: string; status: number }>
     await Promise.race([
       ended,
       vi.waitFor(() =>
-        expect(lines.some((l) => l.startsWith("deleted") && l.includes("objects"))).toBe(true),
+        expect(lines.some((l) => /^deleted .* objects|^\s*Dry run\./.test(l))).toBe(true),
       ),
     ]);
   } finally {
@@ -306,6 +326,33 @@ describe("the files of the member's deleted groups", () => {
     expect((await run("--apps-only", "huddle")).status).toBe(0);
     expect(cloud.deleted).toEqual([file("huddle", OTHER_APP)]);
     expect(groupChanges()).toEqual([]);
+  });
+
+  it("stay in a dry run, which names them and changes nothing", async () => {
+    Object.assign(cloud, { ownGroups: 1, places: 1, views: 1, named: true });
+    const { out, status } = await start();
+    expect(status).toBe(0);
+    expect(out).toContain("S3 apps/todo/, files of deleted groups: 2 objects");
+    expect(out).toContain("S3 apps/huddle/, files of deleted groups: 1 objects");
+    expect(cloud.deleted).toEqual([]);
+    expect(cloud.statements.filter((s) => !/^\s*SELECT\b/i.test(s))).toEqual([]);
+  });
+
+  it("go whole, also when S3 lists a group in parts", async () => {
+    const many = Array.from({ length: 2500 }, (_, i) => `apps/todo/${GONE}/syncable/${i}`);
+    cloud.keys = [...many, file("todo", LIVING)];
+    expect((await run("--apps-only", "todo")).status).toBe(0);
+    await vi.waitFor(() => expect(cloud.deleted).toHaveLength(2500));
+    expect(cloud.deleted).toEqual(many);
+  });
+
+  it("stay when AWS refuses them, and the script names the app for another run", async () => {
+    cloud.refusedApp = "todo";
+    const { out } = await run("--apps-only", "todo");
+    expect(out).toContain("refused: AccessDenied");
+    expect(out).toContain("deleted 0 of 1 objects of deleted groups in todo");
+    expect(out).toContain("Rerun with --apps-only todo as a principal tagged starkeep:appId=todo.");
+    expect(cloud.deleted).toEqual([]);
   });
 
   it("stay while the member is not shut out", async () => {
