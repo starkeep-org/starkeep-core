@@ -142,8 +142,9 @@ export type WorkerEvent =
   | { type: "notice-coverage"; channels: string[] };
 
 /**
- * How a round ended. `signed-out`: the cloud no longer knows the member's
- * session (401), or the browser's session belongs to another member (409).
+ * How a round ended. `signed-out`: the app's server no longer knows the member's
+ * session (401), registers no key for an account without the app (403), or has the
+ * session of another member (409).
  * `refused`: the cloud knows the member and refused the copy's
  * changes (403), as it refuses a push that the app's access forbids; signing
  * in again changes nothing.

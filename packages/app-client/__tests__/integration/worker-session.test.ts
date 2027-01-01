@@ -159,6 +159,13 @@ it("takes the entries away when the app's server says that the session ended (AC
   expect(await titles()).toBeNull();
 });
 
+it("takes the entries away from a person without the app, also when the cloud takes no exchange of this browser", async () => {
+  // As with a wrong clock, the cloud refuses the signature before it looks at the right.
+  says = { registration: 403, exchange: 401 };
+  expect(await sync()).toBe("signed-out");
+  expect(await titles()).toBeNull();
+});
+
 it("keeps the entries while the app's server cannot tell (ACCESS-1248)", async () => {
   says = { registration: 503, exchange: 401 };
   expect(await sync()).toBe("offline");

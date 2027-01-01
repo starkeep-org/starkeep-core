@@ -326,8 +326,8 @@ FairSpec ==
 (* Rules *)
 
 \* A change of the person is in the cloud, waits, or stands on the list, unless the person
-\* closed its line or agreed to the loss at a sign-out. Two losses have no word: the changes of a lost group
-\* leave with it, and a full disk that holds a removal up takes the whole copy.
+\* closed its line or agreed to the loss at a sign-out. Two losses have no word: the changes
+\* of a lost group leave with it, and a full disk that holds a removal up takes the whole copy.
 NoSilentLoss ==
   g.full \/ \A a \in 1..cnt.acts :
     a \in g.cloud \cup copy.q \cup copy.no \cup g.closed \cup g.agreed \cup g.left
@@ -345,7 +345,7 @@ OtherGroupStays == ~g.other
 \* No sign-out ends the app's session of another person, as long as a token names them.
 EndsOwnSession == ~g.wrong
 
-\* After a sign-out, neither the copy nor the session of the person is there.
+\* A copy that a sign-out deleted holds nothing.
 GoneIsGone == ~copy.there => copy.q = {} /\ copy.has = {}
 
 \* A person who agrees to each loss gets signed out.

@@ -98,8 +98,9 @@ Without an answer, the page says that the sign-out needs a connection, and the c
 - When a full disk holds up the removal of a lost group, the whole copy goes, with the changes that wait. In the code, the same happens at the end of a session.
 - When an app moves to another address, the browser sends the waiting changes and then deletes the copy at the old address. The list of refused changes goes with the copy, and nobody is asked.
 
-**Two limits stay:**
+**Three limits stay:**
 
+- The cloud takes no exchange from a computer whose clock is off by more than five minutes. The app's server still confirms the session, so the copy stays open as without a connection. A lost group then leaves only once the clock is right. The model has no wrong clock.
 - When the browser has no token left during an outage, nobody can tell whose session it is, so a sign-out can end the session of another person.
 - A worker can end between a failed removal and the deletion of the copy (`ends-witness-restarts-before-going`). The lost group then stays until the next sync (`ends-settle-lost`).
 

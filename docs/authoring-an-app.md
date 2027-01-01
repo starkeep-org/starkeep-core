@@ -2063,6 +2063,8 @@ const tasks = await listSharedEntries("my-app", "tasks", { copy: data, group: pr
 
 - `offline-ready`: the copy is open and syncing. Show `data.pendingChanges()`
   while it is above zero, so the member knows what has not reached the cloud.
+  The status stays while syncs fail, as on a computer whose clock is off by more
+  than five minutes. `data.sync()` then answers `failed`, and the changes wait.
 - `online-only`: this browser holds no copy, and every call goes to the cloud.
 - `storage-unavailable`: the browser refused offline storage, as some private
   windows do. Every call goes to the cloud while the network is up.
