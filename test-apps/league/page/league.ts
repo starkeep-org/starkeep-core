@@ -10,6 +10,7 @@ import {
   openOfflineData,
   registerShellWorker,
   type OfflineManifest,
+  type SignOutAnswer,
 } from "@starkeep/app-client/browser";
 import {
   addSharedEntry,
@@ -52,10 +53,26 @@ const caller = { copy };
 
 let names: Record<string, string> = {};
 
-const signIn = (): Promise<never> => {
-  location.assign(`${base}/sign-in`);
+const goTo = (address: string): Promise<never> => {
+  location.assign(address);
   return new Promise(() => {});
 };
+const signIn = () => goTo(`${base}/sign-in`);
+
+/** Signs the member out, and asks first about changes that Starkeep does not have. */
+async function signOut(): Promise<void> {
+  let answer: SignOutAnswer = await copy.signOut();
+  if (!answer.wiped && !answer.refused && answer.pending > 0) {
+    const count = answer.pending === 1 ? "1 change" : `${answer.pending} changes`;
+    if (!confirm(`Delete ${count} that Starkeep does not have?`)) return;
+    answer = await copy.signOut({ discardPending: true });
+  }
+  if (answer.wiped) await goTo(answer.signOutUrl ?? `${base}/sign-in`);
+  status.textContent = answer.refused
+    ? "You need a connection to sign out."
+    : "The sign-out did not finish. Try again.";
+}
+byId("sign-out").addEventListener("click", () => act(signOut));
 
 /** The value of an answer. A person without a session goes to the sign-in page. */
 async function valueOf<T>(asked: Promise<SharedDataResult<T>>): Promise<T> {

@@ -144,6 +144,25 @@ async function member(userId: string): Promise<void> {
   await fetch("/__stand-in-cloud/member", { method: "POST", body: JSON.stringify({ userId }) });
 }
 
+/** The member whose session the app's server knows. */
+async function sessionOf(): Promise<string | null> {
+  const body = (await (await fetch("/apps/dice/api/session")).json()) as { userId?: string };
+  return body.userId ?? null;
+}
+
+/** The cloud refuses every exchange, as an app's access forbids one. */
+async function refuseExchanges(refuse: boolean): Promise<void> {
+  await fetch("/__stand-in-cloud/refuse-exchanges", {
+    method: "POST",
+    body: JSON.stringify({ refuse }),
+  });
+}
+
+/** `lose`: the connection goes before the app's server hears of a sign-out. */
+async function signOuts(how: { lose?: boolean; holdMs?: number }): Promise<void> {
+  await fetch("/__stand-in-cloud/sign-outs", { method: "POST", body: JSON.stringify(how) });
+}
+
 /** Forget every key, as the cloud forgets a key that no exchange used for 30 days. */
 async function forgetKeys(): Promise<void> {
   await fetch("/__stand-in-cloud/forget-keys", { method: "POST" });
@@ -255,6 +274,8 @@ afterEach(async () => {
   await holdExchanges(0);
   await holdKeys(0);
   await refuseLabels(false);
+  await refuseExchanges(false);
+  await signOuts({});
   await accountApps("all");
   await commonData(true);
   await olderAppServer(false);
@@ -269,6 +290,7 @@ afterEach(async () => {
       c.close();
     }
   }
+  await signedIn(true);
 });
 
 describe("the offline copy", () => {
@@ -305,7 +327,7 @@ describe("the offline copy", () => {
     const c = await client();
     await until(() => c.status === "offline-ready");
     await insert(c, "gone", 1);
-    expect(await c.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await c.signOut()).toMatchObject({ wiped: true, pending: 0 });
     c.close();
     open.splice(open.indexOf(c), 1);
     // The cloud still holds the row, so a fresh copy pulls it back; a second
@@ -318,14 +340,70 @@ describe("the offline copy", () => {
     expect(member).toBeNull();
   });
 
-  it("keeps the copy without a network while the cloud lacks a change, unless told to discard it (ACCESS-243)", async () => {
+  it("keeps the session and the copy without a network, also when told to discard the changes (ACCESS-1278)", async () => {
     const c = await client();
     await until(() => c.status === "offline-ready");
+    const follower = await client();
+    await until(() => follower.status === "offline-ready");
+    await c.sync();
     await offline(true);
+    const refused = { wiped: false, pending: 0, refused: "no-connection" };
+    expect(await c.signOut()).toEqual(refused);
     await insert(c, "unsent", 1);
+    for (const tab of [c, follower]) {
+      expect(await tab.signOut()).toMatchObject({ wiped: false, pending: 1 });
+      expect(await tab.signOut({ discardPending: true })).toEqual({ ...refused, pending: 1 });
+      expect(tab.status).toBe("offline-ready");
+      expect(await ids(tab)).toEqual(["unsent"]);
+    }
+    await offline(false);
+    expect(await sessionOf()).toBe("user-1");
+    expect(await follower.signOut()).toEqual({
+      wiped: true,
+      pending: 0,
+      signOutUrl: "/auth/sign-out?app=dice",
+    });
+    expect(await sessionOf()).toBeNull();
+  });
+
+  it("takes no change from another tab while the session ends, so none counts as done and gets lost (ACCESS-243)", async () => {
+    const leader = await client();
+    await until(() => leader.status === "offline-ready");
+    const follower = await client();
+    await until(() => follower.status === "offline-ready");
+    await leader.sync();
+    await signOuts({ holdMs: 1_000 });
+    const signingOut = leader.signOut();
+    await until(async () => (await sessionOf()) === null);
+    // The data proxy answers in place of the copy, as it does without a session.
+    expect((await insert(follower, "late", 1)).status).toBe(503);
+    expect(await signingOut).toMatchObject({ wiped: true, pending: 0 });
+  });
+
+  it("keeps the changes that the cloud refuses, unless told to discard them (ACCESS-243)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await c.sync();
+    await insert(c, "refused", 1);
+    await refuseExchanges(true);
     expect(await c.signOut()).toEqual({ wiped: false, pending: 1 });
+    expect(await sessionOf()).toBe("user-1");
+    expect(await c.signOut({ discardPending: true })).toMatchObject({ wiped: true, pending: 1 });
+    expect(await sessionOf()).toBeNull();
+  });
+
+  it("keeps the session and the copy when the connection goes after the changes left (ACCESS-1278)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await insert(c, "sent", 1);
+    await signOuts({ lose: true });
+    expect(await c.signOut()).toEqual({ wiped: false, pending: 0, refused: "no-connection" });
+    expect(await cloudIds()).toEqual(["sent"]);
+    expect(await sessionOf()).toBe("user-1");
     expect(c.status).toBe("offline-ready");
-    expect(await c.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+    expect(await ids(c)).toEqual(["sent"]);
+    await signOuts({});
+    expect(await c.signOut()).toMatchObject({ wiped: true, pending: 0 });
   });
 
   it("ships a write made during the sign-out's round before it deletes the copy (ACCESS-243)", async () => {
@@ -338,10 +416,11 @@ describe("the offline copy", () => {
     const signingOut = c.signOut();
     await new Promise((r) => setTimeout(r, 100));
     expect((await insert(c, "late", 1)).status).toBe(200);
-    expect(await signingOut).toEqual({ wiped: true, pending: 0 });
+    expect(await signingOut).toMatchObject({ wiped: true, pending: 0 });
     c.close();
     open.splice(open.indexOf(c), 1);
     await holdExchanges(0);
+    await signedIn(true);
     // The cloud took the write: a copy opened after the deletion pulls it back.
     const fresh = await client();
     await until(() => fresh.status === "offline-ready");
@@ -353,31 +432,38 @@ describe("the offline copy", () => {
     await until(() => first.status === "offline-ready");
     await offline(true);
     await insert(first, "first", 1);
-    expect(await first.signOut()).toEqual({ wiped: false, pending: 1 });
     first.close();
     open.splice(open.indexOf(first), 1);
 
+    await offline(false);
     await member("user-2");
     const second = await client();
     await until(() => second.status === "offline-ready");
     expect(await ids(second)).toEqual([]);
     expect(second.pendingChanges()).toBe(0);
+    await second.sync();
+    await refuseExchanges(true);
     await insert(second, "second", 1);
     expect(await ids(second)).toEqual(["second"]);
     // The second member's sign-out deletes the second member's copy alone.
-    expect(await second.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+    expect(await second.signOut({ discardPending: true })).toMatchObject({
+      wiped: true,
+      pending: 1,
+    });
+    await signedIn(true);
     second.close();
     open.splice(open.indexOf(second), 1);
 
+    await refuseExchanges(false);
     await member("user-1");
-    await offline(false);
     const again = await client();
     await until(() => again.status === "offline-ready");
     expect(await ids(again)).toEqual(["first"]);
     expect(await again.sync()).toBe("complete");
     await until(() => again.pendingChanges() === 0);
     // The cloud holds the change: a copy opened after this one's deletion pulls it back.
-    expect(await again.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await again.signOut()).toMatchObject({ wiped: true, pending: 0 });
+    await signedIn(true);
     again.close();
     open.splice(open.indexOf(again), 1);
     const fresh = await client();
@@ -408,7 +494,7 @@ describe("the offline copy", () => {
     await insert(c, "dropped", 1);
     await holdExchanges(4_000);
     const started = Date.now();
-    expect(await c.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+    expect(await c.signOut({ discardPending: true })).toMatchObject({ wiped: true, pending: 1 });
     expect(Date.now() - started).toBeLessThan(3_500);
     expect(c.status).toBe("online-only");
     await holdExchanges(0);
@@ -440,7 +526,7 @@ describe("the offline copy", () => {
     const second = await client();
     await until(() => first.status === "offline-ready" && second.status === "offline-ready");
     const answers = await Promise.all([first.signOut(), second.signOut()]);
-    expect(answers).toEqual([
+    expect(answers).toMatchObject([
       { wiped: true, pending: 0 },
       { wiped: true, pending: 0 },
     ]);
@@ -460,7 +546,8 @@ describe("the offline copy", () => {
     expect(out.status).toBe("signed-out");
     // The rounds fail as signed out, so the waiting change keeps the copy.
     expect(await out.signOut()).toEqual({ wiped: false, pending: 1 });
-    expect(await out.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+    expect(await out.signOut({ discardPending: true })).toMatchObject({ wiped: true, pending: 1 });
+    await signedIn(true);
     expect(out.status).toBe("online-only");
     expect(await rememberedMember("dice")).toBeNull();
     await signedIn(true);
@@ -469,23 +556,22 @@ describe("the offline copy", () => {
     expect(await ids(fresh)).toEqual([]);
   });
 
-  it("answers a sign-out whose deletion fails, and keeps the copy working (ACCESS-243)", async () => {
+  it("ends the session also when the browser refuses the deletion, and deletes the copy at the next sign-out (ACCESS-243)", async () => {
     const c = await client({
       workerUrl: new URL("./removal-refused-worker.ts", import.meta.url),
     });
     await until(() => c.status === "offline-ready");
     await insert(c, "kept", 1);
     expect(await c.signOut()).toEqual({ wiped: false, pending: 0 });
-    // The copy still answers, so the app may ask again.
-    expect(c.status).toBe("offline-ready");
-    expect(await ids(c)).toEqual(["kept"]);
-    expect(await c.sync()).toBe("complete");
+    expect(c.status).toBe("signed-out");
+    expect(await sessionOf()).toBeNull();
     c.close();
     open.splice(open.indexOf(c), 1);
+    await signedIn(true);
     // A worker whose browser deletes the pool deletes the same copy.
     const next = await client();
     await until(() => next.status === "offline-ready");
-    expect(await next.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await next.signOut()).toMatchObject({ wiped: true, pending: 0 });
   });
 
   it("answers a tab opened with no network from the open copy (SYNC-069)", async () => {
@@ -505,7 +591,8 @@ describe("the offline copy", () => {
     await until(() => leader.status === "offline-ready");
     const follower = await client();
     await until(() => follower.status === "offline-ready");
-    expect(await follower.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await follower.signOut()).toMatchObject({ wiped: true, pending: 0 });
+    await signedIn(true);
     await until(() => leader.status === "online-only" && follower.status === "online-only");
     // Neither tab opens the copy again on its own; the next page load does.
     const next = await client();
@@ -655,7 +742,7 @@ describe("the offline copy", () => {
     expect(await proxied()).toBe(before + 1);
     expect(c.pendingChanges()).toBe(0);
     expect(await c.sync()).toBe("not-leader");
-    expect(await c.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await c.signOut()).toMatchObject({ wiped: true, pending: 0 });
   });
 
   it("says an update is required while the cloud runs a newer sync version, keeps the changes, and sends them after the reload (SYNC-085)", async () => {
@@ -696,7 +783,8 @@ describe("the offline copy", () => {
     expect(await ids(again)).toEqual(["kept"]);
     // The open's round sends the change without a call from the app.
     await until(() => again.pendingChanges() === 0);
-    expect(await again.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await again.signOut()).toMatchObject({ wiped: true, pending: 0 });
+    await signedIn(true);
     again.close();
     open.splice(open.indexOf(again), 1);
     const fresh = await client();
@@ -926,9 +1014,10 @@ describe("the offline copy", () => {
       workerUrl: workerUrl.href,
     });
     // The first member's sign-out leaves the second member remembered.
-    expect(await first.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await first.signOut()).toMatchObject({ wiped: true, pending: 0 });
+    expect(await sessionOf()).toBe("user-2");
     expect((await rememberedMember("dice"))?.userId).toBe("user-2");
-    expect(await second.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await second.signOut()).toMatchObject({ wiped: true, pending: 0 });
     expect(await rememberedMember("dice")).toBeNull();
   });
 
@@ -1182,7 +1271,7 @@ describe("the common-record routes from the copy", () => {
     expect(c.status).toBe("offline-ready");
     expect(c.pendingChanges()).toBe(0);
     expect(await cloudIds()).toEqual(["row"]);
-    expect(await c.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await c.signOut()).toMatchObject({ wiped: true, pending: 0 });
   });
 
   it("brings common records once the member gets common data (ACCESS-1250)", async () => {

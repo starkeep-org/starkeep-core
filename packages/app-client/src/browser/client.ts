@@ -100,6 +100,7 @@
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import { offlineApp, offlineManifest, withTablesOf, type OfflineManifest } from "./manifest.js";
+import { endSession, type SessionEnd } from "./sign-out.js";
 import { rememberMember, rememberedMember, wipeCount, type SyncUpstream } from "./store.js";
 import type { OfflineAnswer, OfflineRequest } from "./handler.js";
 import { writes } from "./writes.js";
@@ -187,12 +188,12 @@ export interface OfflineData {
    */
   sync(): Promise<SyncOutcome | "not-leader">;
   /**
-   * Send waiting changes, then delete this member's copy and key. With
-   * changes the cloud never received, as without a network, nothing is
-   * deleted unless `discardPending` is set, and the answer names the count
-   * (ACCESS-243).
+   * Send waiting changes, end the member's session with the app, then delete this
+   * member's copy and key (ACCESS-243). With changes the cloud does not take,
+   * nothing ends unless `discardPending` is set, and the answer names the count.
+   * Without a connection, the answer says `refused`, and the member stays signed in.
    */
-  signOut(options?: { discardPending?: boolean }): Promise<{ wiped: boolean; pending: number }>;
+  signOut(options?: { discardPending?: boolean }): Promise<SignOutAnswer>;
   close(): void;
   /** Called when the status or the pending count changes. */
   onChange(listener: () => void): () => void;
@@ -210,6 +211,20 @@ export interface OfflineData {
   onEntries(listener: () => void): () => void;
 }
 
+/**
+ * What a sign-out did. Without `wiped`, the copy stays, and the member stays signed in
+ * unless the status says `signed-out`.
+ */
+export interface SignOutAnswer {
+  wiped: boolean;
+  /** The changes that the cloud does not have. */
+  pending: number;
+  /** The app's server did not answer, so nobody was signed out. */
+  refused?: "no-connection";
+  /** The platform's sign-out page. Visit it, so that the next sign-in asks for the password. */
+  signOutUrl?: string;
+}
+
 const ROUND_EVERY_MS = 60_000;
 /**
  * Drive's channel, as `DRIVE_CHANNEL_ID` in protocol-primitives names it. The
@@ -221,7 +236,7 @@ const RELAY_TIMEOUT_MS = 5_000;
 /** How long a tab waits for the leader to acknowledge a relayed sign-out. */
 const SIGN_OUT_ACK_MS = 2_000;
 /** How long a tab waits for the answer once acknowledged: the worker's 30-second deadline, plus five. */
-const SIGN_OUT_ANSWER_MS = 35_000;
+const SIGN_OUT_ANSWER_MS = 45_000;
 const ACCESS_EVERY_MS = 15 * 60_000;
 /** How long a page waits for the session's answer before it shows the remembered member's copy. */
 const SHOW_AFTER_MS = 1_000;
@@ -254,10 +269,11 @@ type Relay =
    * with an earlier release of this package names none.
    */
   | { kind: "hello"; declaration?: AppSyncableDeclaration }
-  | { kind: "sign-out"; id: string; discardPending: boolean }
+  /** `leave`: end the app's session too. A leader of an earlier release knows no `leave`. */
+  | { kind: "sign-out"; id: string; discardPending: boolean; leave?: boolean }
   /** The leader heard the sign-out and answers within its worker's deadline. */
   | { kind: "sign-out-ack"; id: string }
-  | { kind: "signed-out"; id: string; wiped: boolean; pending: number; signedOut?: true }
+  | ({ kind: "signed-out"; id: string } & SignOutResult)
   /** The leader deleted the copy: no tab opens it again until the next page load. */
   | { kind: "wiped" };
 
@@ -333,13 +349,41 @@ export async function probeSession(
 }
 
 /**
- * A sign-out's answer. `signedOut`: the changes stayed because the cloud no
- * longer knows the member's session, so signing in again lets them move.
+ * What became of a copy at a sign-out. `signedOut`: the changes stayed because the
+ * cloud no longer knows the member's session, so signing in again lets them move.
+ * `left`: the app's session ended.
  */
-type SignOutResult = { wiped: boolean; pending: number; signedOut?: true };
+type SignOutResult = {
+  wiped: boolean;
+  pending: number;
+  signedOut?: true;
+  left?: SessionEnd;
+  refused?: "no-connection";
+};
 
-/** The public `signOut`'s answer, which keeps its documented shape. */
-const bare = ({ wiped, pending }: SignOutResult) => ({ wiped, pending });
+/**
+ * The public `signOut`'s answer. A page without a copy, and one whose copy another
+ * sign-out deleted, end the session themselves.
+ */
+async function signOutAnswer(
+  options: OpenOfflineDataOptions,
+  userId: string | undefined,
+  { wiped, pending, left, refused }: SignOutResult,
+): Promise<SignOutAnswer> {
+  if (refused || !wiped) return { wiped: false, pending, ...(refused ? { refused } : {}) };
+  const end =
+    left ?? (await endSession(`${options.basePath}/api/session`, userId, fetchOf(options)));
+  return end ? { wiped, pending, ...end } : { wiped: false, pending, refused: "no-connection" };
+}
+
+/** What the worker's answer to a sign-out tells the page. */
+const resultOf = (event: Extract<WorkerEvent, { type: "wiped" }>): SignOutResult => ({
+  wiped: event.wiped,
+  pending: event.pending,
+  ...(event.left ? { left: event.left } : {}),
+  ...(event.refused ? { refused: event.refused } : {}),
+  ...(!event.wiped && event.outcome === "signed-out" ? { signedOut: true as const } : {}),
+});
 
 /** The copy a tab signs out of when no leader holds it open. */
 interface CopyRef {
@@ -361,6 +405,7 @@ const lockName = (appId: string, userId: string) => `starkeep-offline:${appId}:$
 function relaySignOut(
   name: string,
   discardPending: boolean,
+  leave: boolean,
 ): Promise<SignOutResult | "no-leader" | "no-answer"> {
   const channel = new BroadcastChannel(name);
   const id = crypto.randomUUID();
@@ -379,17 +424,14 @@ function relaySignOut(
         clearTimeout(ackTimer);
         answerTimer = setTimeout(() => finish("no-answer"), SIGN_OUT_ANSWER_MS);
       } else if (msg.kind === "signed-out" && msg.id === id) {
-        finish({
-          wiped: msg.wiped,
-          pending: msg.pending,
-          ...(msg.signedOut ? { signedOut: true as const } : {}),
-        });
+        const { kind: _, id: __, ...result } = msg;
+        finish(result);
       } else if (msg.kind === "wiped") {
         // A sign-out that crossed this one deleted the copy.
         finish({ wiped: true, pending: 0 });
       }
     };
-    channel.postMessage({ kind: "sign-out", id, discardPending } satisfies Relay);
+    channel.postMessage({ kind: "sign-out", id, discardPending, leave } satisfies Relay);
   });
 }
 
@@ -397,7 +439,11 @@ function relaySignOut(
  * Sign out of the copy in a worker of this tab's own, under the copy's lock.
  * Null when another tab holds the lock, as a leader that is still opening.
  */
-async function signOutAlone(ref: CopyRef, discardPending: boolean): Promise<SignOutResult | null> {
+async function signOutAlone(
+  ref: CopyRef,
+  discardPending: boolean,
+  leave: boolean,
+): Promise<SignOutResult | null> {
   const name = lockName(ref.appId, ref.userId);
   return navigator.locks.request(name, { ifAvailable: true }, async (lock) => {
     if (!lock) return null;
@@ -422,21 +468,16 @@ async function signOutAlone(ref: CopyRef, discardPending: boolean): Promise<Sign
       // A browser that refuses the file system holds no copy to delete.
       if (opened.type === "failed") return { wiped: opened.reason === "storage", pending: 0 };
       const wiping = next("wiped");
-      worker.postMessage({ type: "wipe", id: 1, discardPending } satisfies WorkerCommand);
+      worker.postMessage({ type: "wipe", id: 1, discardPending, leave } satisfies WorkerCommand);
       const done = await wiping;
-      if (done.type !== "wiped" || done.failed) {
-        return { wiped: false, pending: done.type === "wiped" ? done.pending : 0 };
-      }
-      if (!done.wiped && done.outcome === "signed-out") {
-        return { wiped: false, pending: done.pending, signedOut: true };
-      }
+      if (done.type !== "wiped") return { wiped: false, pending: 0 };
       if (done.wiped) {
         // Every open tab stops using the copy, as after a leader's sign-out.
         const channel = new BroadcastChannel(name);
         channel.postMessage({ kind: "wiped" } satisfies Relay);
         channel.close();
       }
-      return { wiped: done.wiped, pending: done.pending };
+      return resultOf(done);
     } finally {
       worker.terminate();
     }
@@ -452,23 +493,27 @@ async function signOutCopy(
   ref: CopyRef,
   discardPending: boolean,
   pending: number,
+  leave: boolean,
 ): Promise<SignOutResult> {
   const name = lockName(ref.appId, ref.userId);
-  const relayed = await relaySignOut(name, discardPending);
+  const relayed = await relaySignOut(name, discardPending, leave);
   if (typeof relayed === "object") return relayed;
-  if (relayed === "no-answer") return { wiped: false, pending };
-  const alone = await signOutAlone(ref, discardPending);
+  if (relayed === "no-answer") {
+    return { wiped: false, pending, ...(leave ? { refused: "no-connection" } : {}) };
+  }
+  const alone = await signOutAlone(ref, discardPending, leave);
   if (alone) return alone;
-  const again = await relaySignOut(name, discardPending);
+  const again = await relaySignOut(name, discardPending, leave);
   return typeof again === "object" ? again : { wiped: false, pending };
 }
 
 /**
  * Move the remembered member's copy off a retired address (F4): run the
  * sign-out path, rounds first, so the waiting changes reach the cloud, then
- * delete the copy and its key. Null when the browser remembers no member for
- * the app. The moving page (`src/shell/moving.ts`) calls it without the
- * session probe, because the edge's address route already said the app moved.
+ * delete the copy and its key. The session stays. Null when the browser
+ * remembers no member for the app. The moving page (`src/shell/moving.ts`)
+ * calls it without the session probe, because the edge's address route already
+ * said the app moved.
  */
 export async function drainRememberedCopy(
   appId: string,
@@ -487,6 +532,7 @@ export async function drainRememberedCopy(
     },
     discardPending,
     0,
+    false,
   );
 }
 
@@ -642,8 +688,9 @@ function withoutCopy(
     sync: async () => "not-leader",
     async signOut(opts = {}) {
       const remembered = await rememberedMember(appId).catch(() => null);
+      const userId = first?.kind === "member" ? first.userId : remembered?.userId;
       if (!remembered || typeof navigator === "undefined" || !navigator.locks) {
-        return { wiped: true, pending: 0 };
+        return signOutAnswer(options, userId, { wiped: true, pending: 0 });
       }
       const result = await signOutCopy(
         {
@@ -656,12 +703,13 @@ function withoutCopy(
         },
         opts.discardPending === true,
         0,
+        true,
       );
       if (result.wiped && status !== "online-only") {
         status = "online-only";
         listeners.forEach((listener) => listener());
       }
-      return bare(result);
+      return signOutAnswer(options, userId, result);
     },
     close: () => {},
     onChange(listener) {
@@ -1115,15 +1163,15 @@ async function openCopy(
       if (answersAll) channel.postMessage({ kind: "ready" } satisfies Relay);
     } else if (msg.kind === "sign-out" && leader) {
       channel.postMessage({ kind: "sign-out-ack", id: msg.id } satisfies Relay);
-      const result = await wipe(msg.discardPending);
+      const result = await wipe(msg.discardPending, msg.leave === true);
       if (closed) return;
       channel.postMessage({ kind: "signed-out", id: msg.id, ...result } satisfies Relay);
     }
   };
 
-  async function wipe(discardPending: boolean): Promise<SignOutResult> {
+  async function wipe(discardPending: boolean, leave: boolean): Promise<SignOutResult> {
     if (!worker) return { wiped: true, pending: 0 };
-    const event = await ask({ type: "wipe", id: nextId++, discardPending });
+    const event = await ask({ type: "wipe", id: nextId++, discardPending, leave });
     // Another tab's sign-out, which this leader ran first, deleted the copy.
     if (wiped) return { wiped: true, pending: 0 };
     if (event.type !== "wiped") return { wiped: false, pending };
@@ -1131,7 +1179,11 @@ async function openCopy(
       // The deletion failed partway. A new worker opens what is left, so the
       // copy answers again and the app may ask for the sign-out again.
       await reopen();
-      return { wiped: false, pending: event.pending };
+      if (event.left) {
+        await closeShared();
+        setStatus("signed-out");
+      }
+      return resultOf(event);
     }
     if (event.wiped) {
       dropWorker("wiped");
@@ -1145,11 +1197,8 @@ async function openCopy(
       setStatus("online-only");
       release?.();
     }
-    return {
-      wiped: event.wiped,
-      pending: event.pending,
-      ...(!event.wiped && event.outcome === "signed-out" ? { signedOut: true as const } : {}),
-    };
+    if (!event.wiped && event.outcome === "signed-out") setStatus("signed-out");
+    return resultOf(event);
   }
 
   /** Replace the leader's worker with a new one on the same copy, under the lock this tab holds. */
@@ -1234,8 +1283,10 @@ async function openCopy(
     },
     async signOut(opts = {}) {
       const discardPending = opts.discardPending === true;
-      if (leader) return bare(await wipe(discardPending));
-      if (wiped || status === "storage-unavailable") return { wiped: true, pending: 0 };
+      if (leader) return signOutAnswer(options, userId, await wipe(discardPending, true));
+      if (wiped || status === "storage-unavailable") {
+        return signOutAnswer(options, userId, { wiped: true, pending: 0 });
+      }
       const result = await signOutCopy(
         {
           appId,
@@ -1247,12 +1298,13 @@ async function openCopy(
         },
         discardPending,
         pending,
+        true,
       );
       if (result.wiped) {
         wiped = true;
         setStatus("online-only");
       }
-      return bare(result);
+      return signOutAnswer(options, userId, result);
     },
     close() {
       closed = true;

@@ -2042,10 +2042,24 @@ data.onEntries(() => render());
   causes this status only while a change to a common record waits, and the app's
   own rows still sync.
 
-`data.signOut()` sends the waiting changes, then deletes the member's copy
-and key. With changes the cloud never received, it deletes nothing and answers
-`{ wiped: false, pending }`; ask the member, then call
-`signOut({ discardPending: true })` to delete anyway.
+**Signing out.** `data.signOut()` sends the waiting changes, ends the member's session
+with the app through `POST /api/session/sign-out`, and then deletes the member's copy and
+key. Its answer tells the page what to do:
+
+| Answer                        | What happened                                                                                           | What the page does                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `wiped: true`                 | The session ended, and the copy is gone.                                                                | Visit `signOutUrl`, or `<basePath>/sign-in` without one. The next sign-in then asks for the password. |
+| `refused: "no-connection"`    | The app's server did not answer. The member stays signed in, and the copy and the waiting changes stay. | Show "You need a connection to sign out."                                                             |
+| `wiped: false`, `pending` > 0 | The cloud did not take `pending` changes. The member stays signed in, and the copy stays.               | Ask the member, then call `signOut({ discardPending: true })` to give the changes up.                 |
+| `wiped: false` otherwise      | The browser could not open or delete the copy.                                                          | Ask the member to try again.                                                                          |
+
+An app must show the refusal, because the next person at this browser would otherwise
+find the app signed in. When only the server's answer got lost, the next sync or the next
+page finds the session ended, and the status becomes `signed-out`. `test-apps/league`
+shows a sign-out button that handles each answer.
+
+An app that calls `POST /api/session/sign-out` itself after `signOut()` checks `wiped`
+first. Without `wiped`, the call would end the session beside a copy that stays.
 
 **The opening.** In a browser that the person used before, the client shows the copy
 together with the session's answer, or after one second without an answer. When a late
@@ -2293,7 +2307,8 @@ example app's `web/src/server/app.ts` shows all four.
    `grants` and `labelKeys`, which the offline copy reads. `POST /api/session/refresh`
    trades `sk_session` for a fresh `sk_token`. `POST /api/session/sign-out`
    clears both cookies and names the platform's sign-out page for the browser
-   to visit next. `GET /api/session/token` hands the page a short-lived bearer
+   to visit next. The offline copy calls it with the member's id, and a session
+   of another member then stays and gets a `409`. `GET /api/session/token` hands the page a short-lived bearer
    token for a `jwt` route.
 3. **`publicPaths` that cover both.** List `/sign-in` and `/api/session/*` in
    the handler's `publicPaths`, and `/starkeep-runtime-config` if your page

@@ -301,6 +301,23 @@ describe("POST sign-out", () => {
   });
 });
 
+describe("POST sign-out for one member", () => {
+  const signOut = (userId: string) =>
+    routes.POST(req({ cookie: `${TOKEN_COOKIE}=${idToken}`, body: { userId } }), ctx("sign-out"));
+
+  it("clears the cookies of this member's session", async () => {
+    const res = await signOut("user-1");
+    expect(res.status).toBe(200);
+    expect(cookiesOf(res).every((c) => c.includes("Max-Age=0"))).toBe(true);
+  });
+
+  it("leaves the session of another member, who signed in meanwhile (ACCESS-1246)", async () => {
+    const res = await signOut("user-2");
+    expect(res.status).toBe(409);
+    expect(cookiesOf(res)).toEqual([]);
+  });
+});
+
 describe("GET probe", () => {
   it("reports a signed-in caller", async () => {
     const res = await routes.GET(

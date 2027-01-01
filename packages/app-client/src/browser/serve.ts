@@ -50,6 +50,7 @@ import {
   parseAppAccess,
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
+import { endSession, type SessionEnd } from "./sign-out.js";
 import { markWiped, type SyncUpstream } from "./store.js";
 import { createBrowserNode, mayUseCommonData, syncBothChannels, type BrowserNode } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
@@ -80,7 +81,8 @@ export type WorkerCommand =
   | { type: "access"; access: unknown }
   /** The tables of every version of the app that a tab has open. */
   | { type: "tables"; declaration: AppSyncableDeclaration }
-  | { type: "wipe"; id: number; discardPending: boolean }
+  /** `leave`: end the app's session too, before the copy goes. */
+  | { type: "wipe"; id: number; discardPending: boolean; leave: boolean }
   /** The app's server named another person or nobody: shared entries leave the copy. */
   | { type: "session-ended"; id: number }
   /** Hold the notice connection, or close it, as the copy's tabs show or hide. */
@@ -119,6 +121,10 @@ export type WorkerEvent =
       wiped: boolean;
       pending: number;
       failed?: string;
+      /** The app's session ended. */
+      left?: SessionEnd;
+      /** Nothing was deleted, because the app's session could not end. */
+      refused?: "no-connection";
       /** How the last round before the answer ended, when one ran. */
       outcome?: SyncOutcome;
     }
@@ -206,6 +212,8 @@ let registerTimeoutMs = REGISTER_TIMEOUT_MS;
 let wipeDeadlineMs = WIPE_DEADLINE_MS;
 /** The sign-outs under way, one after another: a second one waits for the first. */
 let wipes: Promise<unknown> = Promise.resolve();
+/** Settles when the app's server answered a sign-out and the copy went or stays. */
+let leaving: Promise<void> | null = null;
 
 function post(event: WorkerEvent): void {
   (self as unknown as Worker).postMessage(event);
@@ -523,10 +531,12 @@ function dropNotices(): void {
 
 type WipeResult = Omit<Extract<WorkerEvent, { type: "wiped" }>, "type" | "id">;
 
-async function wipe(discardPending: boolean): Promise<WipeResult> {
+async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult> {
   const current = open;
   if (!current) return { wiped: true, pending: 0 };
-  let left = 0;
+  let waiting = 0;
+  let left: SessionEnd | null = null;
+  let stay = () => {};
   let last: SyncOutcome | undefined;
   try {
     const rounds = (async () => {
@@ -541,23 +551,43 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
     // because the cloud holds everything in it.
     await Promise.race([rounds, new Promise((r) => (timer = setTimeout(r, wipeDeadlineMs)))]);
     clearTimeout(timer);
-    left = pending(current.node);
-    if (left > 0 && !discardPending) {
-      return { wiped: false, pending: left, ...(last ? { outcome: last } : {}) };
+    waiting = pending(current.node);
+    if (leave && last === "offline") {
+      return { wiped: false, pending: waiting, refused: "no-connection", outcome: last };
+    }
+    if (waiting > 0 && !discardPending) {
+      return { wiped: false, pending: waiting, ...(last ? { outcome: last } : {}) };
+    }
+    if (leave) {
+      // A change that came now would go with the copy after the page showed it as done.
+      leaving = new Promise((resolve) => (stay = resolve));
+      left = await endSession(current.sessionBase, current.userId);
+      if (!left) {
+        return {
+          wiped: false,
+          pending: waiting,
+          refused: "no-connection",
+          ...(last ? { outcome: last } : {}),
+        };
+      }
     }
     await removeCopy(current);
     await deleteKey(current.appId, current.userId);
     await markWiped(current.appId, current.userId);
-    return { wiped: true, pending: left };
+    return { wiped: true, pending: waiting, ...(left ? { left } : {}) };
   } catch (err) {
     // Answer, or the page's sign-out never returns.
     dropNotices();
     open = null;
     return {
       wiped: false,
-      pending: left,
+      pending: waiting,
       failed: err instanceof Error ? err.message : String(err),
+      ...(left ? { left } : {}),
     };
+  } finally {
+    leaving = null;
+    stay();
   }
 }
 
@@ -578,6 +608,7 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         await openNode(cmd);
         return;
       case "request": {
+        if (leaving && writes(cmd.request)) await leaving;
         if (!open) return post({ type: "answer", id: cmd.id, answer: null });
         const shared = await open.node.shared?.answer(cmd.request);
         if (shared) return post({ type: "answer", id: cmd.id, answer: shared });
@@ -617,7 +648,7 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         return;
       case "wipe": {
         // Two tabs' sign-outs never delete the copy twice; the second finds it gone.
-        const run = wipes.then(() => wipe(cmd.discardPending));
+        const run = wipes.then(() => wipe(cmd.discardPending, cmd.leave));
         wipes = run.catch(() => {});
         return post({ type: "wiped", id: cmd.id, ...(await run) });
       }
