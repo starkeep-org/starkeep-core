@@ -3658,6 +3658,7 @@ Scenario Outline: [ACCESS-996] A member whose computer's sign-in ended finds the
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > leaves no entry and no name of another person (ACCESS-996, ACCESS-1201)"
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > comes with the cloud's word about a sign-out of all devices (ACCESS-996)"
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > keeps a new entry that waits, closed, and sends it after the sign-in (ACCESS-996)"
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > waits for no answer of the pool, and a sign-in meanwhile stays"
   # Note: The member's personal data stays readable on the computer, as ACCESS-017 says.
   Given a member's computer holds the shared entries of an app, and <waiting>
   When <event>
@@ -3676,6 +3677,7 @@ Scenario Outline: [ACCESS-996] A member whose computer's sign-in ended finds the
 Scenario: [ACCESS-1201] A member who signs a computer out leaves no name of another person on it
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > leaves no entry and no name of another person (ACCESS-996, ACCESS-1201)"
+  # Test: packages/storage-sqlite/__tests__/shared-sync.test.ts › "the database file after the end of a copy > holds nothing after the next start when the program ended right after the removal"
   Given a member's computer holds the shared entries of an app with the names of the people who use it
   And no change waits for the cloud
   When the member signs the computer out
