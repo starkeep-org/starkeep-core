@@ -477,7 +477,7 @@ describe("the groups of a person whose account is gone", () => {
         throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
       },
     });
-    const noFiles = without(/shared_files/);
+    const noFiles = without(/_starkeep_shared_files/);
     await expect(removeFilesOfPersonsGroups(noFiles, "olga")).rejects.toThrow("does not exist");
     // A cloud from before the groups has nothing to mark.
     expect(await removeFilesOfPersonsGroups(without(/app_groups/), "olga")).toBe(0);
