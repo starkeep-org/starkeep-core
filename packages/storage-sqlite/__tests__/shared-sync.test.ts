@@ -13,13 +13,16 @@ import {
   type SharedEntry,
   type SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
+import { createAppSpecificFactory } from "@starkeep/common-data-api";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  SqliteSharedEntryApplier,
   buildSharedRequest,
   countSharedCopies,
   deleteAppSyncableNamespace,
   dropSharedCopies,
+  getSharedNamespace,
   listSharedRefusals,
   sharedCopyAccess,
   sharedCopyTableName,
@@ -537,6 +540,107 @@ describe("an update of the app that adds a field", () => {
     take(answerWith({ news: [withDue("2")], mark: "m2" }), sent);
     expect(storedRow(db, "todos", "2")).toMatchObject({ due: "tomorrow" });
     expect(request().request.sets[0]!.mark).toBeNull();
+  });
+});
+
+describe("two sets of one app", () => {
+  const TEAM = { ...ANNA, setId: "set-team" };
+  const team = () =>
+    createAppSpecificFactory({
+      namespace: { get: (id) => getSharedNamespace(db, id), list: () => [] },
+      applier: new SqliteSharedEntryApplier(db, TEAM.setId, ANNA_WRITES, clock),
+      clock,
+      userId: () => TEAM.setId,
+    })({ subjectType: "app", subjectId: APP })!;
+  const ANNA_WRITES = { personId: "anna", mayDeleteAny: false };
+  /** The answer about one set, for a person who belongs to `members`. */
+  const about = (
+    setId: string,
+    members: readonly string[],
+    part: Parameters<typeof answerWith>[0] = {},
+  ): SharedExchangeAnswer => ({
+    member: members.map((id) => ({ id, kind: "everyone" })),
+    sets: (answerWith(part) as { sets: { id: string }[] }).sets.map((one) => ({
+      ...one,
+      id: setId,
+    })) as never,
+  });
+  const takeTeam = (answer: SharedExchangeAnswer, sent = buildSharedRequest(db, TEAM)!.sent) =>
+    takeSharedAnswer(db, TEAM, sent, answer, clock);
+  /** Everything of a set: its entries, its record and its refused changes. */
+  const all = (owner: typeof ANNA) => [
+    ...["todos", "results"].map((table) =>
+      db
+        .prepare(
+          `SELECT * FROM "${sharedCopyTableName(APP, table)}" WHERE _starkeep_set_id = ? ORDER BY id`,
+        )
+        .all(owner.setId),
+    ),
+    readSharedCopy(db, APP, owner.setId),
+    listSharedRefusals(db, owner),
+  ];
+  const BOTH = [SET, TEAM.setId];
+
+  // Both sets hold an entry of the same key, a waiting change and a refused one.
+  beforeEach(async () => {
+    take(answerWith({ news: [cloudEntry("1", "Milk"), cloudEntry("1", "9", {}, "results")] }));
+    takeTeam(
+      about(TEAM.setId, BOTH, {
+        news: [cloudEntry("1", "Plan"), cloudEntry("1", "7", {}, "results")],
+      }),
+    );
+    for (const entries of [anna, team()]) {
+      await entries.insertRow("todos", { id: "bad", title: "x" });
+    }
+    take(answerTo({ result: "refused", code: "invalid", entry: null }, "bad"));
+    takeTeam(
+      about(TEAM.setId, BOTH, {
+        answers: [
+          { table: "todos", key: { id: "bad" }, result: "refused", code: "invalid", entry: null },
+        ],
+      }),
+    );
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    await team().updateRow("todos", { id: "1" }, { title: "Trip" });
+    expect(all(TEAM)[3]).toHaveLength(1);
+  });
+
+  it("lose one of them alone when an answer names the other one only", () => {
+    const before = all(ANNA);
+    expect(takeTeam(about(TEAM.setId, [SET]))).toEqual({
+      changed: true,
+      moved: false,
+      more: false,
+    });
+    expect(all(TEAM)).toEqual([[], [], null, []]);
+    expect(all(ANNA)).toEqual(before);
+    expect(waits()).toMatchObject([{ key: { id: "1" }, fields: { title: { value: "Bread" } } }]);
+  });
+
+  it("lose one table of one set when its answer names the other table only", () => {
+    const before = all(TEAM);
+    take(answerWith({ tables: ["results"] }));
+    expect(all(ANNA)[0]).toEqual([]);
+    expect(all(ANNA)[1]).toHaveLength(1);
+    expect(refusals()).toEqual([]);
+    expect(all(TEAM)).toEqual(before);
+  });
+
+  it("stay as they are when an answer comes that the lost set's earlier copy asked for", () => {
+    const { sent } = buildSharedRequest(db, TEAM)!;
+    takeTeam(about(TEAM.setId, [SET]));
+    buildSharedRequest(db, TEAM);
+    const before = [all(ANNA), all(TEAM)];
+    takeTeam(about(TEAM.setId, BOTH, { news: [cloudEntry("2", "Late")] }), sent);
+    takeTeam(about(TEAM.setId, [SET]), sent);
+    expect([all(ANNA), all(TEAM)]).toEqual(before);
+  });
+
+  it("both leave when the cloud refuses the app", () => {
+    takeSharedRefusal(db, ANNA);
+    expect(all(TEAM)).toEqual([[], [], null, []]);
+    expect(all(ANNA).slice(0, 2)).toEqual([[], []]);
+    expect(refusals()).toEqual([]);
   });
 });
 

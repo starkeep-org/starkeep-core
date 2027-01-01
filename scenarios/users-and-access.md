@@ -3693,6 +3693,7 @@ Scenario Outline: [ACCESS-996] A member whose computer's sign-in ended finds the
 @local @cloud
 Scenario: [ACCESS-997] A member who gets an app back finds its shared entries on the computer again
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > brings the entries of today to a member who gets the app back (ACCESS-997)"
   Given a member lost an app, and the shared entries left the member's computer
   And other members changed entries meanwhile
   When a cloud operator gives the member the app again

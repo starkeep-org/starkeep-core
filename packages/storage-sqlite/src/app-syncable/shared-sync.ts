@@ -47,6 +47,7 @@ import {
 import {
   addSharedRefusal,
   copiedTables,
+  endSharedCopy,
   keepOnlyTables,
   readSharedCopy,
   removeSharedCopies,
@@ -196,7 +197,7 @@ export function takeSharedAnswer(
     if (copy.mark !== null && copy.mark !== sent.mark) return OVERTAKEN;
     const member = answer.member.find(({ id }) => id === setId);
     if (member === undefined) {
-      removeSharedCopies(db, appId);
+      endSharedCopy(db, appId, setId);
       return { changed: true, moved: false, more: false };
     }
     const mayDeleteAny = member.mayDeleteAny === true;
@@ -209,7 +210,7 @@ export function takeSharedAnswer(
         .filter(({ name }) => part.tables.includes(name))
         .map((table) => [table.name, table]),
     );
-    keepOnlyTables(db, appId, [...tables.keys()]);
+    keepOnlyTables(db, appId, setId, [...tables.keys()]);
     const take = new AnswerTaker(db, owner, sent, clock, copy.lastGivenTime);
     for (const one of part.answers) {
       const table = tables.get(one.table);
@@ -236,7 +237,7 @@ export function takeSharedAnswer(
   });
 }
 
-/** The cloud refused the app to the person, so the copy leaves the computer. */
+/** The cloud refused the app to the person, so the copies of all its sets leave the computer. */
 export function takeSharedRefusal(db: RawDatabase, owner: SharedCopyOwner): boolean {
   if (copiedTables(db, owner.appId).length === 0) return false;
   if (readSharedCopy(db, owner.appId, owner.setId)?.notAllowed) return false;
