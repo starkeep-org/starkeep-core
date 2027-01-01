@@ -3816,7 +3816,7 @@ Scenario: [ACCESS-1195] A cloud operator who deletes an account leaves the files
 ```gherkin
 @cloud
 Scenario: [ACCESS-1190] A cloud operator who deletes an account frees the room of the projects that nobody else could open
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/clear-user-cloud-data-script.test.ts › "deletes the groups that the member owns alone, and says so before (ACCESS-1190)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "the groups of a person whose account is gone > leave the room when nobody else could open them, and the others stay (ACCESS-1190)"
   # Note: The storage of a real deployment keeps the files as earlier versions, as for a file that somebody removes alone.
