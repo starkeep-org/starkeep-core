@@ -108,12 +108,20 @@ export function createSharedCopyOfBrowser(options: {
     nodeId,
     ...(newest ? { initialState: deserializeHLC(newest) } : {}),
   });
+  /**
+   * The tables at the address of a set. One belongs to groups or to all users, and
+   * the cloud knows it at no other address, also in a join or a subquery.
+   */
+  const tablesAt = (setId: string): AppSyncableNamespace | null => {
+    const all = getSharedNamespace(db, appId);
+    if (!all) return null;
+    const ofGroups = setId !== EVERYONE_SET_ID;
+    const tables = all.tables.filter((table) => (table.in === "groups") === ofGroups);
+    return { ...all, tables, tableNames: tables.map(({ name }) => name) };
+  };
   const entriesOf = (setId: string) =>
     createAppSpecificFactory({
-      namespace: {
-        get: (id): AppSyncableNamespace | null => getSharedNamespace(db, id),
-        list: () => [],
-      },
+      namespace: { get: () => tablesAt(setId), list: () => [] },
       applier: new SqliteSharedEntryApplier(db, setId, { personId }, clock),
       clock,
       userId: () => setId,
@@ -142,9 +150,7 @@ export function createSharedCopyOfBrowser(options: {
     { method, search, body }: OfflineRequest,
   ): Promise<OfflineAnswer | null> {
     const view = entriesOf(setId);
-    const held = getSharedNamespace(db, appId)?.tables?.find(({ name }) => name === table);
-    // A table belongs to groups or to all users, and the cloud knows it at no other address.
-    if (!view || !held || (held.in === "groups") !== (setId !== EVERYONE_SET_ID)) return null;
+    if (!view || !tablesAt(setId)?.tableNames.includes(table)) return null;
     const query = new URLSearchParams(search);
     return refusing(async () => {
       const answer = await answerRowRequest(view, table, { method, query, body: body || "{}" });

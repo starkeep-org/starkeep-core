@@ -40,6 +40,7 @@ const LEAGUE = {
     table("tasks", "everyone"),
     table("comments", "author"),
     table("labels", "everyone", false),
+    { ...table("drafts", "everyone"), offline: undefined },
   ],
 };
 
@@ -265,6 +266,23 @@ describe("a person's groups in the browser", () => {
       expect(await offline(will, "POST", path, { row }), path).toBeNull();
     }
     expect(will.shared!.waiting()).toBe(0);
+  });
+
+  it("answer no query that names a table of the other kind, or one without a copy", async () => {
+    const will = await copyOf("will");
+    await sync(will);
+    const naming = (other: string) => {
+      const where = { [`${other}.state`]: { eq: { col: "tasks.id" } } };
+      const query = new URLSearchParams({
+        where: JSON.stringify({ exists: [{ table: other, where }] }),
+      });
+      return `${TRIP}/db/tasks?${query}`;
+    };
+    // The cloud refuses the one and answers the other.
+    expect((await ask("will", "GET", `/${naming("labels")}`)).status).toBe(400);
+    expect(await offline(will, "GET", naming("labels"))).toMatchObject({ status: 400 });
+    expect((await ask("will", "GET", `/${naming("drafts")}`)).status).toBe(200);
+    expect(await offline(will, "GET", naming("drafts"))).toBeNull();
   });
 
   it("need the cloud for a change of the group itself, and stay as they are (APP-DATA-1237)", async () => {

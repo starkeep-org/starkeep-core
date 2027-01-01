@@ -231,7 +231,10 @@ function withoutCopyColumns(row: Record<string, unknown>): Record<string, unknow
   return rest;
 }
 
-/** Run a query over the entries of some sets. The rows keep the columns of the copy. */
+/**
+ * Run a query over the entries of some sets. The rows keep the columns of the copy.
+ * Only the cloud can answer a query that also names a table without a copy.
+ */
 async function runSharedQuery(
   db: RawDatabase,
   appId: string,
@@ -243,7 +246,12 @@ async function runSharedQuery(
   return runSqliteAppQuery(
     db,
     {
-      physicalName: (name) => sharedCopyTableName(appId, name),
+      physicalName(name) {
+        if (!tables.some((t) => t.name === name)) {
+          throw new SharedCopyClosedError("cloud-required", name);
+        }
+        return sharedCopyTableName(appId, name);
+      },
       columnsOf: (name) => tables.find((t) => t.name === name)?.columns,
       compiler: setsReadCompiler(setIds),
     },
