@@ -474,19 +474,6 @@ Scenario: [APP-LIFE-780] A cloud operator reads before a cloud install that all 
 ```
 
 ```gherkin
-@cloud @local
-Scenario: [APP-LIFE-1002] A cloud operator reads before an install which shared tables every user's computer may keep
-  # Intent: confirmed
-  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > names the tables that every user's computer keeps, and no other one (APP-LIFE-1002)"
-  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > asks again for an update that marks another table for computers (APP-LIFE-1002)"
-  # Note: The terminal install prints the same lines. An update that marks one more table asks again, as APP-LIFE-641 says for a rule.
-  Given an app's manifest declares the shared tables "todos" and "notes", and marks "todos" alone for computers
-  When the cloud operator starts the app's cloud install
-  Then the consent says that the computers of all users of the app keep a copy of "todos"
-  And the consent says no such thing about "notes"
-```
-
-```gherkin
 @cloud
 Scenario: [APP-LIFE-962] A cloud operator reads before a cloud install in which tables people choose who reads and changes the entries
   # Intent: confirmed
@@ -1927,19 +1914,6 @@ Scenario: [APP-LIFE-784] A cloud operator who goes back to a version without sha
   Then no user of the app opens a shared file
   When the cloud operator installs the version with shared files again
   Then every user of the app opens the same files as before
-```
-
-```gherkin
-@cloud @local
-Scenario: [APP-LIFE-1003] A member's computer deletes its copy of a shared table after an update takes the table's mark away
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > loses a table whose mark an update took away (APP-LIFE-1003)"
-  # Note: A change that still waited on the computer goes with the copy.
-  Given a member's computer holds the shared entries of "todos", which the app's manifest marks for computers
-  And a cloud operator installed an update whose manifest no longer marks "todos"
-  When the computer reaches the cloud
-  Then the app on the computer shows no todo and says that the todos need the app in the cloud
-  And every todo that had reached the cloud is still there
 ```
 
 ### The upgrade script
@@ -3815,85 +3789,6 @@ Scenario: [APP-LIFE-231] A local operator who uninstalls from the terminal keeps
 ```
 
 ```gherkin
-@local @cloud
-Scenario: [APP-LIFE-1004] A local operator who reinstalls an app gets its shared entries back, and the changes that waited reach the cloud
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > keeps its copy and what waits through an uninstall (APP-LIFE-1004)"
-  # Note: The uninstall keeps the shared entries as it keeps the app's own rows (APP-LIFE-138), and "Delete data" alone removes them (APP-LIFE-1012). An uninstalled app no longer syncs, so a member who loses the app meanwhile keeps the entries on this computer until a reinstall with a sync (APP-LIFE-1013), or until "Delete data".
-  Given an app on this computer holds shared entries, and two changes to them have not reached the cloud
-  And the computer has no connection
-  When the local operator uninstalls the app and installs it again
-  Then the app shows the shared entries with the two changes
-  When the computer reaches the cloud
-  Then every user of the app sees the two changes
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-LIFE-1015] A local operator who reinstalls an app during a sync goes on seeing the newest shared entries
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > shows the newest entry after a reinstall during a sync, whose late answer changes nothing (APP-LIFE-1015)"
-  # Test: packages/storage-sqlite/__tests__/shared-sync.test.ts › "an answer > changes nothing when a later answer has arrived before it"
-  Given the computer asked the cloud for the shared entries of an app, and the cloud's answer with a todo named "Rice" is still on its way
-  And another member renamed the todo to "Rye" after that
-  When the local operator uninstalls the app and installs it again, and the new install syncs before the late answer arrives
-  Then the app shows "Rye", also after the late answer
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-LIFE-1017] A local operator who reinstalls an app during its first sync gets every shared entry
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > holds every older entry after a reinstall between two parts of the first sync (APP-LIFE-1017)"
-  # Note: One answer of the cloud holds at most 1,000 entries, so the first sync of 2,500 entries takes three answers.
-  Given an app has 2,500 shared entries in the cloud, and the first sync of the computer has brought 1,000 of them
-  When the local operator uninstalls the app and installs it again, and an answer to the earlier install arrives during the new sync
-  Then the app shows all 2,500 entries after the new sync, without another step by the local operator
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-LIFE-1012] A local operator who chooses Delete data removes the computer's copy of an app's shared entries
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > loses its copy and what waits by Delete data, and the cloud loses nothing (APP-LIFE-1012)"
-  # Test: apps/admin-web/__tests__/kept-app-data.test.tsx › "an app whose data an uninstall kept > counts the changes to shared entries that the deletion loses (APP-LIFE-1012)"
-  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > counts the changes to shared entries that the deletion loses (APP-LIFE-1012)"
-  # Note: "starkeep uninstall <app> --local --delete-data" says "1 change to <app>'s shared entries has not reached the cloud. The deletion loses it." before it asks for the app id.
-  Given an uninstall of an app kept its shared entries on this computer, and one change to them has not reached the cloud
-  When the local operator chooses Delete data on the card
-  Then the dialog says "1 change to shared entries has not reached the cloud."
-  When the local operator confirms the deletion
-  Then this computer holds no shared entry of the app and no waiting change
-  And the entries in the cloud stay
-  And after a reinstall and a sync, the app shows the shared entries from the cloud
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-LIFE-1013] A member who lost an app while it was uninstalled on the computer finds its shared entries gone after a reinstall and a sync
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > meets the person's rights of today after an uninstall and a reinstall (APP-LIFE-1013)"
-  # Note: The cloud judges a waiting change by the member's rights and the table's rule when the change arrives.
-  Given an uninstall of an app kept its shared entries on a member's computer, and a renamed todo has not reached the cloud
-  And a cloud operator then removed the app from the member's apps
-  When the app is installed on the computer again and the computer reaches the cloud
-  Then the app shows no shared entry and says that the member's account may not use the app
-  And no other user of the app sees the new name
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-LIFE-1011] A member's computer drops the old shared entries after a cloud operator deleted the app's data and installed the app again
-  # Intent: confirmed
-  # Note: The cloud holds the true entries, so deleted entries never come back from a computer's copy. A waiting change to a deleted entry goes to the app's list of refused changes (APP-DATA-984). An entry that the member added and that still waited goes to the cloud.
-  Given a member's computer holds the shared entries of an app
-  And a cloud operator uninstalled the app from the cloud, deleted its data and installed it again
-  When the computer reaches the cloud
-  Then the app on the computer shows the entries that the cloud holds now, and none of the deleted ones
-  And no other user of the app sees a deleted entry again
-```
-
-```gherkin
 @local
 Scenario: [APP-LIFE-232] A local operator who uninstalls an app that is not installed here is told so
   # Intent: confirmed
@@ -4874,6 +4769,17 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
     | the app names a protocol version from before app shared data           |
     | its entries belong to anything other than all users or groups          |
     | it has groups, and the app names a protocol version from before groups |
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-LIFE-1272] An app developer cannot mark a shared table for a copy outside the cloud yet
+  # Intent: confirmed
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses the reserved mark for copies, and takes false for no mark (APP-LIFE-1272)"
+  # Note: STA-675 gives the mark a meaning in the browser.
+  Given an app developer's manifest declares the shared table "results" with "offline": true
+  When the app developer installs the app
+  Then the install is refused with an error that names "results" and says to leave out "offline"
 ```
 
 ```gherkin

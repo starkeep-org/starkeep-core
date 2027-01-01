@@ -1,6 +1,6 @@
 # The offline copy of shared entries: TLA+ model
 
-An app can mark a table that all its users keep together with `"offline": true`. A signed-in computer then keeps a copy of the table's entries. The person changes the copy without a connection, and the computer sends the changes later. `SharedCopy.tla` models this protocol, and TLC checks each small configuration exhaustively. `docs/system-design.md` and `docs/data-roles-and-permissions.md` describe the protocol in words.
+The protocol lets a device keep a copy of a table that all users of an app keep together. The person changes the copy without a connection, and the device sends the changes later. Nothing in Starkeep keeps such a copy yet. The browser will (STA-675), and this text and the model call each device with a copy a computer. `SharedCopy.tla` models this protocol, and TLC checks each small configuration exhaustively.
 
 The protocol shares only its requests with the exchange round of `../exchange-round`, so the model stands alone.
 

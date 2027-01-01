@@ -540,21 +540,10 @@ the sign-in and checks the rule at each change. The install dialog names the
 tables and the rules, and an update that changes either one asks again. An
 update cannot move a table between `appSpecificSyncable` and `appSharedData`.
 
-The entries live in the cloud, and on a computer each call answers
-`cloudRequired`. A table with `"offline": true` is the exception. A signed-in
-computer keeps a copy of its entries when the person's account may use common
-data, and your app reads and changes the copy there, also without a connection.
-**Never mark a table when your app hides some of its entries from some users:** the
-copy holds every entry of the table, and the person can read the database file.
-The mark needs `local` in `targets` and `protocolMinVersion` 1.7.0 or later.
-
-Another person's change reaches a connected computer after up to 15 minutes,
-unless your app's server asks for it there with
-`signedFetch(creds, "/sync/now?rows_only=1", { method: "POST" })`, for example when
-the page opens or gets the focus (section 9c). Your app cannot show names of
-people on a computer yet, because `listPeople` answers `cloudRequired` there. After
-the person signs the computer out, the copy stays in the computer's database, and
-each call for its entries answers the `reason` `sign-in`.
+The entries live in the cloud alone, so on a computer each call answers
+`cloudRequired`. Show there that the person finds the entries in the cloud version
+of your app. Starkeep refuses a manifest with `"offline": true` on a shared table,
+because no device keeps a copy of the entries yet.
 
 Your app's server reads and changes the entries for the signed-in person with
 functions from `@starkeep/app-client`: `listSharedEntries`,
@@ -713,7 +702,7 @@ Install the app in your cloud and sign in as two people who may use it. For the
 tests of your app, put the calls for groups into one module and replace the module
 with a stand-in of your own.
 
-A table cannot have both `"in": "groups"` and `"offline": true`. An update cannot turn
+An update cannot turn
 a table with groups into a table of all users, or the reverse. When the app goes
 and its data stays, the groups and their people stay, too.
 
@@ -2589,13 +2578,11 @@ person did.
 On a computer, your app can first ask for the newest changes of the member's
 other devices: `POST /sync/now?rows_only=1` exchanges the rows of common data
 and of your app with the cloud. `perApp` in the answer holds `rowsComplete` for
-the two channels, `starkeep-drive` for common data and your app's id. The rows of
-your app include the entries of its shared tables with `"offline": true`.
-`rowsComplete` is false while sync is paused, while the cloud has not taken a
-change of this computer, and while the cloud does not answer about the shared
-entries, for example before its update. The request waits for no upload. It waits
-for a sync that already runs, which can still download files, and for all shared
-entries that the computer lacks, so give the request a time limit.
+the two channels, `starkeep-drive` for common data and your app's id.
+`rowsComplete` is false while sync is paused and while the cloud has not taken a
+change of this computer. The request waits for no upload. It waits for a sync
+that already runs, which can still download files, so give the request a time
+limit.
 
 ## 10. Who authenticates the end user in your app
 
