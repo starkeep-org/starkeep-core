@@ -33,8 +33,11 @@ import {
   NOT_AUTHOR,
   READ_ONLY,
   USER_SEGMENT_PATTERN,
+  ASKED_PEOPLE_WRONG,
+  askedPeople,
   type HLCClock,
   type SharedExchangeAnswer,
+  type SharedPeople,
 } from "@starkeep/protocol-primitives";
 import {
   DsqlSharedEntryApplier,
@@ -173,8 +176,8 @@ export async function answerPeople(
   /** The people whom the asking person knows without an entry of theirs. */
   known: (platform: DatabaseClient) => Promise<readonly string[]> = async () => [],
 ): Promise<APIGatewayResponse> {
-  const ids = idsOf(input.query["ids"]);
-  if (ids === null) return clientErr("ids is a list of people's IDs, with commas between", 400);
+  const ids = askedPeople(input.query["ids"]);
+  if (ids === null) return clientErr(ASKED_PEOPLE_WRONG, 400);
   try {
     const platform = await connections.openPlatform();
     return ok(await peopleOf(scope, ids, { platform, ...from }, await known(platform)));
@@ -219,6 +222,8 @@ export async function answerSharedPart(
     decide(): Promise<Decision>;
     clock(scope: SetScope): Promise<HLCClock>;
     client: DatabaseClient;
+    /** A connection of Starkeep Drive with no user, for the names. */
+    openPlatform(): Promise<DatabaseClient>;
   },
 ): Promise<SharedExchangeAnswer> {
   try {
@@ -234,6 +239,12 @@ export async function answerSharedPart(
       client: deps.client,
       clock: await deps.clock(scope),
       roomBytes,
+      people: async (ids) => {
+        const namespace = await loadSharedNamespace(deps.client, scope.appId);
+        if (!namespace) return { users: [], authors: [] };
+        const platform = await deps.openPlatform();
+        return peopleForComputer(scope, ids, { platform, client: deps.client, namespace });
+      },
     });
   } catch (err) {
     console.error("[app-shared-data] the shared part of a sync failed:", err);
@@ -252,6 +263,9 @@ export function sharedPartCounts(answer: SharedExchangeAnswer) {
     waiting: count("later") + count("clock"),
     news: answer.sets.reduce((sum, set) => sum + set.news.length, 0),
     more: answer.sets.some((set) => set.more),
+    ...(answer.sets.some((set) => set.people)
+      ? { people: answer.sets.reduce((sum, { people }) => sum + (people?.users.length ?? 0), 0) }
+      : {}),
   };
 }
 
@@ -287,13 +301,6 @@ export function sharedEntries(
 function withoutAuthor(row: Record<string, unknown>): Record<string, unknown> {
   const { [AUTHOR_COLUMN]: _author, ...rest } = row;
   return rest;
-}
-
-/** The IDs of `?ids=`, each one once, `undefined` without the parameter, and null for a wrong one. */
-function idsOf(value: string | undefined): readonly string[] | undefined | null {
-  if (value === undefined) return undefined;
-  const ids = [...new Set(value.split(",").filter((id) => id !== ""))];
-  return ids.every((id) => USER_SEGMENT_PATTERN.test(id)) ? ids : null;
 }
 
 /**
@@ -332,6 +339,18 @@ async function peopleOf(
     const name = names.get(id);
     return name === undefined ? { id } : { id, name };
   });
+}
+
+/** What {@link peopleOf} answers without `ids`, and with them for everybody else. */
+async function peopleForComputer(
+  scope: SetScope,
+  ids: readonly string[],
+  from: Parameters<typeof peopleOf>[2],
+): Promise<SharedPeople> {
+  const users = (await peopleOf(scope, undefined, from, [])) as SharedPeople["users"];
+  const known = new Set(users.map(({ id }) => id));
+  const others = [...new Set(ids)].filter((id) => USER_SEGMENT_PATTERN.test(id) && !known.has(id));
+  return { users, authors: await peopleOf(scope, others, from, []) };
 }
 
 /** Which of these people added an entry, deleted or not. */

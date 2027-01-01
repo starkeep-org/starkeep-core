@@ -15,6 +15,8 @@ import {
   SHARED_EXCHANGE_MAX_CHANGES,
   SHARED_EXCHANGE_MAX_NEWS,
   SHARED_EXCHANGE_MAX_NEWS_BYTES,
+  SHARED_PEOPLE_MAX_ASKED,
+  authorsOfAnswer,
   deserializeHLC,
   isTooFarAhead,
   serializeHLC,
@@ -22,6 +24,7 @@ import {
   type SharedAnswer,
   type SharedEntry,
   type SharedExchangeAnswer,
+  type SharedPeople,
 } from "@starkeep/protocol-primitives";
 import { checkValue, type AppSyncableTableInfo } from "@starkeep/common-data-api";
 import {
@@ -58,6 +61,8 @@ export interface SharedExchangeInput {
   readonly clock: HLCClock;
   /** How many bytes of the function's reply the answers and the news may take. Changes without room go on waiting. */
   readonly roomBytes: number;
+  /** Reads the names that the app may show, with those of the authors `ids`. */
+  readonly people?: (ids: readonly string[]) => Promise<SharedPeople>;
   readonly now?: () => number;
 }
 
@@ -102,10 +107,43 @@ export async function answerSharedExchange(
       answers.push(answer);
     }
   }
-  const news = await readNews(named[0]!["mark"], { ...input, roomBytes });
-  if (news === null) return nothing;
+  const read = await readNews(named[0]!["mark"], { ...input, roomBytes });
+  if (read === null) return nothing;
+  const { leftBytes, ...news } = read;
   if (news.tables.length === 0) return { member: [], sets: [] };
-  return { member, sets: [{ id: setId, answers, ...news }] };
+  // A cut answer leaves the names to the last one, so a first load reads them once.
+  const people = news.more
+    ? null
+    : await readPeople(
+        named[0]!["people"],
+        authorsOfAnswer({ answers, news: news.news }),
+        leftBytes,
+        input,
+      );
+  return { member, sets: [{ id: setId, answers, ...news, ...(people ? { people } : {}) }] };
+}
+
+/**
+ * The names, or null without a question, without room and after a failure. The
+ * entries matter more, and the computer asks again at its next sync.
+ */
+async function readPeople(
+  asked: unknown,
+  /** The authors of the entries in the answer, so that no name needs a second request. */
+  authors: readonly string[],
+  roomBytes: number,
+  { people }: SharedExchangeInput,
+): Promise<SharedPeople | null> {
+  if (!people || !isObject(asked) || roomBytes <= 0) return null;
+  const ids = Array.isArray(asked["ids"]) ? (asked["ids"] as unknown[]) : [];
+  const texts = [...ids.filter((id) => typeof id === "string"), ...authors];
+  try {
+    const names = await people([...new Set(texts)].slice(0, SHARED_PEOPLE_MAX_ASKED));
+    return bytesInReply(names) > roomBytes ? null : names;
+  } catch (error) {
+    console.error("[shared-exchange] reading the names failed:", error);
+    return null;
+  }
 }
 
 /**
@@ -413,7 +451,14 @@ const NEWS_AT_ONCE = 100;
 async function readNews(
   mark: unknown,
   { client, appId, setId, roomBytes, now = Date.now }: SharedExchangeInput,
-): Promise<{ tables: string[]; news: SharedEntry[]; mark: string; more: boolean } | null> {
+): Promise<{
+  tables: string[];
+  news: SharedEntry[];
+  mark: string;
+  more: boolean;
+  /** What the news leaves of `roomBytes`. */
+  leftBytes: number;
+} | null> {
   const qb = ownerScopedCompiler(setId);
   return withOccRetry("shared.news", async () => {
     await client.query("BEGIN");
@@ -427,7 +472,8 @@ async function readNews(
       const known = parseMark(mark, wall);
       const next = new Map<string, SharedMark>();
       const news: SharedEntry[] = [];
-      let room = Math.min(roomBytes, SHARED_EXCHANGE_MAX_NEWS_BYTES);
+      const newsRoom = Math.min(roomBytes, SHARED_EXCHANGE_MAX_NEWS_BYTES);
+      let room = newsRoom;
       let more = false;
       for (const table of tables) {
         const seen = known.get(table.name) ?? { f: "", n: [] };
@@ -473,7 +519,13 @@ async function readNews(
         more ||= cut;
       }
       await client.query("COMMIT");
-      return { tables: tables.map((t) => t.name), news, mark: serializeMark(next), more };
+      return {
+        tables: tables.map((t) => t.name),
+        news,
+        mark: serializeMark(next),
+        more,
+        leftBytes: roomBytes - (newsRoom - room),
+      };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;

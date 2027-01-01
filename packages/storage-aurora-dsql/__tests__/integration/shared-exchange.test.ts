@@ -531,6 +531,40 @@ describe("the news", () => {
     expect((await sync()).news.length).toBeLessThan(70);
   });
 
+  it("leaves its room to the names, which come whole or not at all", async () => {
+    await fill("todos", 2, "repeat('x', 5000)");
+    const names = { users: [{ id: "anna", name: "A".repeat(1000) }], authors: [] };
+    const asked: unknown[] = [];
+    const ask = async (roomBytes: number, people: unknown = { ids: ["anna"] }) => {
+      const answer = await answerSharedExchange(
+        { sets: [{ id: SET, mark: null, changes: [], people }] },
+        {
+          appId: "app",
+          setId: SET,
+          writer: BEN,
+          client,
+          clock,
+          roomBytes,
+          now: () => now,
+          people: async (ids) => {
+            asked.push(ids);
+            return names;
+          },
+        },
+      );
+      return answer.sets[0]!;
+    };
+    expect(await ask(20_000)).toMatchObject({ news: [{}, {}], people: names });
+    const small = await ask(11_000);
+    expect(small.news).toHaveLength(2);
+    expect(small).not.toHaveProperty("people");
+    expect(asked).toEqual([["anna"], ["anna"]]);
+    // Without any room, and without a question, nobody reads the names.
+    expect(await ask(6_000)).not.toHaveProperty("people");
+    expect(await ask(20_000, null)).not.toHaveProperty("people");
+    expect(asked).toHaveLength(2);
+  });
+
   it("says that more is to come when the judged changes leave no room for the rest", async () => {
     const adds = ["1", "2", "3"].map((id) => change("todos", id, { title: "Milk" }, at(), true));
     // The computer asks again for this word alone.
