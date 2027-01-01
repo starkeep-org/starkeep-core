@@ -127,10 +127,9 @@ describe("the notice authorizer admits a valid ticket", () => {
     ]);
   });
 
-  // A client that resumes a session keeps its earlier subscriptions, so Receive decides alone.
   it("lets a ticket receive common data's notices only when it names Drive's channel (ACCESS-531)", async () => {
     const topic = (channel: string) => arn(`topic/starkeep/${PREFIX}/lib/${SUB}/ch/${channel}`);
-    /** AWS IoT's rule: a Deny wins over an Allow, and `*` stands for any text. */
+    /** A Deny wins over an Allow, and `*` stands for any text. */
     const mayReceive = async (ch: string[], channel: string) => {
       const res = await handler(event(encodeNoticeTicket(payload({ ch }), KEY)));
       const effects = statements(res)

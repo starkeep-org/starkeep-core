@@ -866,9 +866,8 @@ function fileRowKeys(rows: PushedAppRows | undefined): unknown[] {
 }
 
 /**
- * Whether a pushed row of the app's file index names a blob of common data. The
- * exchange answers which blobs the cloud holds, so an account without common
- * data must not ask about one.
+ * Whether a pushed row of the app's file index names a blob of common data. An
+ * account without common data pushes no such row.
  */
 export function namesCommonDataBlob(rows: PushedAppRows | undefined): boolean {
   return fileRowKeys(rows).some(
