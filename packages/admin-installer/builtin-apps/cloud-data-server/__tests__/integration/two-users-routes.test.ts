@@ -224,11 +224,17 @@ function as(
 }
 
 /** The same call from a signed-in device: the device token alone, no app signature. */
-async function callAsDevice(userId: string, method: string, subPath: string, body?: unknown) {
+async function callAsDevice(
+  userId: string,
+  method: string,
+  subPath: string,
+  body?: unknown,
+  appId: string = DRIVE,
+) {
   const bodyStr = body === undefined ? undefined : JSON.stringify(body);
   const res = await handler(
     {
-      rawPath: `/apps/${DRIVE}${subPath}`,
+      rawPath: `/apps/${appId}${subPath}`,
       requestContext: { http: { method } },
       headers: { ...SYNC_HEADERS, "X-Starkeep-User-Token": deviceTokens[userId]! },
       ...(bodyStr !== undefined ? { body: bodyStr } : {}),
@@ -1205,11 +1211,12 @@ describe("a mobile app through the broker", () => {
     };
     const KEY = `common-data/${A}/image/cc/${HASH}`;
     const ALBUM = "a".repeat(32);
-    const held = { server: "", phone: "" };
+    const held = { server: "", phone: "", computer: "" };
 
     beforeEach(async () => {
       held.server = tokens[A]!;
       held.phone = mobileTokens[A]!;
+      held.computer = deviceTokens[A]!;
       await registerPhotosMobile();
       await createPhotosPrivateTables({ filesEnabled: true });
       await pg.exec(`
@@ -1229,11 +1236,13 @@ describe("a mobile app through the broker", () => {
       const none = { sub: A, "cognito:groups": [] };
       tokens[A] = await mintTestUserToken(none);
       mobileTokens[A] = await mintTestUserToken({ ...none, aud: MOBILE_CLIENT_ID });
+      deviceTokens[A] = await mintTestUserToken({ ...none, aud: DEVICE_CLIENT_ID });
     }
     /** The member's tokens after the operator ticked the box again. */
     function regain(): void {
       tokens[A] = held.server;
       mobileTokens[A] = held.phone;
+      deviceTokens[A] = held.computer;
     }
     const asPhotos = (method: string, subPath: string, body?: unknown) =>
       call(A, method, subPath, body, PHOTOS);
@@ -1359,6 +1368,117 @@ describe("a mobile app through the broker", () => {
       });
       expect(held.status, JSON.stringify(held.body)).toBe(200);
       expect(await ask()).toEqual({ status: 403, body: NO_COMMON_DATA });
+    });
+
+    const NO_FILE = Object.assign(new Error("NotFound"), { name: "NotFound" });
+    /** An exchange of A's offline copy of Photos in a browser, on the app's own channel. */
+    async function browserExchange(body: unknown) {
+      const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+      const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+      const keyId = createHash("sha256").update(Buffer.from(spki, "base64")).digest("hex");
+      const now = Date.now();
+      await pg.query("INSERT INTO platform.browser_keys VALUES ($1, $2, $3, $4, $5, $5)", [
+        keyId,
+        A,
+        PHOTOS,
+        spki,
+        now,
+      ]);
+      const text = JSON.stringify(body);
+      const message = mobileSignedMessage(PHOTOS, "POST", "/sync/exchange", now, Buffer.from(text));
+      const signature = sign("sha256", message, { key: privateKey, dsaEncoding: "ieee-p1363" });
+      vi.stubEnv("STARKEEP_ORIGIN_SECRET", "o".repeat(40));
+      try {
+        const res = await handler(
+          {
+            rawPath: `/apps/${PHOTOS}/sync/exchange`,
+            requestContext: { http: { method: "POST" } },
+            headers: {
+              ...SYNC_HEADERS,
+              "x-starkeep-browser-key-id": keyId,
+              "x-starkeep-key-sig": signature.toString("base64"),
+              "x-starkeep-app-ts": String(now),
+              "x-starkeep-host-mode": "shared",
+              "x-starkeep-origin": "o".repeat(40),
+              "sec-fetch-site": "same-origin",
+              "sec-fetch-mode": "cors",
+            },
+            cookies: [`sk_token=${tokens[A]!}`],
+            body: text,
+          },
+          context,
+        );
+        return { status: res.statusCode, body: JSON.parse(res.body) as Record<string, unknown> };
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+
+    // Two clouds serve each exchange: one holds the common file, and one does not.
+    it("answers alike, whether or not the cloud holds a common file that a stored row names (ACCESS-1225)", async () => {
+      const row = fileRow(A, "cover.jpg", "desk-a");
+      const planted = { ...row, row: { ...row.row, object_storage_key: KEY } };
+      const sync = { watermarks: {} };
+      const exchanges = {
+        "a browser copy": () => browserExchange(sync),
+        "a phone app": async () => (await phoneOf(A)).call("POST", "/sync/exchange", sync, PHOTOS),
+        "the app's own server": () => asPhotos("POST", "/sync/exchange", sync),
+      };
+      for (const [program, exchange] of Object.entries(exchanges)) {
+        const answers: Record<string, unknown>[] = [];
+        for (const holds of [true, false]) {
+          regain();
+          for (const table of ["sync_records", "node_watermarks", "byte_coverage"]) {
+            await pg.exec(`DELETE FROM app_data.photos___starkeep_${table}`);
+          }
+          const asked = s3Mock.reset().on(HeadObjectCommand);
+          if (holds) asked.resolves({ ContentLength: 3 });
+          else asked.rejects(NO_FILE);
+          const stored = await asPhotos("POST", "/sync/exchange", {
+            ...sync,
+            appSyncableRows: [planted],
+          });
+          expect(stored.status, JSON.stringify(stored.body)).toBe(200);
+          await lose();
+
+          const res = await exchange();
+          expect(res.status, `${program}: ${JSON.stringify(res.body)}`).toBe(200);
+          expect(res.body["appSyncableRows"], program).toHaveLength(1);
+          answers.push(res.body);
+        }
+        expect(answers[0], program).toEqual(answers[1]);
+        // The row holds up no file of the app behind it.
+        expect(answers[0]!["responderByteWatermarks"], program).toMatchObject({
+          "desk-a": row.timestamp,
+        });
+      }
+    });
+
+    it("still asks for a missing file of the app's own (ACCESS-1225)", async () => {
+      const row = fileRow(A, "cover.jpg", "desk-a");
+      await lose();
+      s3Mock.reset().on(HeadObjectCommand).rejects(NO_FILE);
+      const body = { watermarks: {}, appSyncableRows: [row] };
+      const res = await asPhotos("POST", "/sync/exchange", body);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body["responderByteWatermarks"]).not.toHaveProperty("desk-a");
+      const keys = s3Mock.commandCalls(HeadObjectCommand).map(({ args }) => args[0].input.Key);
+      expect(keys).toEqual([row.row.object_storage_key]);
+    });
+
+    it("refuses a computer's exchange and notice ticket on either channel", async () => {
+      await lose();
+      s3Mock.resetHistory();
+      for (const channel of [DRIVE, PHOTOS]) {
+        for (const [subPath, body] of [
+          ["/sync/exchange", { watermarks: {} }],
+          ["/push/ticket", { channels: [DRIVE, PHOTOS] }],
+        ] as const) {
+          const res = await callAsDevice(A, "POST", subPath, body, channel);
+          expect(res, `${channel}: ${subPath}`).toEqual({ status: 403, body: NO_COMMON_DATA });
+        }
+      }
+      expect(s3Mock.calls()).toHaveLength(0);
     });
 
     it("finds everything again once the member has common data again (ACCESS-528)", async () => {
