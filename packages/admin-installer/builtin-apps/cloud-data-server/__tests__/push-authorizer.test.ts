@@ -127,6 +127,31 @@ describe("the notice authorizer admits a valid ticket", () => {
     ]);
   });
 
+  // A client that resumes a session keeps its earlier subscriptions, so Receive decides alone.
+  it("lets a ticket receive common data's notices only when it names Drive's channel (ACCESS-531)", async () => {
+    const topic = (channel: string) => arn(`topic/starkeep/${PREFIX}/lib/${SUB}/ch/${channel}`);
+    /** AWS IoT's rule: a Deny wins over an Allow, and `*` stands for any text. */
+    const mayReceive = async (ch: string[], channel: string) => {
+      const res = await handler(event(encodeNoticeTicket(payload({ ch }), KEY)));
+      const effects = statements(res)
+        .filter((s) => [s.Action].flat().includes("iot:Receive"))
+        .filter((s) =>
+          [s.Resource]
+            .flat()
+            .some((r) =>
+              r.endsWith("*") ? topic(channel).startsWith(r.slice(0, -1)) : r === topic(channel),
+            ),
+        )
+        .map((s) => s.Effect);
+      return effects.includes("Allow") && !effects.includes("Deny");
+    };
+    expect(await mayReceive(["notes"], DRIVE_CHANNEL_ID)).toBe(false);
+    expect(await mayReceive([], DRIVE_CHANNEL_ID)).toBe(false);
+    expect(await mayReceive(["notes"], "notes")).toBe(true);
+    expect(await mayReceive([DRIVE_CHANNEL_ID, "notes"], DRIVE_CHANNEL_ID)).toBe(true);
+    expect(await mayReceive([DRIVE_CHANNEL_ID, "notes"], "notes")).toBe(true);
+  });
+
   it("never grants Publish, a wildcard action or a wildcard resource (ACCESS-417)", async () => {
     const res = await handler(event(encodeNoticeTicket(payload(), KEY)));
     const all = statements(res);

@@ -19,7 +19,9 @@
  * - `iot:Subscribe` on each channel's exact topic filter, because IoT closes
  *   the whole connection on one ungranted filter, so a device subscribes only
  *   to the channels its ticket names;
- * - `iot:Receive` on the library's channel topics.
+ * - `iot:Receive` on the library's channel topics, without Drive's when the
+ *   ticket does not name Drive's channel. A client that resumes an MQTT session
+ *   keeps its earlier subscriptions, and `iot:Subscribe` judges only new ones.
  *
  * It never grants `iot:Publish`: devices never send notices (ACCESS-417).
  *
@@ -36,6 +38,7 @@
  * It never throws: a thrown authorizer reads as an outage to every device.
  */
 import {
+  DRIVE_CHANNEL_ID,
   MIN_TICKET_REMAINING_SECONDS,
   base64Decode,
   compactLibraryId,
@@ -101,6 +104,15 @@ export function noticePolicyDocuments(
         Action: "iot:Receive",
         Resource: arn(`topic/${noticeLibraryTopicPrefix(ticket.p, ticket.lib)}*`),
       },
+      ...(ticket.ch.includes(DRIVE_CHANNEL_ID)
+        ? []
+        : [
+            {
+              Effect: "Deny",
+              Action: "iot:Receive",
+              Resource: arn(`topic/${noticeTopic(ticket.p, ticket.lib, DRIVE_CHANNEL_ID)}`),
+            },
+          ]),
     ]),
   ];
   const subscribe = (resources: string[]) =>
