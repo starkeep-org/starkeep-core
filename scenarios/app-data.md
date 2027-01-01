@@ -984,7 +984,7 @@ Scenario: [APP-DATA-068] A join never pairs one member's rows with another membe
 
 ## App shared data
 
-Some apps keep data that all their users read and change together, and the install says so. An app declares such tables under `infraRequirements.appSharedData` in its manifest and gives each table one rule. Under "author", the member who added an entry changes and deletes it, and a cloud operator who uses the app may delete it. Under "everyone", every user of the app changes and deletes each entry. The cloud holds the entries, and a page in the cloud shows other members' changes when it loads them. A computer can keep a copy (section "Shared entries on a computer"). The examples use an app called "league" that declares a `results` table with the rule "author" and a `todos` table with the rule "everyone". The refusals around these tables live in [users-and-access.md](users-and-access.md) (ACCESS-634 to ACCESS-636, ACCESS-643, ACCESS-994 to ACCESS-1000), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-638 to APP-LIFE-642). The entries of a table belong to all users of the app unless the manifest puts the table into groups (section "Groups in app shared data"). Files are a separate part of app shared data (section "Files that all users of an app keep together").
+Some apps keep data that all their users read and change together, and the install says so. An app declares such tables under `infraRequirements.appSharedData` in its manifest and gives each table one rule. Under "author", the member who added an entry changes and deletes it, and a cloud operator who uses the app may delete it. Under "everyone", every user of the app changes and deletes each entry. The entries live in the cloud alone, and a page shows other members' changes when it loads them. The examples use an app called "league" that declares a `results` table with the rule "author" and a `todos` table with the rule "everyone". The refusals around these tables live in [users-and-access.md](users-and-access.md) (ACCESS-634 to ACCESS-636, ACCESS-643, ACCESS-1273), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-638 to APP-LIFE-642). The entries of a table belong to all users of the app unless the manifest puts the table into groups (section "Groups in app shared data"). Files are a separate part of app shared data (section "Files that all users of an app keep together").
 
 ### Reading and adding shared entries
 
@@ -1137,7 +1137,7 @@ Scenario: [APP-DATA-632] An app developer's app keeps the first of two results t
 ```gherkin
 @cloud
 Scenario: [APP-DATA-745] An app developer's app cannot store a shared entry of more than 16 KiB
-  # Intent: confirmed
+  # Intent: unclear
   # Test: packages/storage-aurora-dsql/__tests__/integration/app-shared-entries.test.ts › "the size of one entry > ends at the limit, for a new entry and for one that several changes let grow"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "a write that the cloud cannot store > names the limit of one entry, and the limit keeps a list of 500 entries small (APP-DATA-745)"
   # Test: packages/app-client/__tests__/shared-data.test.ts › "what an app must tell apart > an entry that is too large, at once or after a small change (APP-DATA-745)"
@@ -1152,244 +1152,18 @@ Scenario: [APP-DATA-745] An app developer's app cannot store a shared entry of m
 
 ### Shared entries on a computer
 
-An app that runs on a member's computer keeps a copy of its shared entries there, so the member reads and changes them without a connection. The cloud holds the true entries. A change that a member makes on a computer shows there at once and waits until the cloud has accepted or refused it. Files are no part of the copy (APP-DATA-774). ACCESS-994 to ACCESS-1000 in [users-and-access.md](users-and-access.md) state when a computer keeps, closes and deletes the copy, APP-LIFE-1002 to APP-LIFE-1004 and APP-LIFE-1011 in [app-lifecycle.md](app-lifecycle.md) state what the install, an update and an uninstall do, and SYNC-1005 to SYNC-1008 and SYNC-1010 in [sync.md](sync.md) cover different versions, a clear, the sync check and the load.
+Shared entries live in the cloud alone. The member opens the cloud version of the app to read and change them.
 
 ```gherkin
 @local
-Scenario: [APP-DATA-637] An app developer's app on a computer learns that a shared table without an offline copy needs the cloud
+Scenario: [APP-DATA-637] An app developer's app on a computer learns that shared entries need the cloud
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shared-data.test.ts › "an app on a computer > learns that shared entries need the cloud (APP-DATA-637)"
   # Test: apps/local-data-server/__tests__/integration/shared-data-cloud-required.test.ts › "shared entries on a computer > need the cloud, while personal rows work (APP-DATA-637)"
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > keeps personal rows and shared entries apart (APP-DATA-990, APP-DATA-637)"
-  # Note: An app may hide some shared entries from some of its users. The author therefore marks each table whose entries may go to every user's computer.
-  Given an app developer's app keeps personal rows and a shared table, and runs on a member's computer
-  And the manifest does not mark the shared table for computers
+  Given an app developer's app keeps personal rows and shared entries, and runs on a member's computer
   When the app asks for a shared entry through the app client
   Then the app receives an error that says shared entries need the app in the cloud
   And the app still reads and writes the member's personal rows
-```
-
-```gherkin
-@local
-Scenario: [APP-DATA-980] A member reads and changes shared todos on a computer without a connection
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > reads and changes entries, also after a restart, and sends them later (APP-DATA-980, ACCESS-995)"
-  Given a member's computer loaded the todos that all users of an app keep together
-  And the computer has no connection
-  When the member adds a todo, renames a todo of another member and deletes a third one
-  Then the app shows the three changes at once, beside all other todos
-  And after a restart of the computer without a connection, the app still shows them
-```
-
-```gherkin
-@local @cloud
-Scenario Outline: [APP-DATA-981] A member and another member who change one shared todo without a connection see one result after both computers connect
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > ends alike when one member %s a todo and another one %s it a minute later (APP-DATA-981)"
-  # Note: APP-DATA-631 states the outcomes for two changes in the cloud at the same moment.
-  Given the member and another member each have a copy of one todo on their own computers, and neither has a connection
-  When the member <first> and the other member <second> a minute later
-  And both computers connect again, in either order
-  Then both computers and the app in the cloud show <outcome>
-
-  Examples:
-    | first             | second                       | outcome                         |
-    | renames the todo  | ticks the todo               | the new name and the tick       |
-    | renames the todo  | renames the todo differently | the name of the other member    |
-    | deletes the todo  | renames the todo             | no todo                         |
-    | renames the todo  | deletes the todo             | no todo                         |
-```
-
-```gherkin
-@local
-Scenario Outline: [APP-DATA-982] A member without a connection cannot change or delete a result that another member added
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > cannot change another member's result, and nothing waits (APP-DATA-982)"
-  # Note: The computer checks the rule against its copy, so the member gets the answer of APP-DATA-626 at once and nothing waits.
-  Given a member's computer holds a copy of a table with the rule "author" and has no connection
-  And another member added the result "42 points"
-  When the member <attempt> through the app
-  Then the app receives a forbidden answer with the code "not-author"
-  And the member still sees "42 points"
-
-  Examples:
-    | attempt                          |
-    | changes the result to "7 points" |
-    | deletes the result               |
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-DATA-983] A member sees another member's true result again after the member's changed copy of Starkeep altered it offline
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > shows the true result again after a changed program altered it (APP-DATA-983)"
-  # Test: packages/storage-sqlite/__tests__/shared-sync.test.ts › "an answer > takes the true values after a refusal, also when a changed program altered no time (APP-DATA-983)"
-  # Note: The cloud checks each change again, so a changed program on one computer reaches nobody else.
-  Given another member added the result "42 points" to a table with the rule "author"
-  And the member's computer runs a changed Starkeep that stores "7 points" for this result without a connection
-  When the computer connects
-  Then the app on the member's computer shows "42 points" again
-  And the member's other waiting changes reach the cloud
-  And the other member and the app in the cloud never show "7 points"
-```
-
-```gherkin
-@local @cloud
-Scenario Outline: [APP-DATA-984] An app developer's app learns which offline change the cloud refused, and why
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > tells the app which change the cloud refused, and why (APP-DATA-984)"
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > lists what the cloud refused, for its own person alone (APP-DATA-984)"
-  # Coverage: partial. No route removes a change from the list yet.
-  # Note: The entry in the list stays until the app removes it. A repeated sync after a lost answer adds no second one.
-  Given an app developer's app stored a change on a member's computer without a connection
-  And <reason>
-  When the computer connects
-  Then the app finds the change in its list of refused changes, with the table, the key, the refused values, the code and the time
-  And the app reads the entry as the cloud holds it
-  And the app can remove the change from the list
-
-  Examples:
-    | reason                                                                                                          |
-    | a cloud operator installed a version that gives the table the rule "author", and another member added the entry |
-    | another member added a result under the same id to a table with the rule "author" before the computer connected  |
-```
-
-```gherkin
-@local
-Scenario Outline: [APP-DATA-985] An app developer's app learns why a computer has no shared entries yet
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > says why it has no entries yet (APP-DATA-985)"
-  # Test: packages/app-client/__tests__/shared-data.test.ts › "an app on a computer > learns why the copy is closed (APP-DATA-985)"
-  # Note: Without a sign-in, nobody knows who adds an entry.
-  Given an app developer's app offers shared entries on computers
-  And <situation>
-  When the app reads the shared entries, and then adds one
-  Then the app receives an answer for each request that says <answer>
-  And the computer stores no shared entry
-  And the app still reads and writes the member's personal rows
-
-  Examples:
-    | situation                                                       | answer                               |
-    | nobody ever signed the computer in                              | that the member must sign in         |
-    | the computer is signed in and has not reached the cloud since   | that the entries are not loaded yet  |
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-DATA-986] A member who starts to use an app finds all older shared entries on the computer
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > holds every older entry after the first sync (APP-DATA-986)"
-  Given the users of an app keep 2,500 todos together
-  And a member who just got the app installs it on a signed-in computer
-  When the computer has synced
-  Then the app shows all 2,500 todos, also those from before the member joined
-  And while the computer loads them, the app shows the todos that have arrived
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-DATA-987] A member's change counts once although the connection drops before the cloud's answer arrives
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > counts a change once although the answer got lost (APP-DATA-987)"
-  Given a member ticked a shared todo on a computer, and the connection dropped after the cloud stored the tick
-  And another member took the tick away again
-  When the member's computer connects and sends the waiting change a second time
-  Then both members see the todo without the tick
-  And the member's computer has no change waiting
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-DATA-988] A member whose computer's clock runs a day ahead keeps each change and wins no later conflict
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > keeps a change from a clock a day ahead, which wins no later conflict (APP-DATA-988)"
-  # Note: A change that claims a time more than five minutes ahead of the cloud counts as made when it arrives. A change up to five minutes ahead keeps its time.
-  Given a member's computer runs a day ahead, and the member renamed a shared todo on it without a connection
-  When the computer connects
-  Then every user of the app sees the member's name for the todo
-  When another member renames the todo an hour later
-  Then every user of the app sees the other member's name, on the member's computer too
-```
-
-```gherkin
-@local @cloud
-Scenario Outline: [APP-DATA-989] A member sees another member's change to a shared entry on the computer after a short time
-  # Intent: confirmed
-  # Note: The change usually arrives after about four seconds. Each computer waits a random time of up to five seconds, so that not all computers ask the cloud at once.
-  Given the member and another member have the same todo list open on their own connected computers
-  And the member's computer <notices>
-  When the other member ticks a todo
-  Then the member's list shows the tick within about <time>, without a reload
-
-  Examples:
-    | notices                         | time       |
-    | gets change notices             | 15 seconds |
-    | cannot get change notices       | 30 seconds |
-```
-
-```gherkin
-@local
-Scenario: [APP-DATA-990] An app developer's app on a computer never finds personal rows among shared entries, or shared entries among personal rows
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > keeps personal rows and shared entries apart (APP-DATA-990, APP-DATA-637)"
-  # Note: APP-DATA-625 states the same for the cloud.
-  Given an app developer's app keeps personal rows in "drafts" and shared entries in "todos", and a member's computer holds both
-  When the app asks for "todos" at the address of personal rows, for "drafts" at the address of shared entries, and for one table joined to the other
-  Then the app receives a bad-request error for each request
-  And after the next sync, no other member finds one of the member's drafts
-  And another app on the computer that asks for "todos" receives no entry
-```
-
-```gherkin
-@local
-Scenario: [APP-DATA-991] A member without a connection reads who added each shared entry
-  # Intent: confirmed
-  # Note: The names are the ones that a cloud operator typed. A name that changed in the cloud changes on the computer after the next contact.
-  Given a member's computer loaded the shared entries of an app, and the people who added them have names in the cloud
-  And the computer has no connection
-  When the member opens the app
-  Then the app shows the name of the person who added each entry
-  And the app can offer the names of all people who use the app, such as for assigning a todo
-```
-
-```gherkin
-@local
-Scenario: [APP-DATA-992] An app developer's app cannot store a shared entry of more than 16 KiB on a computer
-  # Intent: confirmed
-  # Test: packages/storage-sqlite/__tests__/shared-copy.test.ts › "a write > keeps an entry below its limit, and names the columns exactly (APP-DATA-992)"
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > keeps each entry below 16 KiB (APP-DATA-992)"
-  # Note: APP-DATA-745 states the limit in the cloud. Two changes on two computers can make an entry too large together. The cloud then refuses the later one, and the app finds it in its list of refused changes (APP-DATA-984).
-  Given an app developer's app runs on a computer without a connection, and one shared todo holds almost 16 KiB
-  When the app changes the todo so that it would hold more than 16 KiB
-  Then the app receives the answer of APP-DATA-745 at once
-  And the todo stays as it was, and nothing waits for the cloud
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-DATA-993] A cloud operator who uses an app deletes another person's result without a connection
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > lets an admin delete another person's result without a connection (APP-DATA-993)"
-  # Note: APP-DATA-628 states the same with a connection.
-  Given a member added two results to a table with the rule "author"
-  And a cloud operator uses the app on a signed-in computer that has no connection
-  When the cloud operator deletes the first result and tries to change the second one
-  Then the app receives a forbidden answer with the code "not-author" for the change
-  When the computer connects
-  Then no user of the app sees the first result, and every user sees the second one unchanged
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-DATA-1009] An app developer's condition on an offline change holds against the computer's copy alone
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > checks a condition against itself alone (APP-DATA-1009)"
-  # Note: The condition is "ifUpdatedAt" or "ifAbsent". The app's personal rows behave the same way on a computer.
-  Given an app developer's app read a shared todo on a computer that then lost its connection
-  And another member renamed the todo in the cloud afterwards
-  When the app renames the todo a minute later, on the condition that nobody changed it since the read
-  Then the app receives a success, and the computer shows the app's new name
-  And after the computer connects, every user of the app sees the app's new name, because it is the later change
 ```
 
 ### Groups in app shared data

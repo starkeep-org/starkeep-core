@@ -369,7 +369,7 @@ Scenario: [SYNC-013] A member sees a phone's new video, with its thumbnail, on t
 Scenario: [SYNC-1124] A member's app shows the newest change of another device while this computer still uploads a large file
   # Intent: unclear
   # Test: apps/local-data-server/__tests__/integration/rows-only-exchange.test.ts › "an exchange of rows alone > brings the other computer's change while a file of this one still uploads (SYNC-1124)"
-  # Note: An app asks for this sync with `POST /sync/now?rows_only=1`. The files follow on their own. While sync is paused, or while a change to a shared entry waits, the answer says that the rows are not complete. While this computer downloads files, the request still waits for the sync that runs.
+  # Note: An app asks for this sync with `POST /sync/now?rows_only=1`. The files follow on their own. While sync is paused, the answer says that the rows are not complete. While this computer downloads files, the request still waits for the sync that runs.
   Given a member's two computers are signed in and online
   And the first computer still uploads a large video
   And the member added a document on the second computer
@@ -613,18 +613,6 @@ Scenario: [SYNC-401] A cloud operator finds an idle computer with change notices
   When the cloud operator reads the cloud data server's logs for an hour
   Then the logs hold one exchange from the computer on each of its channels about every fifteen minutes
   And the logs hold no other exchange from the computer
-```
-
-```gherkin
-@local @cloud
-Scenario: [SYNC-1010] A cloud operator finds the computers of an app's members fetching a burst of shared changes in a few spread requests
-  # Intent: confirmed
-  # Note: At most ten cloud functions run at once, so ten computers that ask in the same moment would fill the cloud. Personal rows sync as SYNC-402 says.
-  Given ten members' computers get change notices for an app and hold its shared entries
-  When one member ticks 20 todos within a minute, and the cloud operator reads the cloud data server's logs
-  Then the first requests of the other nine computers lie spread over about five seconds
-  And no computer asks more often than once in ten seconds because of the notices
-  And after the last change, each of the nine computers asks once more
 ```
 
 ```gherkin
@@ -1685,18 +1673,6 @@ Scenario: [SYNC-033] A local operator who clears local data with changes not yet
 ```
 
 ```gherkin
-@local
-Scenario: [SYNC-1007] A local operator who clears local data is warned about shared changes that are not in the cloud
-  # Intent: confirmed
-  # Note: SYNC-033 states the warning for the member's own data. Entries that reached the cloud come back with the next sync after the app's reinstall.
-  Given the local operator's computer has no connection
-  And a member changed two shared entries of an app on it
-  When the local operator chooses "Clear local data"
-  Then the confirmation counts the 2 changes among those that have not reached the cloud and says that clearing loses them
-  And the local operator can cancel and keep them
-```
-
-```gherkin
 @local @cloud
 Scenario: [SYNC-034] A member finds an app's data again once the app is reinstalled after a clear
   # Intent: confirmed
@@ -1903,40 +1879,6 @@ Scenario: [SYNC-749] A member who opens the new version of an app beside a tab w
   And Alex sets a due date in the second tab
   Then the due date is saved
   And the first tab still shows and saves tasks
-```
-
-```gherkin
-@local @cloud
-Scenario Outline: [SYNC-1005] A member's app on a computer waits for its shared entries while the cloud is on an earlier version
-  # Intent: confirmed
-  # Note: Personal rows and files sync meanwhile, as they do today.
-  Given a member's computer has the version of an app that offers shared entries on computers
-  And the cloud has <earlier version>
-  When the member opens the app on the computer
-  Then the app says that the shared entries are not loaded yet, and offers no way to add one
-  And the member's personal rows in the app sync as before
-  When the cloud operator updates the cloud
-  Then the app shows the shared entries within fifteen minutes, without a restart
-
-  Examples:
-    | earlier version                                                    |
-    | an earlier version of the app, without shared entries on computers |
-    | an earlier version of Starkeep                                     |
-```
-
-```gherkin
-@local @cloud
-Scenario: [SYNC-1006] A member whose computer has an older version of an app gets the shared entries that need the newer version after the update
-  # Intent: confirmed
-  # Note: SYNC-745 to SYNC-748 state the same for an app's personal rows.
-  Given the cloud has the version of a todo app with due dates, and a member's computer has the version without
-  And the member renamed the shared todo "Buy milk" on the computer without a connection
-  And another member added the shared todo "Call Alex" with a due date in the cloud
-  When the member's computer syncs
-  Then the computer shows the new name of the first todo and does not show "Call Alex"
-  And no value that another member stored gets lost
-  When the member's computer gets the version with due dates and syncs
-  Then the computer shows "Call Alex" with its due date
 ```
 
 ```gherkin
@@ -2220,43 +2162,6 @@ Scenario: [SYNC-045] A local operator sees each sync channel's row counts here a
   When the local operator clicks "Check now" in "Check sync integrity"
   Then the section lists "starkeep-drive — 120 rows here, 120 in the cloud — agreed"
   And the section lists "example-app — 40 rows here, 40 in the cloud — agreed"
-```
-
-```gherkin
-@local @cloud
-Scenario: [SYNC-1008] A local operator reads no loss in the sync check because of an app's shared entries
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > counts no shared entry in the sync check (SYNC-1008)"
-  # Note: The check compares the member's own rows. The computer holds shared entries as a copy of the cloud's.
-  Given a local operator's computer and the cloud hold the same 40 personal rows of an app
-  And all users of the app keep 120 shared entries, and one changed entry still waits on the computer
-  When the local operator clicks "Check now" in "Check sync integrity"
-  Then the app's line says "40 rows here, 40 in the cloud — agreed"
-```
-
-```gherkin
-@local @cloud
-Scenario: [SYNC-1016] A member's own rows and an app's shared entries reach the computer when both together are too much for one answer of the cloud
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the sync of an app with a copy > brings shared entries both ways beside 1,000 long personal rows on a new computer (SYNC-1016)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the sync of a signed-in computer > holds personal rows and shared entries below one limit, and brings both (SYNC-1016)"
-  # Coverage: partial. The first test uses a stand-in for the cloud, which refuses an answer above 6 MB. No test runs against the limits of the real cloud.
-  # Note: One answer of the cloud holds at most 3,000,000 bytes of rows and entries. The member's own rows come first, and the shared entries take what they leave. When nothing is left, the shared entries come with a later request.
-  Given the cloud holds 1,000 of the member's own rows and 200 shared entries of an app, and one answer cannot hold both
-  When the member signs in on a new computer
-  Then the app on the computer shows the member's own rows and every shared entry, without a step by the member
-```
-
-```gherkin
-@local @cloud
-Scenario: [SYNC-1019] Shared entries of an app cross in both directions while a member's computer still loads the member's own files of the app
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the sync of an app with a copy > brings shared entries both ways while the app's own files still load (SYNC-1019)"
-  # Coverage: partial. The test uses a stand-in for the cloud with a delay of one second for each request. No test loads files from the real cloud.
-  # Note: Each request that sends none of the member's own rows asks for shared entries and sends the member's waiting changes.
-  Given a member's computer still loads many of the member's own files of an app
-  When another member adds a shared entry, and the member adds one on the computer
-  Then the app on the computer shows the other member's entry, and the other member sees the member's entry, before the last file has arrived
 ```
 
 ```gherkin

@@ -1805,7 +1805,7 @@ Scenario: [LDS-092] A local operator who chooses Clear local data sees what goes
   # Intent: confirmed
   Given the data server is stopped
   When the local operator chooses "Clear local data…" from the Data Server card's menu
-  Then a dialog titled "Clear local data" says "This will permanently delete all local object files, the SQLite database, and watch configs on this machine. Files you added through an app are deleted. Files in your watched folders stay where they are. Cloud data is untouched. Changes that have not reached the cloud are lost."
+  Then a dialog titled "Clear local data" says "This will permanently delete all local object files, the SQLite database, and watch configs on this machine. Files you added through an app are deleted. Files in your watched folders stay where they are. Cloud data is untouched."
   And the dialog offers "Cancel" and "Confirm"
 ```
 

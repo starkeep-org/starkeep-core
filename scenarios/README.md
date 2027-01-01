@@ -27,7 +27,7 @@ This README has two parts. The project part lists this project's files, actors, 
 | [backups.md](backups.md)                                 | `BACKUP`      | Backups of the cloud database: the schedule, backups on demand, the backup list, warnings, alerts, and restoring          |
 | [data-upgrades.md](data-upgrades.md)                     | `MIGRATE`     | Upgrades of each store's data on a computer, a phone and in the cloud, version refusals, and the common data move         |
 
-IDs carry at least three digits, such as `SYNC-014`.
+IDs carry three digits, such as `SYNC-014`.
 
 ## Actors
 
