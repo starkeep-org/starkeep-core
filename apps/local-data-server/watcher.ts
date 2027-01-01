@@ -346,7 +346,8 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       return;
     }
     const stream = createReadStream(filePath);
-    // `from` listens for an error only from the store's first read on. That read
+    // `from` listens for an error only from the store's first read on
+    // (`createAsyncIterator` in Node's `internal/streams/readable`). That read
     // still fails with an earlier error, such as a file that vanished.
     stream.on("error", () => {});
     try {
