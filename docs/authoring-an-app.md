@@ -2050,8 +2050,8 @@ const tasks = await listSharedEntries("my-app", "tasks", { copy: data, group: pr
 - When the owner takes the person off a group or deletes it, the next sync removes the
   entries of the group from the browser, with the changes that waited. Every other group
   stays. No message names these changes, because the person may read the group no longer.
-- When the person may only read a group by now, `listRefusedChanges` names each waiting
-  change with the code `read-only`. Name the group in the caller: each group has a list of
+- When the person may only read a group by now, `listRefusedChanges` names each change
+  that the cloud had not taken before, with the code `read-only`. Name the group in the caller: each group has a list of
   its own.
 
 `test-apps/league` is the worked example.

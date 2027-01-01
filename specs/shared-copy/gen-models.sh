@@ -173,8 +173,8 @@ mks() {
     for o in "$@"; do case "$o" in PROP:*) echo "PROPERTY ${o#PROP:}";; esac; done
   } > "models/$name.cfg"
 }
-TWO="OtherSetStays LostSetLeaves NoWaitingLost RefusalTold NoEntrySkipped GoneStaysGone NoChangeBeyondTheRight"
-SETS="OtherSetStays LostSetLeaves NoWaitingLost RefusalTold NoEntrySkipped GoneStaysGone NoChangeBeyondTheRight EverySetGetsItsTurn RightArrives"
+TWO="OtherSetStays LostSetLeaves NoWaitingLost RefusalTold ToldOnlyOfLoss NoEntrySkipped GoneStaysGone NoChangeBeyondTheRight"
+SETS="OtherSetStays LostSetLeaves NoWaitingLost RefusalTold ToldOnlyOfLoss NoEntrySkipped GoneStaysGone NoChangeBeyondTheRight EverySetGetsItsTurn RightArrives"
 ALL='Rights={"none","read","write"}'
 mks sets-leave        "$SETS" MaxRights=2 Sessions=1
 mks sets-two-syncs    "$TWO" MaxRights=1
@@ -199,6 +199,7 @@ mks sets-mutant-end-keeps-mark "NoEntrySkipped" Mut=\"endKeepsMark\" MaxRights=2
 mks sets-mutant-end-keeps-waiting "GoneStaysGone" Mut=\"endKeepsWaiting\" MaxRights=2 Sessions=1
 mks sets-mutant-trusts-copy    "NoChangeBeyondTheRight" Mut=\"trustsCopy\" MaxRights=1 Sessions=1 "$ALL"
 mks sets-mutant-silent-refusal "RefusalTold" Mut=\"silentRefusal\" MaxRights=1 Sessions=1 "$ALL"
+mks sets-mutant-repeat-refused "ToldOnlyOfLoss" Mut=\"repeatRefused\" MaxRights=1 MaxFails=1 Sessions=1 "$ALL"
 mks sets-mutant-right-news     "RightArrives" Mut=\"rightBesideNews\" MaxRights=1 Sessions=1 "$ALL"
 mks sets-witness-refused       "NeverRefused" MaxRights=1 Sessions=1 "$ALL"
 mks sets-witness-requests      "NeverSeveralRequests" Sessions=1

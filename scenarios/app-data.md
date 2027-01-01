@@ -1296,7 +1296,8 @@ A table whose entries belong to groups can take the same mark. Each member's bro
 Scenario: [APP-DATA-1234] An app developer's app learns which changes the cloud refused because the member can only read a project now
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a right that changed while the browser had no connection > refuses the change and names it, and the copy refuses the next one (APP-DATA-1234)"
-  # Note: APP-DATA-1276 states the same for a deleted entry. The change stays on the list until the app removes it.
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a right that changed while the browser had no connection > names no change that the cloud had taken before the right went (APP-DATA-1234)"
+  # Note: APP-DATA-1276 states the same for a deleted entry. The change stays on the list until the app removes it. A change that the cloud took before the owner's step never gets on the list, also when the answer got lost.
   Given a member renamed a task of another person's project in a browser without a connection
   And the project's owner set the member to reading alone meanwhile
   When the browser connects

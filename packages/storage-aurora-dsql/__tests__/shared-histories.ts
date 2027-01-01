@@ -642,7 +642,24 @@ export class World {
         return `entry ${key + 1} is ${JSON.stringify(have)}, and the actions say ${JSON.stringify(want)}`;
       }
     }
-    return loose ? null : this.missingRefusal();
+    return this.falseRefusal(cloud) ?? (loose ? null : this.missingRefusal());
+  }
+
+  /** A list names no value that everybody reads. Each action brings a value of its own. */
+  private falseRefusal(cloud: Awaited<ReturnType<World["cloudView"]>>): string | null {
+    for (const who of [A, B, C]) {
+      const owner = { appId: APP, setId: this.setId, personId: PEOPLE[who] };
+      for (const { key, changes } of listSharedRefusals(this.computers[who]!, owner)) {
+        const entry = cloud[KEYS.indexOf(key["id"] as never)];
+        if (entry?.d !== 0) continue;
+        for (const field of ["x", "y"] as const) {
+          if (changes[field] && changes[field] === entry[field]) {
+            return `${PEOPLE[who]}'s list names ${field}=${entry[field]}, which the cloud holds`;
+          }
+        }
+      }
+    }
+    return null;
   }
 
   /** A refused action stands in the list of its computer, unless a later one replaced it. */

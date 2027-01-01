@@ -1,6 +1,6 @@
 ----------------------------- MODULE SharedSets -----------------------------
 (***************************************************************************)
-(* The copies of several sets of one app on one computer. A set is all      *)
+(* The copies of several sets of one app in one browser. A set is all       *)
 (* users of the app, or a group. SharedCopy.tla models one set in detail.   *)
 (* This module asks what the sets do to each other, and what becomes of a   *)
 (* person's right in a set. Each set has one entry, and the later change    *)
@@ -16,7 +16,7 @@ EXTENDS Integers, FiniteSets, TLC
 
 CONSTANTS
   NumSets, Sessions,
-  MaxWrites,   \* writes, on the computer and in the browser together
+  MaxWrites,   \* writes, in the copy and online together
   MaxRights,   \* how often somebody changes the person's right in a set
   MaxAccess,   \* how often the person loses the app or gets the app back
   MaxFails,    \* requests whose answer gets lost
@@ -59,7 +59,7 @@ Init ==
   /\ told = {}
   /\ slot = [s \in Sess |-> Idle]
   /\ cnt = [w |-> 0, rights |-> 0, access |-> 0, fails |-> 0]
-  /\ g = [of     |-> [v \in Vals |-> 0],  \* the set of a write on the computer
+  /\ g = [of     |-> [v \in Vals |-> 0],  \* the set of a write in the copy
           done   |-> {},                  \* the writes that the cloud took, or that lost to a later one
           no     |-> {},                  \* the writes that the cloud refused
           gone   |-> {},                  \* replaced, or lost with the app or the set
@@ -138,7 +138,10 @@ Judges(s) ==
       lim   == x0.lim
       asked == {x \in Sets : part[x].id # 0 /\ lim.right[x] # "none"}
       judged == (x0.picked \cap asked) \ Later
-      able(x) == IF Mut = "trustsCopy" THEN part[x].right = "write" ELSE lim.right[x] = "write"
+      \* The change arrives again: the cloud had taken it, and its answer got lost.
+      repeats(x) == part[x].val = cloud[x].val /\ Mut # "repeatRefused"
+      able(x) == \/ repeats(x)
+                 \/ IF Mut = "trustsCopy" THEN part[x].right = "write" ELSE lim.right[x] = "write"
       takes(x) == x \in judged /\ able(x) /\ part[x].val > cloud[x].val
       next  == [x \in Sets |-> IF takes(x) THEN [ver |-> cloud[x].ver + 1, val |-> part[x].val] ELSE cloud[x]]
       new(x) == x \in asked /\ next[x].ver > part[x].mark
@@ -263,7 +266,7 @@ FairSpec ==
 \* The loss of one set changes nothing in another one.
 OtherSetStays == ~g.other
 
-\* After an answer without a set, the computer holds nothing of the set.
+\* After an answer without a set, the browser holds nothing of the set.
 LostSetLeaves == ~g.stays
 
 \* A change waits until the cloud has judged it, or until it left with its set or the app.
@@ -275,6 +278,9 @@ NoWaitingLost ==
 \* set or the app went.
 RefusalTold ==
   \A v \in g.no : v \in told \cup g.gone \cup g.done \/ (copy[g.of[v]].w /\ copy[g.of[v]].val = v)
+
+\* The cloud's entry holds no change that the list of refused changes names.
+ToldOnlyOfLoss == \A v \in told : cloud[g.of[v]].val # v
 
 \* A mark that names the cloud's version belongs to a copy that has the entry. This
 \* holds for a set that comes back, too.
@@ -298,7 +304,7 @@ EverySetGetsItsTurn == ~g.turn
 \* After such a sync, each copy holds a right that the person had during the sync.
 RightArrives == ~g.old
 
-\* The computer ends with a true copy of each of the person's sets, and no other one.
+\* The browser ends with a true copy of each of the person's sets, and no other one.
 Settles ==
   <>[](\A x \in Sets :
          IF world.app /\ world.right[x] # "none"

@@ -121,6 +121,7 @@ sets-mutant-end-keeps-mark        NoEntrySkipped          quick
 sets-mutant-end-keeps-waiting     GoneStaysGone           quick
 sets-mutant-trusts-copy           NoChangeBeyondTheRight  quick
 sets-mutant-silent-refusal        RefusalTold             quick
+sets-mutant-repeat-refused        ToldOnlyOfLoss          quick
 sets-mutant-right-news            RightArrives            quick
 sets-witness-refused              NeverRefused            quick
 sets-witness-requests             NeverSeveralRequests    quick

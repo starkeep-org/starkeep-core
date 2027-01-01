@@ -64,6 +64,7 @@ One request carries the changes of all sets, and one answer names the person's s
 - The answer names every right, also beside no news (`sets-mutant-right-news`).
 - The name of a put-off change holds its set, because two sets can hold the same key (`sets-mutant-tried-entry`).
 - A sync goes on after an answer that names a set without a copy (`sets-mutant-list-ignored`), after one that ends a set (`sets-mutant-loss-stands-still`), and after a refusal of a change that the person has changed again (`sets-mutant-newer-stands-still`). Without the last two, the changes of a lost or refused set fill a request, and those of the other sets wait for the next sync.
+- The cloud counts a change that it had taken as kept when the change arrives again after a lost answer, also from a person who can only read by then. The person otherwise reads that a change was refused which everybody sees (`sets-mutant-repeat-refused`).
 - A copy ends with its position and its waiting changes. A set that comes back otherwise lacks entries (`sets-mutant-end-keeps-mark`) or sends a change that had gone (`sets-mutant-end-keeps-waiting`).
 
 ## The sign-out
@@ -125,6 +126,7 @@ Each request of a sync that pushes no own rows carries the shared part. The loop
   - **GoneStaysGone.** A change that left with its set never waits in the copy of the set that came back.
   - **NoChangeBeyondTheRight.** The cloud takes a change only with a right to write that the person had at some moment of the request.
   - **RefusalTold.** The person reads of each refused change, unless a later change replaced it or the set or the app went.
+  - **ToldOnlyOfLoss.** The cloud's entry holds no change that the list of refused changes names.
   - **EverySetGetsItsTurn.** A sync without a fault brings the news of every set from before its start, and the cloud sees every change that waited then.
   - **RightArrives.** After such a sync, each copy holds a right that the person had during the sync. The two last rules hold for a browser, which runs one sync at a time.
 - **Settles**, a liveness property. Once nobody writes, every copy equals the cloud, and a computer whose person lost the app holds nothing.
@@ -241,7 +243,7 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | mutant-later-ends               | the sync ends before each change had one try                                                               | SyncBringsAll          |                 |       |
 | sets-leave                      | 2 sets, the person leaves and joins                                                                        | pass                   | 20,147          | 28    |
 | sets-two-syncs                  | the same with 2 syncs side by side                                                                         | pass                   | 1,173,912       | 46    |
-| sets-fail                       | 3 rights, with a lost answer                                                                               | pass                   | 183,434         | 32    |
+| sets-fail                       | 3 rights, with a lost answer                                                                               | pass                   | 181,452         | 32    |
 | sets-app                        | 2 sets, and the app goes and comes back                                                                    | pass                   | 27,282          | 29    |
 | sets-rights                     | 3 changes of a right                                                                                       | pass                   | 429,382         | 33    |
 | sets-room                       | room for 1 change and 1 entry, 3 rights                                                                    | pass                   | 126,168         | 28    |
@@ -260,6 +262,7 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | sets-mutant-end-keeps-waiting   | the waiting change outlives the copy                                                                       | GoneStaysGone          |                 |       |
 | sets-mutant-trusts-copy         | the cloud judges by the right that the copy names                                                          | NoChangeBeyondTheRight |                 |       |
 | sets-mutant-silent-refusal      | a change without a right goes without a word                                                               | RefusalTold            |                 |       |
+| sets-mutant-repeat-refused      | a change that the cloud had taken counts as refused when it arrives again                                  | ToldOnlyOfLoss         |                 |       |
 | sets-mutant-right-news          | the right comes only beside news                                                                           | RightArrives           |                 |       |
 | sets-witness-refused            | the cloud refuses a change                                                                                 | NeverRefused           |                 |       |
 | sets-witness-requests           | a sync needs several requests                                                                              | NeverSeveralRequests   |                 |       |

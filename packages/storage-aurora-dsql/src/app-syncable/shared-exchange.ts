@@ -426,9 +426,14 @@ async function judgeStored(
   const stored = storedRowOf((await run(buildStoredRowRead(qb, name, key))).rows[0]);
   const held = stored.row;
   const all = [...values.keys()];
+  const times = held ? hlcOfEachField(storedVersionOf(held), table, name) : null;
+  // A field with the stored time arrives again: the cloud had taken it, and its
+  // answer got lost. No rule of today refuses it, and nothing writes it again.
+  const fresh = all.filter((field) => values.get(field)!.at !== times?.get(field));
+  if (held && fresh.length === 0) return { result: "kept", entry: held, wrote: false };
   const refusal = !writer.mayWrite ? READ_ONLY : !held && !added ? SHARED_ENTRY_MISSING : null;
   if (refusal !== null) {
-    return { result: "refused", refused: all, code: refusal, entry: held ?? null, wrote: false };
+    return { result: "refused", refused: fresh, code: refusal, entry: held ?? null, wrote: false };
   }
 
   const deletes = (field: string) =>
@@ -436,21 +441,17 @@ async function judgeStored(
   // Asked for each field, because a rule that changed meanwhile can leave an
   // admin with a deletion that stands beside a change that does not.
   const mine = !held || held[AUTHOR_COLUMN] === writer.personId;
-  let taken = all.filter(
+  let taken = fresh.filter(
     (field) => mayWriteAnyEntry(table, deletes(field) ? "delete" : "update", writer) || mine,
   );
-  let code = taken.length < all.length ? new NotTheAuthor().code : undefined;
-  const times = held ? hlcOfEachField(storedVersionOf(held), table, name) : null;
+  let code = taken.length < fresh.length ? new NotTheAuthor().code : undefined;
   // Somebody adds the entry again, with the same key, after its deletion.
   const returns = (field: string) =>
     field === "deleted_at" && !deletes(field) && values.get(field)!.at > times!.get(field)!;
-  // The person hears that any other change came too late for a deleted entry. A
-  // field with the stored time arrives again: the cloud had taken it before the
-  // deletion, and its answer got lost.
+  // The person hears that any other change came too late for a deleted entry.
   if (held && times && held["deleted_at"] !== null && !all.some((f) => deletes(f) || returns(f))) {
-    const repeated = taken.filter((field) => values.get(field)!.at === times.get(field));
-    if (repeated.length < taken.length) code ??= AFTER_DELETION;
-    taken = repeated;
+    if (taken.length > 0) code ??= AFTER_DELETION;
+    taken = [];
   }
 
   /** The merged entry with these fields, or null when it holds them already. */
@@ -493,7 +494,7 @@ async function judgeStored(
       merged = mergedWith(taken);
     }
   }
-  const refused = all.filter((field) => !taken.includes(field));
+  const refused = fresh.filter((field) => !taken.includes(field));
   const entry = merged
     ? await storeSharedEntry(qb, run, {
         appId,

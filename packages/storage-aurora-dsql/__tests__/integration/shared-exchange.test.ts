@@ -494,6 +494,27 @@ describe("a change", () => {
     expect(first!["node_id"]).toBe("cloud-1");
   });
 
+  it("that the cloud had taken is no refused one under a later rule or right", async () => {
+    await add("todos", "1", "Milk");
+    const rename = change("todos", "1", { title: "Bread" });
+    await sync([rename]);
+    const size = { size: { value: 3, at: at(now + 1000) } };
+    const more = { ...rename, fields: { ...rename.fields, ...size } };
+    const asks = async (writer: SharedEntryWriter, code: string) => {
+      expect((await sync([rename], { writer })).answers[0]).toMatchObject({
+        result: "kept",
+        entry: { row: { title: "Bread" } },
+      });
+      expect((await sync([more], { writer })).answers[0]).toMatchObject({
+        ...{ result: "refused", refused: ["size"], code },
+        entry: { row: { title: "Bread", size: null } },
+      });
+    };
+    await asks({ ...BEN, mayWrite: false }, "read-only");
+    await registerSharedTables(pg, "app", [table("todos", "author", true)]);
+    await asks(BEN, "not-author");
+  });
+
   it("with a time too far ahead changes nothing and gets the cloud's time", async () => {
     await add("todos", "1", "Milk");
     await sync([change("todos", "1", { done: true }, at(now + 4 * MINUTE))]);

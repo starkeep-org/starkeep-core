@@ -96,6 +96,8 @@ async function copyOf(who: Person): Promise<BrowserNode> {
     declaration: { tables: [], shared: LEAGUE.shared },
     userId: who,
     cloudOrigin: CLOUD,
+    // The copy keeps this function, so a test can replace the page's `fetch` later.
+    fetch: (input, init) => globalThis.fetch(input, init),
     sign: (channel, _path, body) => keys.get(who)!.headers(body, APP, channel),
   });
   copies.push(copy);
@@ -128,6 +130,26 @@ const rename = (copy: BrowserNode, group: string, key: string, title: string) =>
   offline(copy, "PATCH", `${group}/db/tasks`, { where: { id: key }, patch: { title } });
 const refusedIn = async (copy: BrowserNode, group: string) =>
   ((await offline(copy, "GET", `${group}/refused`))!.body as { refused: object[] }).refused;
+
+/** Until the returned function runs, each exchange meets `answer` in place of the cloud. */
+async function meeting(answer: (sent: () => Promise<Response>) => Promise<Response>) {
+  const cloudFetch = globalThis.fetch;
+  const replaced = vi.spyOn(globalThis, "fetch");
+  replaced.mockImplementation((input, init) =>
+    String(input).includes("/sync/exchange")
+      ? answer(() => cloudFetch(input, init))
+      : cloudFetch(input, init),
+  );
+  return () => replaced.mockRestore();
+}
+/** A connection that ends in the middle of each answer, after the cloud has done its work. */
+const cutOff = () =>
+  meeting(async (sent) => {
+    const whole = await (await sent()).text();
+    return new Response(whole.slice(0, whole.length / 2), {
+      headers: { "content-type": "application/json" },
+    });
+  });
 
 /** Olga owns "Trip" and "Garden". Will writes in both, and Rita reads "Trip". */
 beforeEach(async () => {
@@ -289,6 +311,28 @@ describe("a right that changed while the browser had no connection", () => {
     expect(will.shared!.waiting()).toBe(0);
   });
 
+  it("names no change that the cloud had taken before the right went (APP-DATA-1234)", async () => {
+    const will = await copyOf("will");
+    await sync(will);
+    await rename(will, TRIP, "1", "Taken");
+    await offline(will, "POST", `${TRIP}/db/tasks`, { row: { id: "2", title: "New" } });
+    const end = await cutOff();
+    await syncBothChannels(will, 0)
+      .catch(() => {})
+      .finally(end);
+    expect(await entry(TRIP, "1")).toMatchObject({ title: "Taken" });
+    expect(will.shared!.waiting()).toBe(2);
+    await offline(will, "PATCH", `${TRIP}/db/tasks`, { where: { id: "1" }, patch: { state: "x" } });
+    await right(TRIP, "will", "read");
+    await sync(will);
+    expect(await refusedIn(will, TRIP)).toMatchObject([
+      { key: { id: "1" }, changes: { state: "x" }, code: "read-only" },
+    ]);
+    expect(await refusedIn(will, TRIP)).not.toHaveProperty("0.changes.title");
+    expect(await shown(will, TRIP)).toEqual(["New", "Taken"]);
+    expect(will.shared!.waiting()).toBe(0);
+  });
+
   it("keeps the changes when the person can write again before the contact (APP-DATA-1235)", async () => {
     const will = await copyOf("will");
     await sync(will);
@@ -422,18 +466,6 @@ describe("a request that a changed page builds itself", () => {
 });
 
 describe("a cloud that cannot answer (ACCESS-1248)", () => {
-  /** While `during` runs, each exchange meets `answer` in place of the cloud. */
-  async function meeting(answer: (sent: () => Promise<Response>) => Promise<Response>) {
-    const cloudFetch = globalThis.fetch;
-    const replaced = vi.spyOn(globalThis, "fetch");
-    replaced.mockImplementation((input, init) =>
-      String(input).includes("/sync/exchange")
-        ? answer(() => cloudFetch(input, init))
-        : cloudFetch(input, init),
-    );
-    return () => replaced.mockRestore();
-  }
-
   it.each([
     [
       "is too busy",
@@ -456,12 +488,7 @@ describe("a cloud that cannot answer (ACCESS-1248)", () => {
     [
       "loses the connection in the middle of the answer",
       async (run: () => Promise<void>) => {
-        const end = await meeting(async (sent) => {
-          const whole = await (await sent()).text();
-          return new Response(whole.slice(0, whole.length / 2), {
-            headers: { "content-type": "application/json" },
-          });
-        });
+        const end = await cutOff();
         await run().finally(end);
       },
     ],
@@ -481,6 +508,7 @@ describe("a cloud that cannot answer (ACCESS-1248)", () => {
     await rename(will, TRIP, "1", "New name");
     await failing(async () => {
       await syncBothChannels(will, 0).catch(() => {});
+      expect(will.shared!.waiting()).toBe(1);
       expect(await shown(will, TRIP)).toEqual(["New name"]);
       expect(await shown(will, GARDEN)).toEqual(["Buy seeds"]);
       expect(await groupsIn(will)).toHaveLength(2);
