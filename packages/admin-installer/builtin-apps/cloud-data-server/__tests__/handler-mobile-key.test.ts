@@ -728,10 +728,19 @@ describe("a phone app's notice ticket", () => {
     }
   });
 
+  it("decrypts no stored secret", async () => {
+    const { token, keyId, key } = await registered();
+    const res = await ask(signed(token, keyId, key, TICKET));
+    expect((JSON.parse(res.body) as { channels: string[] }).channels).toContain("photos");
+    const reads = ssmMock.commandCalls(GetParameterCommand).map((call) => call.args[0].input);
+    expect(reads.map((read) => read.Name)).toContain("/teststack/app-creds/photos");
+    expect(reads.filter((read) => read.WithDecryption)).toEqual([]);
+  });
+
   it("no longer names the app's channel once the cloud no longer holds the app (ACCESS-421)", async () => {
     const { token, keyId, key } = await registered();
     ssmMock
-      .on(GetParameterCommand, { Name: "/teststack/app-creds/photos", WithDecryption: true })
+      .on(GetParameterCommand, { Name: "/teststack/app-creds/photos" })
       .rejects(new ParameterNotFound({ message: "not found", $metadata: {} }));
     const res = await ask(signed(token, keyId, key, TICKET));
     expect(res.statusCode, res.body).toBe(200);

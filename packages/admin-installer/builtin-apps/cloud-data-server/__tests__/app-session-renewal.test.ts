@@ -12,7 +12,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
-import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
+import { SSMClient } from "@aws-sdk/client-ssm";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
 import {
   DeleteObjectCommand,
@@ -23,6 +23,7 @@ import {
 import { signRequest } from "@starkeep/app-client";
 import { sharedTableInfo } from "@starkeep/common-data-api";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
+import { standInSecret } from "./parameter-store.js";
 import { installUserTokenFixture } from "./user-token.js";
 import { fakeDsqlWithGrants } from "./fake-dsql.js";
 
@@ -163,9 +164,7 @@ function scriptAppSessions(appId: string, ...tokens: string[]) {
 /** A signed health request for `appId`, the route that connects as the app's role. */
 function healthEvent(appId: string): APIGatewayEvent {
   const hmacSecret = `secret-${appId}`;
-  ssmMock
-    .on(GetParameterCommand, { Name: `/teststack/app-creds/${appId}`, WithDecryption: true })
-    .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret }) } });
+  standInSecret(ssmMock, `/teststack/app-creds/${appId}`, { hmacSecret });
   const headers = signRequest({ appId, hmacSecret, method: "GET", path: "/health" });
   return {
     rawPath: `/apps/${appId}/health`,
@@ -181,9 +180,7 @@ function healthEvent(appId: string): APIGatewayEvent {
  */
 function registerEvent(appId: string): APIGatewayEvent {
   const hmacSecret = `secret-${appId}`;
-  ssmMock
-    .on(GetParameterCommand, { Name: `/teststack/app-creds/${appId}`, WithDecryption: true })
-    .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret }) } });
+  standInSecret(ssmMock, `/teststack/app-creds/${appId}`, { hmacSecret });
   const body = JSON.stringify({
     type: "image/jpeg",
     contentType: "image/jpeg",
@@ -208,9 +205,7 @@ function filesEvent(
   body = "",
 ): APIGatewayEvent {
   const hmacSecret = `secret-${appId}`;
-  ssmMock
-    .on(GetParameterCommand, { Name: `/teststack/app-creds/${appId}`, WithDecryption: true })
-    .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret }) } });
+  standInSecret(ssmMock, `/teststack/app-creds/${appId}`, { hmacSecret });
   const path = `/app-data/sets/${owner}/files${below}`;
   const headers = signRequest({ appId, hmacSecret, method, path, body, appServer: true });
   return {
