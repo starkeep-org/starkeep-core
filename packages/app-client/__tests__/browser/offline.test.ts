@@ -191,6 +191,11 @@ async function accountApps(apps: "all" | string[]): Promise<void> {
   });
 }
 
+/** Whether the member has common data, as the cloud operator's "Common data" box says. */
+async function commonData(has: boolean): Promise<void> {
+  await fetch("/__stand-in-cloud/common-data", { method: "POST", body: JSON.stringify({ has }) });
+}
+
 /** Whether Drive's channel refuses a push that carries a label, as the cloud refuses a forbidden one. */
 async function refuseLabels(refuse: boolean): Promise<void> {
   await fetch("/__stand-in-cloud/refuse-labels", {
@@ -205,12 +210,24 @@ async function holdKeys(ms: number): Promise<void> {
 }
 
 /** What the stand-in cloud saw since `since`: exchanges and key registrations, with answers. */
-async function seen(
-  since: number,
-): Promise<Array<{ at: number; path: string; online: boolean; answer: number | string }>> {
+async function seen(since: number): Promise<
+  Array<{
+    at: number;
+    path: string;
+    channel: string | null;
+    online: boolean;
+    answer: number | string;
+  }>
+> {
   const res = await fetch("/__stand-in-cloud/exchanges");
   const body = (await res.json()) as {
-    seen: Array<{ at: number; path: string; online: boolean; answer: number }>;
+    seen: Array<{
+      at: number;
+      path: string;
+      channel: string | null;
+      online: boolean;
+      answer: number;
+    }>;
   };
   return body.seen.filter((e) => e.at >= since);
 }
@@ -226,6 +243,7 @@ afterEach(async () => {
   await holdKeys(0);
   await refuseLabels(false);
   await accountApps("all");
+  await commonData(true);
   await installedAccess(DICE_INSTALLED_ACCESS);
   await signedIn(true);
   await member("user-1");
@@ -1085,6 +1103,72 @@ describe("the common-record routes from the copy", () => {
     expect((await inCloud(recordId)).labels).toEqual(["faces=Ann"]);
     other.close();
     open.splice(open.indexOf(other), 1);
+  });
+
+  it("keeps the app's own rows in step for a member without common data, and reports no refusal (ACCESS-1250)", async () => {
+    await commonData(false);
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await offline(true);
+    expect((await insert(c, "row", 1)).status).toBe(200);
+    await offline(false);
+    expect(await c.sync()).toBe("complete");
+    expect(c.status).toBe("offline-ready");
+    expect(c.pendingChanges()).toBe(0);
+    expect(await cloudIds()).toEqual(["row"]);
+    expect(await c.signOut()).toEqual({ wiped: true, pending: 0 });
+  });
+
+  it("brings common records once the member gets common data (ACCESS-1250)", async () => {
+    await commonData(false);
+    const recordId = await seeded();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    expect((await c.fetch(`data/records/${recordId}`)).status).toBe(404);
+    await commonData(true);
+    expect(await c.sync()).toBe("complete");
+    expect((await c.fetch(`data/records/${recordId}`)).status).toBe(200);
+  });
+
+  it("asks for no common record for an app whose access names none (ACCESS-1250)", async () => {
+    await commonData(false);
+    await installedAccess({ grants: [], labelKeys: [] });
+    const since = Date.now();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect((await insert(c, "row", 1)).status).toBe(200);
+    expect(await c.sync()).toBe("complete");
+    expect(c.pendingChanges()).toBe(0);
+    const exchanges = (await seen(since)).filter((e) => e.path.endsWith("/sync/exchange"));
+    expect(exchanges.length).toBeGreaterThan(0);
+    expect(exchanges.filter((e) => e.channel === "starkeep-drive")).toEqual([]);
+  });
+
+  it("reports a refusal while a common record's change waits for a member who lost common data, and sends the app's rows (ACCESS-512)", async () => {
+    const recordId = await seeded();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await offline(true);
+    const label = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(label.status).toBe(200);
+    expect((await insert(c, "row", 1)).status).toBe(200);
+    expect(c.pendingChanges()).toBe(2);
+    await commonData(false);
+    await offline(false);
+    expect(await c.sync()).toBe("refused");
+    expect(c.status).toBe("refused");
+    expect(await cloudIds()).toEqual(["row"]);
+    expect(c.pendingChanges()).toBe(1);
+    expect(await c.signOut()).toEqual({ wiped: false, pending: 1 });
+    await commonData(true);
+    expect(await c.sync()).toBe("complete");
+    expect(c.status).toBe("offline-ready");
+    expect(c.pendingChanges()).toBe(0);
+    expect((await inCloud(recordId)).labels).toEqual(["faces=Ann"]);
   });
 
   it("keeps an offline change while the account may not use the app, and sends it once the app is back, with no call from the app (ACCESS-269)", async () => {

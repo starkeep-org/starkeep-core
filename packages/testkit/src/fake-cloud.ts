@@ -230,6 +230,13 @@ export interface FakeCloud {
    */
   setAccountApps(apps: "all" | readonly string[]): void;
   /**
+   * Whether the account has common data, as a cloud operator's "Common data"
+   * box says; true at the start. Without it, every request on Drive's channel
+   * that a key or an app's secret signs gets the real cloud's 403,
+   * `NO_COMMON_DATA`, and each app's own channel stays open.
+   */
+  setCommonData(has: boolean): void;
+  /**
    * Register the per-app HMAC secret the cloud should verify against. Once set,
    * every `/apps/{appId}/*` request (except `/health`) must carry a valid
    * `X-Starkeep-App-{Id,Sig,Ts}` signature for that secret or it gets a 401 —
@@ -419,6 +426,7 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
 
   // The apps the account may use; null for every app.
   let accountApps: ReadonlySet<string> | null = null;
+  let commonData = true;
 
   const pool = createFakePool();
   pool.addUser(FAKE_CLOUD_ACCOUNT.email, FAKE_CLOUD_ACCOUNT.password, { sub: person.id });
@@ -738,6 +746,12 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
         sendJson(res, 401, { error: "Invalid signature" });
         return;
       }
+    }
+
+    // Before the account's apps, as in the real cloud.
+    if (!commonData && appId === "starkeep-drive") {
+      sendJson(res, 403, { error: NO_COMMON_DATA_MESSAGE, code: NO_COMMON_DATA });
+      return;
     }
 
     // After the credential, as in the real cloud. The path names the app the
@@ -1144,6 +1158,9 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
     ticketRequests,
     setAccountApps: (apps) => {
       accountApps = apps === "all" ? null : new Set(apps);
+    },
+    setCommonData: (has) => {
+      commonData = has;
     },
     setAppSecret: (appId, hmacSecret) => {
       appSecrets.set(appId, hmacSecret);

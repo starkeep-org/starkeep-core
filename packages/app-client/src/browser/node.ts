@@ -20,6 +20,7 @@ import {
   generateId,
   grantsOfAppAccess,
   maxHLC,
+  NO_COMMON_DATA,
   parseAppAccess,
   type AppAccess,
   type HLCTimestamp,
@@ -44,6 +45,7 @@ import {
   createSqliteSyncStateStore,
   createSqliteUploadQueueStore,
   createSyncEngine,
+  SyncRefusedError,
   type SyncEngine,
   type SyncResult,
 } from "@starkeep/sync-engine";
@@ -139,6 +141,11 @@ export interface BrowserNode {
   readonly appEngine: SyncEngine | null;
   /** Drive's channel, or null without a cloud. */
   readonly driveEngine: SyncEngine | null;
+  /**
+   * How many changes to common records this copy made that the cloud does not
+   * hold, as the cloud last reported. Stops counting at `limit`.
+   */
+  waitingCommonChanges(limit: number): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -158,6 +165,53 @@ function replicaNodeId(raw: ReturnType<SqliteDatabaseAdapter["getRawDatabase"]>)
 export function changesSent(result: SyncResult): boolean {
   if (result.stalled || result.refusedAuthors) return false;
   return result.complete || result.repairError !== undefined;
+}
+
+/** What one round on both channels did. */
+export interface ChannelsRound {
+  /** How many of the changes that waited before the round the cloud now holds. */
+  readonly sent: number;
+  /** Whether both channels brought and sent everything. */
+  readonly complete: boolean;
+  /** Why Drive's channel failed, after the app's own channel ended its part. */
+  readonly driveError?: unknown;
+}
+
+/** Whether the app's installed access, as far as the copy knows it, names any common data. */
+function mayUseCommonData(node: BrowserNode): boolean {
+  const common = node.commonRecords;
+  return !common || common.grants().readableTypes.size > 0 || common.declaredLabelKeys().size > 0;
+}
+
+/**
+ * One round on both channels: the app's rows, then Drive's records. `waiting`
+ * is the number of changes that wait now. Each channel accounts for its own
+ * part of them, so a refusal on Drive's channel leaves no sent row counted.
+ *
+ * The cloud refuses Drive's channel to an account without common data. With no
+ * change to a common record waiting, that account misses nothing, and the round
+ * ends as one on the app's own channel alone. Each round asks again, because a
+ * cloud operator can give the account common data at any time.
+ *
+ * Throws what the app's own channel throws.
+ */
+export async function syncBothChannels(node: BrowserNode, waiting: number): Promise<ChannelsRound> {
+  const common = waiting > 0 ? await node.waitingCommonChanges(waiting) : 0;
+  const app = await node.appEngine!.sync();
+  const ownSent = changesSent(app) ? waiting - common : 0;
+  const ownAlone = { sent: ownSent, complete: app.complete };
+  if (common === 0 && !mayUseCommonData(node)) return ownAlone;
+  try {
+    const drive = await node.driveEngine!.sync();
+    return {
+      sent: ownSent + (changesSent(drive) ? common : 0),
+      complete: app.complete && drive.complete,
+    };
+  } catch (err) {
+    const noCommonData = err instanceof SyncRefusedError && err.cloudCode === NO_COMMON_DATA;
+    if (noCommonData && common === 0) return ownAlone;
+    return { sent: ownSent, complete: false, driveError: err };
+  }
 }
 
 export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserNode> {
@@ -285,6 +339,20 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
     setAccess,
     appEngine,
     driveEngine,
+    async waitingCommonChanges(limit) {
+      const reported = (await driveState.getPeerWatermarks())[nodeId];
+      // Another writer's rows came from the cloud, so each counts as held there.
+      const beyond = (held: Record<string, HLCTimestamp>) => {
+        const { [nodeId]: _own, ...others } = held;
+        return reported ? { ...others, [nodeId]: reported } : others;
+      };
+      const records = await adapter.querySince(beyond(await adapter.getNodeWatermarks()), limit);
+      const labels = await adapter.queryLabelsSince(
+        beyond(await adapter.getLabelNodeWatermarks()),
+        limit,
+      );
+      return Math.min(limit, records.rows.length + labels.rows.length);
+    },
     close: () => adapter.close(),
   };
 }

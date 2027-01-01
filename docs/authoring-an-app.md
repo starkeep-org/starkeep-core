@@ -1914,7 +1914,9 @@ offline. File bytes, MCP and the app's own routes stay online-only.
   and sync after the member signs in again. The worker never hides the
   sign-in page, so this works with a cached shell.
 - `refused`: the cloud refused waiting changes, as it refuses a change the
-  app's access forbids. The changes stay in the copy.
+  app's access forbids. The changes stay in the copy. A member without common
+  data gets this status only while a change to a common record waits; the app's
+  own rows sync as for everybody else.
 
 `data.signOut()` sends the waiting changes, then deletes the member's copy
 and key. With changes the cloud never received, it deletes nothing and answers

@@ -109,7 +109,8 @@ export type OfflineStatus =
   /**
    * The cloud refused the copy's waiting changes, as it refuses a change the
    * app's access forbids. The changes stay in the copy and each round offers
-   * them again; signing in again changes nothing.
+   * them again; signing in again changes nothing. A member without common data
+   * gets it only while a change to a common record waits.
    */
   | "refused"
   /**
