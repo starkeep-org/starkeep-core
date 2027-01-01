@@ -537,23 +537,9 @@ tables and the rules, and an update that changes either one asks again. An
 update cannot move a table between `appSpecificSyncable` and `appSharedData`.
 
 The entries live in the cloud, and on a computer each call answers
-`cloudRequired`. A table with `"offline": true` is the exception. A signed-in
-computer keeps a copy of its entries when the person's account may use common
-data, and your app reads and changes the copy there, also without a connection.
-**Never mark a table when your app hides some of its entries from some users:** the
-copy holds every entry of the table, and the person can read the database file.
-The mark needs `local` in `targets` and `protocolMinVersion` 1.7.0 or later.
-
-Another person's change reaches a connected computer after up to 15 minutes,
-unless your app's server asks for it there with
-`signedFetch(creds, "/sync/now?rows_only=1", { method: "POST" })`, for example when
-the page opens or gets the focus (section 9c). Your app cannot show names of
-people on a computer yet, because `listPeople` answers `cloudRequired` there. After
-the person signs the computer out, the copy stays in the computer's database, and
-each call for its entries answers the `reason` `sign-in`.
-
-Your app's server reads and changes the entries for the signed-in person with
-functions from `@starkeep/app-client`: `listSharedEntries`,
+`cloudRequired` unless the table has a copy there (section "A copy of these
+entries on each computer"). Your app's server reads and changes them for the
+signed-in person with functions from `@starkeep/app-client`: `listSharedEntries`,
 `addSharedEntry`, `putSharedEntry`, `changeSharedEntry` and
 `deleteSharedEntry`. A refusal carries a `reason`: `not-author`, `changed`,
 `missing`, `too-large` or `other`. For `other`, `status` says more: 401 means that
@@ -596,6 +582,43 @@ Build the page with these rules:
   app's script can act as the person who is signed in.
 
 `test-apps/league` in this repository is the worked example.
+
+#### A copy of these entries on each computer
+
+Mark a shared table with `"offline": true`, and a signed-in computer keeps a copy
+of its entries when the person's account may use common data. The person then
+reads and changes them without a connection, through the same functions with
+`userToken: null`. **Never mark a table when your app hides some of its entries
+from some users:** the copy holds every entry of the table, and the person can
+read the database file. The mark needs `local` in `targets`, and the consent to
+the cloud install names the marked tables.
+
+A change reaches the cloud with the next sync, and the cloud checks it again
+then. Another person's change reaches a connected computer after up to 15 minutes,
+unless your app's server asks for it there with
+`signedFetch(creds, "/sync/now?rows_only=1", { method: "POST" })`, for example when
+the page opens or gets the focus (section 9c). Build the page with these rules:
+
+- Show the `reason` `not-loaded` as "not loaded yet", and offer no way to add an
+  entry meanwhile. Show `sign-in` as a request to sign the computer in.
+- Show the list of `listRefusedChanges`. It names each change that the cloud did
+  not take, such as a change of an entry that another person deleted. The entry
+  itself shows the cloud's values again, or is gone. Take a change off the list
+  with `removeRefusedChange` after the person has read about it.
+- Expect `cloudRequired` from `listPeople` until the names have arrived with a
+  sync. The names then stay available without a connection, and a new name can
+  take ten minutes to arrive.
+- Expect computers and the cloud on different versions of your app. A computer
+  with the older version shows an entry without a newer field until its update,
+  and a change with a newer field waits on the computer until the cloud's update.
+
+The entries and the names leave the computer when the person signs the computer
+out, loses your app, or when a cloud operator deletes your app's data. After a
+sign-out, a copy with a change that waits for the cloud stays closed until the
+same person signs in again.
+
+An app that uses names or `removeRefusedChange` on a computer declares
+`"protocolMinVersion": "1.11.0"`, and an app with only the mark `"1.7.0"`.
 
 #### Entries that belong to groups (cloud target only)
 
