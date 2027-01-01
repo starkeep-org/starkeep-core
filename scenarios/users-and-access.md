@@ -3822,7 +3822,7 @@ Scenario: [ACCESS-1190] A cloud operator who deletes an account frees the room o
   # Test: packages/admin-installer/__tests__/clear-user-cloud-data-script.test.ts › "the files of the member's deleted groups > are marked after the groups, for the app to delete (ACCESS-1190)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "the groups of a person whose account is gone > lose their files to the app's next uploads, although the script may delete none (ACCESS-1190)"
   # Note: The cloud keeps a record of "Diary" with the date of the deletion. Its tasks stay in the database, no longer reachable, until the app's data is deleted.
-  # Note: The files of "Diary" are no longer reachable and take no room at once. They leave the storage with later uploads and removals in the app, two hours later at the earliest. When nobody uses the app again, they stay until the app's data is deleted.
+  # Note: The files of "Diary" are no longer reachable and take no room at once. They leave the storage with later uploads and removals in the app, two hours later at the earliest. Without a later upload or removal, they stay until the app's data is deleted.
   # Note: The storage of a real deployment keeps an older version of each deleted file without an end, as for a file that somebody removes alone.
   Given a disabled member owns the project "Diary" without other people, and its files take almost all the room that the app has for files
   And the disabled member also owns the project "Trip" with files, in which another member can write
