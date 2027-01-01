@@ -158,7 +158,8 @@ export class DsqlSharedFiles {
   }
 
   /**
-   * Mark up to `limit` files as removed, confirmed ones too, and answer their IDs.
+   * Mark up to `limit` files as removed, confirmed ones too, and answer their IDs in
+   * order.
    * Only for a group that is deleted for good.
    */
   async removeAll(limit: number): Promise<string[]> {
@@ -184,7 +185,7 @@ export class DsqlSharedFiles {
         )
         .returning("id"),
     );
-    return rows.map((row) => String(row["id"]));
+    return rows.map((row) => String(row["id"])).sort();
   }
 
   /** Delete the rows of leftovers whose bytes are gone. */
