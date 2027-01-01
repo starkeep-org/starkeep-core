@@ -180,6 +180,15 @@ describe("a refused signature", () => {
     expect(await signedStatus("guessed", "s1")).toBe(200);
   });
 
+  it("ends the kept secret at once when the app is gone", async () => {
+    store.put(credentialOf("left"), { hmacSecret: "s1" });
+    await signedStatus("left", "s1");
+    store.delete(credentialOf("left"));
+    expect(await signedStatus("left", "wrong")).toBe(401);
+    expect(await signedStatus("left", "s1")).toBe(401);
+    expect((await computerExchange("left")).statusCode).toBe(401);
+  });
+
   it("asks nothing when no secret could make the request valid", async () => {
     store.put(credentialOf("unsigned"), { hmacSecret: "s1" });
     await signedStatus("unsigned", "s1");
@@ -290,6 +299,73 @@ describe("the links of a page with pictures", () => {
     pass(LIFETIME_MS);
     expect(new Set(await page())).toEqual(new Set(["two.example"]));
     expect(store.decryptions).toHaveLength(2);
+  });
+});
+
+describe("a read that fails", () => {
+  const unanswered = () => {
+    ssmMock.reset();
+    ssmMock.onAnyCommand().rejects(new Error("Rate exceeded"));
+  };
+
+  it("neither admits nor calls the app unknown, and the next request asks again", async () => {
+    store.put(credentialOf("busy"), { hmacSecret: "s1" });
+    expect(await signedStatus("busy", "s1")).toBe(200);
+    pass(LIFETIME_MS);
+    unanswered();
+    expect(await signedStatus("busy", "s1")).toBe(500);
+    const exchange = await computerExchange("busy");
+    expect(exchange.statusCode).toBe(500);
+    expect(exchange.body).not.toContain("Unknown app");
+
+    store.install(ssmMock);
+    store.delete(credentialOf("busy"));
+    expect(await signedStatus("busy", "s1")).toBe(401);
+    expect((await computerExchange("busy")).statusCode).toBe(401);
+  });
+
+  it("fails each parallel caller once, and is not kept", async () => {
+    const secrets = new StoredSecrets(() => new SSMClient({}), LIFETIME_MS);
+    const read = () => secrets.read("shared", (raw) => raw ?? null);
+    unanswered();
+    const failed = await Promise.allSettled([read(), read()]);
+    expect(failed.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect(ssmMock.calls()).toHaveLength(1);
+
+    store.install(ssmMock);
+    store.put("shared", { hmacSecret: "s1" });
+    expect(await read()).toBe(JSON.stringify({ hmacSecret: "s1" }));
+  });
+});
+
+describe("parallel readers of two entries", () => {
+  it("each get their own entry's secret", async () => {
+    store.put("one", { hmacSecret: "s1" });
+    store.put("two", { hmacSecret: "s2" });
+    const secrets = new StoredSecrets(() => new SSMClient({}), LIFETIME_MS);
+    const read = (name: string) => secrets.read(name, (raw) => JSON.parse(raw!).hmacSecret);
+    expect(await Promise.all(["one", "two", "one"].map(read))).toEqual(["s1", "s2", "s1"]);
+    expect(store.decryptions).toEqual(["one", "two"]);
+  });
+});
+
+describe("with a lifetime of 0", () => {
+  it("a change, an uninstall and a reinstall count at the next read, and nothing else decrypts", async () => {
+    const secrets = new StoredSecrets(() => new SSMClient({}), 0);
+    const read = () => secrets.read("app", (raw) => JSON.parse(raw!).hmacSecret);
+    store.put("app", { hmacSecret: "s1" });
+    expect([await read(), await read(), await secrets.exists("app")]).toEqual(["s1", "s1", true]);
+    expect(store.decryptions).toHaveLength(1);
+
+    store.put("app", { hmacSecret: "s2" });
+    expect(await read()).toBe("s2");
+
+    store.delete("app");
+    expect(await secrets.exists("app")).toBe(false);
+    await expect(read()).rejects.toThrow("not found");
+
+    store.put("app", { hmacSecret: "s3" });
+    expect([await secrets.exists("app"), await read()]).toEqual([true, "s3"]);
   });
 });
 
