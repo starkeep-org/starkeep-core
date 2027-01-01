@@ -125,6 +125,29 @@ describe("offlineConsent (APP-LIFE-297)", () => {
     expect(consentDiffers(league, structuredClone(league))).toBe(false);
   });
 
+  it("names the tables of groups in the same way, also before a move (APP-LIFE-1255)", () => {
+    const tasks = { name: "tasks", changeBy: "everyone" as const, in: "groups" as const };
+    const todo = (offline?: boolean) => ({
+      id: "todo",
+      infraRequirements: {
+        offline: { replica: true },
+        appSpecificSyncable: { tables: [{}] },
+        appSharedData: { tables: [{ ...tasks, offline }] },
+      },
+    });
+    expect(offlineConsent(todo(true), "shared")).toEqual([
+      OFFLINE_COPY_CONSENT,
+      "Each user's browser keeps a copy of tasks, so the app works offline.",
+      SHARED_ADDRESS_ENTRIES_CONSENT,
+    ]);
+    expect(offlineConsent(todo(), "shared")).toEqual([
+      OFFLINE_COPY_CONSENT,
+      SHARED_ADDRESS_COPY_CONSENT,
+    ]);
+    expect(sharedAddressMoveConsent(todo(true))).toContain("the entries that other people added");
+    expect(sharedAddressMoveConsent(todo())).toBe(SHARED_ADDRESS_MOVE_CONSENT);
+  });
+
   it("leaves out the exposure when no address is in view", () => {
     expect(offlineConsent(offline, undefined)).toEqual([OFFLINE_COPY_CONSENT]);
   });

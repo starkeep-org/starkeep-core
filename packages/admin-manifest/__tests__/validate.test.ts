@@ -1856,11 +1856,6 @@ describe("app shared data", () => {
         `${at}["todos"].in needs protocolMinVersion "1.9.0" or later (got "1.8.0")`,
       ],
       [
-        "a copy in the browser",
-        withCopies([{ ...todos, in: "groups", offline: true }]),
-        `${at}["todos"]: leave out "offline". A browser keeps no copy of the entries of groups yet`,
-      ],
-      [
         "a column with the name under which an entry carries its group",
         withShared(
           {
@@ -1976,6 +1971,7 @@ describe("app shared data", () => {
     const where = 'infraRequirements.appSharedData.tables["results"].offline';
     const tables = [todos, { ...results, offline: true }];
     expect(errorsOf(withCopies(tables))).toEqual([]);
+    expect(errorsOf(withCopies([{ ...todos, in: "groups", offline: true }]))).toEqual([]);
     expect(errorsOf(withShared({ tables }, { protocolMinVersion: "1.11.0" }))).toEqual([
       `${where} needs infraRequirements.offline.replica. A browser keeps the table in the app's offline copy`,
     ]);

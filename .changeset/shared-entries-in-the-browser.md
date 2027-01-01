@@ -7,7 +7,7 @@
 "@starkeep/sync-engine": minor
 ---
 
-An app's page can read, add, change and delete shared entries without a connection. Mark a table of `appSharedData` with `"offline": true`, ask for protocol version 1.11.0 and set `offline.replica`. Each user's browser then keeps a copy of the table. The page calls the functions for shared entries from `@starkeep/app-client/browser/shared-data` with the client of `openOfflineData` as `copy`. `listRefusedChanges` and `removeRefusedChange` name and remove the changes that the cloud did not take. The client has the new members `ready`, `onEntries` and `userId`, and the new `reason` `not-stored` says that the browser could not keep a change. Tables with groups have no copy yet.
+An app's page can read, add, change and delete shared entries without a connection. Mark a table of `appSharedData` with `"offline": true`, ask for protocol version 1.11.0 and set `offline.replica`. Each user's browser then keeps a copy of the table. The page calls the functions for shared entries from `@starkeep/app-client/browser/shared-data` with the client of `openOfflineData` as `copy`. `listRefusedChanges` and `removeRefusedChange` name and remove the changes that the cloud did not take. The client has the new members `ready`, `onEntries` and `userId`, and the new `reason` `not-stored` says that the browser could not keep a change.
 
 The install consent names each marked table. On the shared address it says that other apps can read the copy with other people's entries.
 

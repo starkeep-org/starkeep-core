@@ -6,6 +6,7 @@ import { ALL_GROUPS_ID, EVERYONE_SET_ID, GROUP_ID_PATTERN } from "@starkeep/prot
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as page from "../src/browser/index";
 import {
+  createGroup,
   deleteGroup,
   isGroupId,
   listGroups,
@@ -77,6 +78,20 @@ it.each([
   answer = { status, body: { error: "No", code } };
   const result = await setGroupMember("planner", GROUP, "person-1", "read", caller);
   expect(result).toMatchObject({ ok: false, reason: code, status, error: "No" });
+});
+
+it("says so when an older cloud created a group without its first entries", async () => {
+  const group = { id: GROUP, can: "owner", owner: "person-1", people: [] };
+  const entries = [{ table: "projects", row: { id: "about", name: "Trip" } }];
+  answer = { status: 200, body: { group } };
+  expect(await createGroup("planner", GROUP, caller)).toEqual({ ok: true, value: group });
+  expect(await createGroup("planner", GROUP, caller, { entries })).toMatchObject({
+    ok: false,
+    reason: "other",
+    error: expect.stringContaining("without its first entries") as unknown,
+  });
+  answer = { status: 200, body: { group, entries: 1 } };
+  expect(await createGroup("planner", GROUP, caller, { entries })).toMatchObject({ ok: true });
 });
 
 it("asks for names in the group, and for the people of the app at the address of all users", async () => {

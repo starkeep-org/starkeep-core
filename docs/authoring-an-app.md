@@ -649,8 +649,8 @@ The functions for shared entries work in a group when the caller names it:
 const caller = { userToken };
 const project = newGroupId();
 const inProject = { ...caller, group: project };
-const created = await createGroup("my-app", project, caller);
-const named = await addSharedEntry("my-app", "projects", { id: "about", name }, inProject);
+const entries = [{ table: "projects", row: { id: "about", name } }];
+const created = await createGroup("my-app", project, caller, { entries });
 const added = await setGroupMember("my-app", project, personId, "write", caller);
 
 const page = await listSharedEntries("my-app", "tasks", inProject);
@@ -668,10 +668,11 @@ group that is not there for the person, and `group-exists`.
 Follow these rules:
 
 - Store the name of a group and everything else about it as an entry of the group,
-  in a table with `"in": "groups"` and the rule `"author"`. Add the entry before you
-  give anybody a right. Take the entry that the group's owner added, because every
-  writer can add another one. Show a placeholder for a group without a name, because
-  your app can stop between the two calls.
+  in a table with `"in": "groups"` and the rule `"author"`. Give the entry to
+  `createGroup` as one of up to 20 first `entries`, and nobody ever sees the group
+  without them. Take the entry that the group's owner added, because every writer can
+  add another one. First entries need `protocolMinVersion` 1.11.0. An older cloud
+  creates the group without them, and the call answers an error.
 - Name the group in every call for its entries. Without it, the call asks for the
   entries of all users, and the answer is a 400 that says that the app did not
   declare the table.
@@ -707,6 +708,9 @@ Follow these rules:
 - Keep the files that entries of a group name in the group, too. The section "Files
   that belong to groups" says how. A file of all users opens for every user of the
   app, and Starkeep does not know that an entry of a group names the file.
+
+Each user's browser can keep a copy of a group's tables (section "7f. Offline",
+"Groups offline").
 
 Groups need the cloud, so on a computer each call for a group answers
 `cloudRequired`. **You cannot try groups on a computer today:** the local data
@@ -1981,8 +1985,8 @@ your users may keep:
 }
 ```
 
-A table with `"in": "groups"` cannot take the mark yet. The install dialog names each
-marked table. On the shared address it adds that other apps there can read the copy.
+The install dialog names each marked table. On the shared address it adds that other
+apps there can read the copy.
 
 Your page then calls the functions for shared entries itself, and names the client
 of `openOfflineData` as the caller:
@@ -2019,10 +2023,35 @@ data.onEntries(() => render());
   refresh button, also from a second tab.
 - The entries leave the browser when the person may no longer use the app, signs out,
   or when another person signs in.
-- Files and everything about groups need your app's server and a connection. Call
-  `data.sync()` before a route of your server that reads an entry which the person may
-  just have changed, and again after a route that changes one. Go on when the answer is
-  `complete`. With any other answer, the cloud may not have the change yet.
+- Files need your app's server and a connection. Call `data.sync()` before a route of
+  your server that reads an entry which the person may just have changed, and again
+  after a route that changes one. Go on when the answer is `complete`. With any other
+  answer, the cloud may not have the change yet.
+
+**Groups offline.** Mark a table with `"in": "groups"` in the same way. Each browser then
+keeps the entries of the groups that its person may read, and the same module exports the
+functions for groups:
+
+```ts
+const mine = await listGroups("my-app", { copy: data });
+const tasks = await listSharedEntries("my-app", "tasks", { copy: data, group: project });
+```
+
+- `listGroups`, `listEntriesOfAllGroups`, `listPeople` and every call for the entries of a
+  group work without a connection. The list, the rights and the names are the ones of the
+  last sync.
+- `createGroup`, `setGroupMember`, `removeGroupMember` and `deleteGroup` go to your app's
+  data proxy and throw without a connection. The copy syncs two seconds after such a call,
+  and `data.onEntries` then tells your page to read the list again. Until then, the call's
+  own answer knows more than the list.
+- A new group appears in `listGroups` once all of its entries have arrived, so an open
+  group is never half loaded.
+- When the owner takes the person off a group or deletes it, the next sync removes the
+  entries of the group from the browser, with the changes that waited. Every other group
+  stays. No message names these changes, because the person may read the group no longer.
+- When the person may only read a group by now, `listRefusedChanges` names each waiting
+  change with the code `read-only`. Name the group in the caller: each group has a list of
+  its own.
 
 `test-apps/league` is the worked example.
 

@@ -323,6 +323,18 @@ Scenario: [APP-LIFE-1254] A cloud operator reads at the install which shared ent
 ```
 
 ```gherkin
+@cloud
+Scenario: [APP-LIFE-1255] A cloud operator who moves an app with offline projects to the shared address learns first that other apps can read other people's entries there
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "offlineConsent (APP-LIFE-297) > names the tables of groups in the same way, also before a move (APP-LIFE-1255)"
+  # Note: APP-LIFE-312 states the question for an app without shared tables in the copy.
+  Given an app has its own address, and its offline copy keeps the entries of the member's groups
+  When the cloud operator chooses "Use shared address" for the app
+  Then the dashboard or the command says that other apps on the shared address can read members' offline copies, with the entries that other people added
+  And the app moves only after the cloud operator agrees
+```
+
+```gherkin
 @local
 Scenario: [APP-LIFE-016] A local operator sees that an app with no file grants accesses no files, before a local install
   # Intent: confirmed

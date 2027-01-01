@@ -645,7 +645,6 @@ Scenario: [APP-DEV-140] An app developer learns that the member whose copy the b
 Scenario Outline: [APP-DEV-1258] An app developer marks a table of shared entries for an offline copy in the browser
   # Intent: confirmed
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > takes the mark for copies in the browser from an app with an offline copy (APP-DEV-1258)"
-  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses a table with groups that breaks a rule, naming the table (APP-LIFE-639)"
   Given an app developer's manifest declares the shared table "results" with "offline": true
   And <circumstance>
   When the app developer installs the app
@@ -656,7 +655,7 @@ Scenario Outline: [APP-DEV-1258] An app developer marks a table of shared entrie
     | the app asks for an offline copy                             | the app installs                                                                |
     | the app asks for no offline copy                             | the install is refused with an error that names the table and the missing field |
     | the app names a protocol version from before offline copies  | the install is refused with an error that names the version to ask for          |
-    | the entries of the table belong to groups                    | the install is refused with an error that says to leave out "offline"           |
+    | the app asks for an offline copy, and the entries of the table belong to groups | the app installs |
 ```
 
 ## Checking the cloud bundle

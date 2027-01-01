@@ -9,7 +9,12 @@ import {
 } from "@starkeep/protocol-primitives";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { beforeEach, describe, expect, it } from "vitest";
-import { listSharedPeople, takeSharedRefusal } from "../src/index.js";
+import {
+  buildSharedRequest,
+  listSharedPeople,
+  takeSharedAnswer,
+  takeSharedRefusal,
+} from "../src/index.js";
 import {
   APP,
   SET,
@@ -128,6 +133,54 @@ describe("the names of the people", () => {
     now += 11 * MINUTE;
     expect(sync().asked).toEqual([]);
     expect(list()).toEqual([{ id: "ben", name: "BEN" }]);
+  });
+
+  it("leave with the last group whose people or entries name somebody without the app", () => {
+    installShared(db, [
+      sharedTable("todos", "everyone", true),
+      { ...sharedTable("tasks", "everyone", true), in: "groups" },
+    ]);
+    const person = { appId: APP, personId: "anna" };
+    const [trip, garden] = ["set-trip", "set-garden"];
+    const part = { answers: [], news: [] as SharedEntry[], mark: "m", more: false };
+    /** A sync of Anna, whose groups have these people beside her. */
+    const syncGroups = (groups: Record<string, string[]>, authorInGarden = "anna") => {
+      const { sent } = buildSharedRequest(db, person, { now })!;
+      const answer: SharedExchangeAnswer = {
+        member: [
+          { id: SET, kind: "everyone" },
+          ...Object.entries(groups).map(([id, others]) => ({
+            ...{ id, kind: "group" as const, can: "owner" as const, owner: "anna" },
+            people: others.map((other) => ({ id: other, can: "read" as const })),
+          })),
+        ],
+        sets: [
+          { ...part, id: SET, tables: ["todos"] },
+          ...Object.keys(groups)
+            .filter((id) => sent.sets.has(id))
+            .map((id) => {
+              const news = id === garden ? [{ ...entryBy(authorInGarden), table: "tasks" }] : [];
+              return { ...part, id, tables: ["tasks"], news };
+            }),
+        ],
+        people: named(
+          ["anna"],
+          [
+            { id: "olga", name: "Olga" },
+            { id: "will", name: "Will" },
+          ],
+        ),
+      };
+      takeSharedAnswer(db, person, sent, answer, clock, now);
+    };
+    const names = () => list(["olga", "will"]).map(({ name }) => name);
+    for (const _ of [1, 2]) syncGroups({ [trip]: ["olga", "will"], [garden]: [] }, "will");
+    expect(names()).toEqual(["Olga", "Will"]);
+    // Will's entry in the other group still names him.
+    syncGroups({ [garden]: [] }, "will");
+    expect(names()).toEqual([undefined, "Will"]);
+    syncGroups({});
+    expect(names()).toEqual([undefined, undefined]);
   });
 
   it("stay for the entries of a person who lost the app, and leave with one who added none", () => {

@@ -3074,6 +3074,43 @@ Scenario: [ACCESS-252] A member's offline-ready app answers common records from 
 
 ```gherkin
 @cloud
+Scenario: [ACCESS-1242] A member whom an owner took off a project finds the project gone from the browser after the next contact, and every other project as before
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a right that changed while the browser had no connection > takes one group from the browser, and leaves the others (ACCESS-1242)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the groups of a person > leave the browser when the owner takes the person off, and no other group leaves (ACCESS-1242)"
+  # Note: Nobody can take back what the member has seen. The app says nothing about the changes that went with the project.
+  Given a member's browser holds the projects "Trip to Boston" and "Garden", and a changed task waits for the cloud in each
+  And the owner of "Trip to Boston" took the member off the project
+  When the browser reaches the cloud
+  Then the app shows nothing of "Trip to Boston", also after the browser loses the connection again
+  And the change to "Trip to Boston" reaches nobody
+  And "Garden" shows all its tasks, and its people find the member's change
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1243] An app developer's browser copy never receives an entry of a group that the member may not read
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a request that a changed page builds itself > brings nothing of a group to which the person never belonged, and changes nothing (ACCESS-1243)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a request that a changed page builds itself > brings nothing of a group whose owner took the person off the list, and changes nothing (ACCESS-1243)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a request that a changed page builds itself > brings nothing of a group that its owner deleted, and changes nothing (ACCESS-1243)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a request that a changed page builds itself > brings nothing of a group of another app in which the person can write, and changes nothing (ACCESS-1243)"
+  # Note: The rule holds for a request that a changed page builds itself and signs with the browser's own key.
+  Given an app developer's app keeps an offline copy for a member in a browser
+  When the copy asks the cloud for the entries of <group>, or sends a change to one
+  Then the answer names no such group, and brings no entry of it
+  And no entry of the group changes
+
+  Examples:
+    | group                                                     |
+    | another person's group to which the member never belonged |
+    | a group whose owner took the member off the list          |
+    | a group that its owner deleted                            |
+    | a group of another app in which the member can write      |
+```
+
+```gherkin
+@cloud
 Scenario: [ACCESS-1244] A member who may no longer use an app keeps no shared entry of it in the browser
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry when the person may no longer use the app (ACCESS-1244)"
@@ -3121,6 +3158,30 @@ Scenario: [ACCESS-1247] A member who signs out of an app leaves no shared entry 
   When the member signs out of the app
   Then the change reaches the cloud
   And the browser holds no entry of the app, and no open tab shows one
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1248] A member keeps every project and every waiting change in the browser while the cloud cannot answer
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it is too busy"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it cannot read the list of groups"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it cannot read which apps the person may use"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it loses the connection in the middle of the answer"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it has the app no more, until an operator installs it again"
+  Given a member's browser holds the copies of two projects, and a renamed task waits for the cloud
+  And <failure>
+  When the browser's copy tries to sync
+  Then the app still shows both projects and the new name
+  And after the cloud answers again, the people in the project find the new name
+
+  Examples:
+    | failure                                                   |
+    | the cloud answers that it is too busy                     |
+    | the cloud cannot read the list of the member's groups     |
+    | the cloud cannot read which apps the member may use       |
+    | the connection drops in the middle of the answer          |
+    | a cloud operator is installing the app in the cloud again |
 ```
 
 ```gherkin

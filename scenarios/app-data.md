@@ -1168,7 +1168,7 @@ Scenario: [APP-DATA-637] An app developer's app on a computer learns that shared
 
 ### Shared entries offline in the browser
 
-An app developer marks a table with `"offline": true`, and each member's browser then keeps a copy of it. These scenarios speak of tables that all users of an app keep together. [sync.md](sync.md), section "An app offline in the browser", owns the browser's storage and the opening (SYNC-1251, SYNC-1252, SYNC-1277), and [users-and-access.md](users-and-access.md), section "A browser's offline copy", owns what leaves the browser (ACCESS-1244 to ACCESS-1249).
+An app developer marks a table with `"offline": true`, and each member's browser then keeps a copy of it. These scenarios speak of tables that all users of an app keep together, and the next section of groups. [sync.md](sync.md), section "An app offline in the browser", owns the browser's storage and the opening (SYNC-1251, SYNC-1252, SYNC-1277), and [users-and-access.md](users-and-access.md), section "A browser's offline copy", owns what leaves the browser (ACCESS-1244 to ACCESS-1249).
 
 ```gherkin
 @cloud
@@ -1275,9 +1275,84 @@ Scenario: [APP-DATA-1276] A member learns that a change was not kept because som
   And the app says that the change was not kept, until the member removes the message
 ```
 
+### Groups offline in the browser
+
+A table whose entries belong to groups can take the same mark. Each member's browser then keeps the entries of the groups that the member may read, with the rights, the people and the names. [users-and-access.md](users-and-access.md), section "A browser's offline copy", owns what a browser receives of a group and when a group leaves it (ACCESS-1242, ACCESS-1243 and ACCESS-1248).
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1234] An app developer's app learns which changes the cloud refused because the member can only read a project now
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a right that changed while the browser had no connection > refuses the change and names it, and the copy refuses the next one (APP-DATA-1234)"
+  # Note: APP-DATA-1276 states the same for a deleted entry. The change stays on the list until the app removes it.
+  Given a member renamed a task of another person's project in a browser without a connection
+  And the project's owner set the member to reading alone meanwhile
+  When the browser connects
+  Then the app finds the change in the project's list of refused changes, with the table, the key, the refused name, the code "read-only" and the time
+  And the app shows the task with the name that the cloud holds
+  And the member's later attempts to change the project in the copy receive the code "read-only"
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1235] A member who can write again before the browser's next contact keeps the changes
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a right that changed while the browser had no connection > keeps the changes when the person can write again before the contact (APP-DATA-1235)"
+  # Note: The browser never learns of the loss. ACCESS-1242 states what happens when the browser reaches the cloud during the loss.
+  Given a member changed a task of another person's project in a browser without a connection
+  And the project's owner took the member off the project, and then gave the member the right to write again
+  When the browser connects for the first time since
+  Then everybody in the project finds the member's change
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1236] A member who joins a project can read its older tasks in the browser without a connection after one contact
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a person's groups in the browser > come with their older entries after one contact (APP-DATA-1236)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the groups of a person > open and change without a connection, with the rights and the names (APP-DATA-1236, APP-DATA-1237, APP-DATA-1238)"
+  Given a member uses a todo app with an offline copy in a browser
+  And another person adds the member to the project "Trip to Boston", which has older tasks
+  When the member opens the app once with a connection, waits until the project shows, and then loses the connection
+  Then the app shows "Trip to Boston" with all of its tasks
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1237] An app developer's app learns that <change> needs a connection
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a person's groups in the browser > need the cloud for a change of the group itself, and stay as they are (APP-DATA-1237)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the groups of a person > open and change without a connection, with the rights and the names (APP-DATA-1236, APP-DATA-1237, APP-DATA-1238)"
+  Given an app developer's app holds a copy of the member's groups in a browser without a connection
+  When the app tries to <attempt>
+  Then the app receives an answer that says the cloud cannot be reached
+  And the copy shows the groups, their people and their entries as before, and nothing waits for the cloud
+
+  Examples:
+    | change                  | attempt                                                  |
+    | a new group             | create a group                                           |
+    | a change of the people  | add a person, change a person's right or remove a person |
+    | the deletion of a group | delete a group                                           |
+    | a file of a group       | add, open or remove a file of a group                    |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1238] An app developer's app lists the member's groups, rights and people's names from a browser's copy
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a person's groups in the browser > show the rights, the people and the names as the cloud does (APP-DATA-1238)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the groups of a person > open and change without a connection, with the rights and the names (APP-DATA-1236, APP-DATA-1237, APP-DATA-1238)"
+  # Note: The list is the one of the last contact.
+  Given a member owns one group, can write in a second one and can only read a third one
+  And the browser's copy reached the cloud, and the browser then lost the connection
+  When the app asks for the member's groups, and for the people of each group
+  Then the app receives the three groups, each with its id and the member's right
+  And the app receives the names of the people in each group and of the author of each entry
+```
+
 ### Groups in app shared data
 
-A group is a part of an app's shared data for people whom a user picks, such as a project in a todo app. An app marks a shared table in its manifest when the table's entries belong to groups. Any user of the app creates a group and is its one owner. The owner gives other users of the app the right to read or to write, changes the right and takes it back, and deletes the group. Starkeep keeps the list of people and checks it at every request, so an app's own check only shapes the page. In a group, the rule "everyone" of a table means everyone who can write in the group, and under "author" the group's owner may delete another person's entry. Groups and their entries live in the cloud alone. The examples use a todo app whose projects are groups, with a `tasks` table under "everyone" and a `comments` table under "author". The refusals live in [users-and-access.md](users-and-access.md) (ACCESS-957 to ACCESS-961), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-639, APP-LIFE-640, APP-LIFE-962 and APP-LIFE-963).
+A group is a part of an app's shared data for people whom a user picks, such as a project in a todo app. An app marks a shared table in its manifest when the table's entries belong to groups. Any user of the app creates a group and is its one owner. The owner gives other users of the app the right to read or to write, changes the right and takes it back, and deletes the group. Starkeep keeps the list of people and checks it at every request, so an app's own check only shapes the page. In a group, the rule "everyone" of a table means everyone who can write in the group, and under "author" the group's owner may delete another person's entry. Groups live in the cloud, and a browser can keep a copy (section "Groups offline in the browser"). The examples use a todo app whose projects are groups, with a `tasks` table under "everyone" and a `comments` table under "author". The refusals live in [users-and-access.md](users-and-access.md) (ACCESS-957 to ACCESS-961), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-639, APP-LIFE-640, APP-LIFE-962 and APP-LIFE-963).
 
 ```gherkin
 @cloud
@@ -1405,6 +1480,36 @@ Scenario Outline: [APP-DATA-946] An app developer's app never gets a second grou
     | another person's group has the id                                    | a conflict and no fact about the other group                 |
     | the person or somebody else deleted a group with the id              | the same conflict                                            |
     | another person's request with the same id arrives at the same moment | the new group for one person, and the conflict for the other |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1300] A member who shares a new project never shows anybody a project without its name
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the owner of a group > creates a group with its first entries, which nobody else ever lacks (APP-DATA-1300)"
+  # Note: The app gives the name to the cloud as a first entry of the group, and the cloud creates the group after it stored the entry.
+  Given a member creates the project "Diary" in a todo app
+  And the cloud fails before it created the project
+  When the app sends the same request again
+  Then the member finds "Diary" with its name
+  And nobody, the member included, saw a project without a name in between
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1301] An app developer's app cannot store an entry in somebody else's group with the request for a new group
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-routes.test.ts › "the owner of a group > stores no first entry in a group of somebody else, or of another form (APP-DATA-1301)"
+  Given another person's group has the id "set-00000000-0000-4000-8000-000000000001"
+  And <state>
+  When the app asks for a new group with this id and a first entry
+  Then the app receives the code "group-exists"
+  And no entry of the group changes
+
+  Examples:
+    | state                                  |
+    | the group exists                       |
+    | its owner deleted the group            |
 ```
 
 ```gherkin

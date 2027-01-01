@@ -41,13 +41,6 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
         `browser keeps the table in the app's offline copy`,
     );
   }
-  const markedGroup = shared.tables.find((table) => table.offline && table.in === "groups");
-  if (markedGroup) {
-    problems.push(
-      `${WHERE}.tables["${markedGroup.name}"]: leave out "offline". A browser keeps no copy of ` +
-        `the entries of groups yet`,
-    );
-  }
   const grouped = shared.tables.find((table) => table.in === "groups");
   const groupFiles = keepsFilesFor(shared.files, "groups");
   const [field, first] = marked

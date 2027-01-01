@@ -408,9 +408,6 @@ import {
   type OwnScope,
   type RequestScope,
   SHARED_ROWS,
-  type GroupScope,
-  type GroupsScope,
-  type SetScope,
   type ViewScope,
 } from "./request-scope.js";
 
