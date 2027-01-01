@@ -3496,6 +3496,7 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a group of an app > answers no door but the app's server, also with the mark (ACCESS-635)"
   # Test: packages/storage-aurora-dsql/__tests__/integration/shared-exchange.test.ts › "what leaves the cloud > is nothing about a group, whatever a changed program asks for (ACCESS-635)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > carries nothing of a group, also for its owner and with a changed program (ACCESS-635)"
   # Note: ACCESS-994 to ACCESS-1000 and ACCESS-1014 state what a member's computer may keep.
   Given an app developer's app keeps shared entries that a member may read, for all users and in a group that the member owns
   When <caller> asks for the shared entries or the group, or tries to change one
@@ -3684,6 +3685,23 @@ Scenario: [ACCESS-1201] A member who signs a computer out leaves no name of anot
   When the member signs the computer out
   Then the app on the computer shows neither an entry nor a name of another person
   And the computer's database file holds none of them
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1205] A member who loses common data keeps the shared entries on the computer until the sign-out
+  # Intent: unclear
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > keeps the copy of an account without common data until its sign-out (ACCESS-1205)"
+  # Note: Only an account with common data can sign a computer in. ACCESS-994 states what happens when the member loses the app alone.
+  Given a member's computer holds the shared entries of an app, with a new todo that waits for the cloud
+  And a cloud operator took common data away from the member's account more than 15 minutes ago
+  When the computer reaches the cloud
+  Then the app on the computer still shows the entries, the names and the new todo, and gets nothing new
+  And the new todo reaches nobody
+  When the member signs the computer out
+  Then the app on the computer shows no shared entry, and the computer refuses a new sign-in of the member
+  When a cloud operator gives the account common data again and the member signs in
+  Then the app shows the entries as they are now, and the new todo reaches everybody
 ```
 
 ```gherkin

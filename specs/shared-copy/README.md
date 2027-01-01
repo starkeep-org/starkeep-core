@@ -222,6 +222,7 @@ Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app whil
 - Sizes. An answer has room for a number of changes and entries, and an own row takes one place. The limit in bytes of a request is a number of changes.
 - An entry that is too large after a merge. `BadWrites` refuses the change whole, as the cloud does.
 - The 120 seconds in which a container remembers that a person may use the app. The model reads the right with each request. `mutant-stale-refusal` shows why a remembered refusal needs a second read.
+- The refusal of an account that lost common data. The computer keeps the copy and every waiting change, as after a failed step.
 - A refusal of a request that pushes own rows. The code ends the copy after such a refusal too. The model refuses only requests with the shared part.
 - An update on the computer that takes a mark away. The computer then removes the entries without asking the cloud.
 - A field that an app's update adds. The model loads every entry again and does not look at new columns.

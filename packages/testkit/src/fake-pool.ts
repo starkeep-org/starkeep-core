@@ -48,6 +48,12 @@ export interface FakePool {
     password: string,
     options?: { sub?: string; temporary?: boolean; groups?: string[] },
   ): void;
+  /**
+   * How long an ID token lives, fifteen minutes to begin with. A device renews a
+   * token with less than two minutes left at each request, so a short life shows a
+   * test at once what the next renewal brings.
+   */
+  idTokenSeconds: number;
   /** End every sign-in of a user, as `AdminUserGlobalSignOut` does. */
   signOutEverywhere(email: string): void;
   /** Refresh tokens a device revoked with `RevokeToken`. */
@@ -82,6 +88,8 @@ export function createFakePool(): FakePool {
   const sessions = new Map<string, string>();
   const codes = new Map<string, { email: string; codeChallenge: string; redirectUri: string }>();
 
+  const lifetime = { idTokenSeconds: ID_TOKEN_LIFETIME_SECONDS };
+
   const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const sign = (data: string) => createHmac("sha256", secret).update(data).digest("base64url");
 
@@ -95,7 +103,7 @@ export function createFakePool(): FakePool {
       email,
       "cognito:groups": user.groups,
       origin_jti: originJti,
-      exp: Math.floor(Date.now() / 1000) + ID_TOKEN_LIFETIME_SECONDS,
+      exp: Math.floor(Date.now() / 1000) + lifetime.idTokenSeconds,
     });
     return `${header}.${payload}.${sign(`${header}.${payload}`)}`;
   }
@@ -109,7 +117,7 @@ export function createFakePool(): FakePool {
         AccessToken: `access-${randomUUID()}`,
         IdToken: idTokenFor(email, user, issued.originJti),
         ...(refreshToken ? {} : { RefreshToken: refresh }),
-        ExpiresIn: ID_TOKEN_LIFETIME_SECONDS,
+        ExpiresIn: lifetime.idTokenSeconds,
       },
     };
   }
@@ -127,6 +135,13 @@ export function createFakePool(): FakePool {
         temporary: options.temporary ?? false,
         groups: options.groups ?? ["starkeep-users"],
       });
+    },
+
+    get idTokenSeconds() {
+      return lifetime.idTokenSeconds;
+    },
+    set idTokenSeconds(seconds) {
+      lifetime.idTokenSeconds = seconds;
     },
 
     signOutEverywhere(email) {
