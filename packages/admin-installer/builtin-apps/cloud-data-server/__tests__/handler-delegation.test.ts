@@ -31,7 +31,7 @@ import {
 } from "./fake-dsql.js";
 import { NS_SELECT, PUSH_ENV, notesNamespace, recordPublishes } from "./notice-harness.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
-import { standInSecret } from "./parameter-store.js";
+import { secretAnswer, standInSecret } from "./parameter-store.js";
 import { installUserTokenFixture, mintTestUserToken, TEST_USER_ID } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
 import { signTestToken, type TestToken } from "./test-scope.js";
@@ -216,6 +216,23 @@ describe("admits", () => {
       subPath: "/data/labels",
       delegation: token(),
       body: "{}",
+    });
+    expect(passedGate(res), res.body).toBe(true);
+  });
+
+  it("a call signed with the new secret of an app reinstalled a moment ago", async () => {
+    let stored = { secret: "before-the-reinstall", version: 2 };
+    ssmMock
+      .on(GetParameterCommand, { Name: `/teststack/app-creds/${APP}` })
+      .callsFake(async (input: { WithDecryption?: boolean }) => {
+        const { secret, version } = stored;
+        if (input.WithDecryption) stored = { secret: SECRET, version: 3 };
+        return secretAnswer(input, JSON.stringify({ hmacSecret: secret }), version);
+      });
+    const res = await call({
+      method: "GET",
+      subPath: "/app-data/db/probe_notes",
+      delegation: token(),
     });
     expect(passedGate(res), res.body).toBe(true);
   });
