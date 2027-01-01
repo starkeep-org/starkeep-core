@@ -1445,9 +1445,9 @@ async function main() {
     // route invites. It returns `checksumSha256` deliberately, "for parity with
     // the cloud broker so one client code path works against either backend" —
     // and a client that takes that parity at its word sends the header back on
-    // the PUT. Omitting it here refused the preflight, so every browser-side
-    // upload against a local node failed as an opaque `TypeError: Failed to
-    // fetch` with nothing in it to say a header was the reason.
+    // the PUT. Without the header in this list, the preflight is refused, and
+    // every browser-side upload against a local node fails as an opaque
+    // `TypeError: Failed to fetch` that names no header.
     //
     // This grants no authority: the upload route is authorized by the signed
     // token in its URL, and `Allow-Headers` only decides which headers a
@@ -1511,11 +1511,10 @@ async function main() {
       // Loopback-gated like the admin surface that installs apps: the
       // operator sets them from admin-web, and no installable app may.
       /^\/library\/(stand-in-standards|deployment-settings(\/refresh)?)$/,
-      // The integrity check. An operator control over this machine's sync, and
-      // one the phone has had a button for since before the laptop had any entry
-      // point at all. The result is counts per channel — rows here, rows there,
-      // divergent buckets — and carries no record id, filename or content, which
-      // is what makes it safe on a surface with no app identity.
+      // The integrity check, an operator control over this machine's sync. The
+      // result is counts per channel — rows here, rows there, divergent
+      // buckets — and carries no record id, filename or content, which is what
+      // makes it safe on a surface with no app identity.
       /^\/sync\/verify$/,
     ];
     const TOKEN_AUTHORIZED_PATTERNS = [/^\/data\/files\/upload\/[^/]+$/, /^\/data\/files\/[^/]+$/];
@@ -2040,11 +2039,10 @@ async function main() {
 
       // GET /data/types — list record types with counts.
       //
-      // One `GROUP BY type` rather than a page counted in JavaScript. The old
-      // shape materialized 10,000 records, filtered them by grant afterwards
-      // and answered the surviving length, so a library past the cap reported
-      // the cap. The grant now rides in as a `type IN (…)` predicate, which is
-      // what makes the aggregate both correct and cheap.
+      // One `GROUP BY type` rather than a page counted in JavaScript, because a
+      // library larger than the page would report the page's size. The grant
+      // rides in as a `type IN (…)` predicate, which is what makes the
+      // aggregate both correct and cheap.
       if (path === "/data/types" && req.method === "GET") {
         const grants = appGrants(localDb, appId!);
         if (!grants.allAccess && grants.readableTypes.size === 0) {
@@ -2062,7 +2060,7 @@ async function main() {
           count: row.count,
           // `updated_at` is a serialized HLC whose leading field is hex wall
           // time, so `MAX` over it is the latest write and `deserializeHLC`
-          // recovers the instant the old code read off the record object.
+          // recovers its instant.
           latest_updated: row.latestUpdatedAt
             ? new Date(deserializeHLC(row.latestUpdatedAt).wallTime).toISOString()
             : null,
@@ -3193,10 +3191,9 @@ async function main() {
           json(res, { error: "Invalid or expired file token" });
           return;
         }
-        // stat() rather than get(): the old code read the entire object into
-        // memory to serve it, which is unremarkable for a 3 MB still and an
-        // outright OOM for a 4 GB clip — one allocation of the whole file per
-        // concurrent request.
+        // stat() rather than get(), which reads the entire object into memory:
+        // unremarkable for a 3 MB still and an outright OOM for a 4 GB clip —
+        // one allocation of the whole file per concurrent request.
         const facts = await localAdapter.stat(parsed.key);
         if (!facts) {
           res.writeHead(404);
@@ -3637,12 +3634,11 @@ async function main() {
       // GET /data/metadata/:category — the query grammar over one category's
       // per-category metadata table.
       //
-      // The first route that lets a metadata column appear in predicate
-      // position. It exists because `record_type` now sits on every metadata
-      // row: the caller's grant compiles to `record_type IN (…)` on a leading
-      // index column, so the gate rides inside the access path rather than
-      // filtering what a scan returned. Without that column there was a ceiling
-      // and no gate, and no predicate could be answered safely at all.
+      // A metadata column may appear in predicate position here because
+      // `record_type` sits on every metadata row: the caller's grant compiles to
+      // `record_type IN (…)` on a leading index column, so the gate rides inside
+      // the access path rather than filtering what a scan returned. Without that
+      // column, no predicate could be answered safely.
       const metadataQueryMatch = path.match(/^\/data\/metadata\/([^/]+)$/);
       if (metadataQueryMatch && req.method === "GET") {
         const category = decodeURIComponent(metadataQueryMatch[1]!);
@@ -3706,14 +3702,14 @@ async function main() {
 
       // POST /data/records/:id/re-upload — put bytes the cloud has lost back.
       //
-      // Availability already reports `absent`, and reads and restores already answer
-      // 409, so a cloud-side loss is *visible* and always was. What was missing is a
-      // trigger: a sync round ships a record whose clock has moved, and a record
-      // whose bytes went missing in the cloud has not changed, so no round ever
-      // offered it again. A node still holding the file had no way to put it back.
+      // Availability reports `absent`, and reads and restores answer 409, so a
+      // cloud-side loss is *visible*. Sync does not repair it: a round ships a
+      // record whose clock has moved, and a record whose bytes went missing in the
+      // cloud has not changed. This route lets a node that still holds the file put
+      // it back.
       //
-      // Manual per the triage, and idempotent: the transfer short-circuits when the
-      // cloud already holds the key, so a repair run twice costs one HEAD.
+      // Manual and idempotent: the transfer short-circuits when the cloud already
+      // holds the key, so a repair run twice costs one HEAD.
       const reUploadMatch = path.match(/^\/data\/records\/([^/]+)\/re-upload$/);
       if (reUploadMatch && req.method === "POST") {
         const record = await sdk.data.get(createStarkeepId(decodeURIComponent(reUploadMatch[1]!)));
@@ -4182,7 +4178,7 @@ async function main() {
     }
   });
 
-  // Last line of defence. Every known path into this handler is now guarded,
+  // Last line of defence. Every known path into this handler is guarded,
   // but the failure mode it protects against — one bad rejection anywhere in an
   // async handler terminating a server the operator's whole library is served
   // from — is severe enough to be worth catching generically as well. Degrade,
