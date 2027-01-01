@@ -1369,7 +1369,7 @@ describe("the copy on a signed-in computer", () => {
     expect(await seen("kim", "todos")).toEqual(["1 Milk (sam)"]);
   });
 
-  it("stays with a waiting change while the account has no common data, also without the app (ACCESS-1205)", async () => {
+  it("closes with a waiting change while the account has no common data, also without the app (ACCESS-1205)", async () => {
     await add("kim", "todos", { id: "1", title: "Milk" });
     const sam = computerOf("sam");
     await sam.sync();
@@ -1388,7 +1388,7 @@ describe("the copy on a signed-in computer", () => {
     for (const apps of [null, [APP], ["planner"]]) {
       if (apps) await allow("sam", apps);
       await expect(sam.sync(), String(apps)).rejects.toThrow("403");
-      expect(await sam.shows(), String(apps)).toEqual(["1 Bread (kim)"]);
+      expect(sam.access("todos"), String(apps)).toBe("not-loaded");
       expect(sam.waits(), String(apps)).toBe(1);
     }
     expect(await seen("kim", "todos")).toEqual(["1 Milk (kim)"]);
@@ -1396,6 +1396,7 @@ describe("the copy on a signed-in computer", () => {
     await allow("sam", [APP]);
     sam.network.request = async () => null;
     await sam.sync();
+    expect(await sam.shows()).toEqual(["1 Bread (kim)"]);
     expect(await seen("kim", "todos")).toEqual(["1 Bread (kim)"]);
   });
 

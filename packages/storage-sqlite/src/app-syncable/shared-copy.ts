@@ -239,12 +239,13 @@ export function updateSharedCopy(
   db: RawDatabase,
   appId: string,
   setId: string,
-  change: Partial<Omit<SharedCopy, "personId" | "copyId">>,
+  change: Partial<Omit<SharedCopy, "personId">>,
 ): void {
-  const { mark, loaded, notAllowed, mayDeleteAny, lastGivenTime, peopleAt, data } = change;
+  const { copyId, mark, loaded, notAllowed, mayDeleteAny, lastGivenTime, peopleAt, data } = change;
   const query = qb
     .updateTable(LOCAL_TABLES.appSharedCopies)
     .set({
+      ...(copyId === undefined ? {} : { copy_id: copyId }),
       ...(mark === undefined ? {} : { mark }),
       ...(loaded === undefined ? {} : { loaded_json: JSON.stringify(loaded) }),
       ...(notAllowed === undefined ? {} : { not_allowed: notAllowed ? 1 : 0 }),
@@ -303,10 +304,7 @@ export function endSharedCopy(db: RawDatabase, appId: string, setId: string): vo
  * had a copy.
  */
 export function endClosedCopies(db: RawDatabase): string[] {
-  const query = qb.selectFrom(LOCAL_TABLES.appSharedCopies).select(["app_id", "set_id"]).compile();
-  const copies = runAll(db, query)
-    .map((row) => ({ appId: String(row["app_id"]), setId: String(row["set_id"]) }))
-    .filter(({ appId }) => getAppSyncableNamespace(db, appId) !== null);
+  const copies = copiesOfInstalledApps(db);
   whole(db, () => {
     for (const { appId, setId } of copies) {
       if (!hasWaiting(db, appId, setId)) endSharedCopy(db, appId, setId);
@@ -317,6 +315,37 @@ export function endClosedCopies(db: RawDatabase): string[] {
   emptyLogs.delete(db);
   emptyLog(db);
   return [...new Set(copies.map(({ appId }) => appId))];
+}
+
+/**
+ * End the copies on a computer whose account has no common data. A copy with a
+ * waiting change stays, as at a sign-out. Its person is still signed in, so the
+ * record calls it "not loaded", which closes it until the cloud answers about it
+ * again. The new ID shuts out an answer that is under way. Returns the apps whose
+ * copies were open or refused.
+ */
+export function endCopiesWithoutCommonData(db: RawDatabase): string[] {
+  const shown = whole(db, () =>
+    copiesOfInstalledApps(db).flatMap(({ appId, setId }) => {
+      const { loaded, notAllowed } = readSharedCopy(db, appId, setId)!;
+      if (hasWaiting(db, appId, setId)) {
+        const copyId = globalThis.crypto.randomUUID();
+        updateSharedCopy(db, appId, setId, { copyId, mark: null, loaded: [], peopleAt: null });
+      } else {
+        endSharedCopy(db, appId, setId);
+      }
+      return loaded.length > 0 || notAllowed ? [appId] : [];
+    }),
+  );
+  emptyLog(db);
+  return [...new Set(shown)];
+}
+
+function copiesOfInstalledApps(db: RawDatabase): { appId: string; setId: string }[] {
+  const query = qb.selectFrom(LOCAL_TABLES.appSharedCopies).select(["app_id", "set_id"]).compile();
+  return runAll(db, query)
+    .map((row) => ({ appId: String(row["app_id"]), setId: String(row["set_id"]) }))
+    .filter(({ appId }) => getAppSyncableNamespace(db, appId) !== null);
 }
 
 function hasWaiting(db: RawDatabase, appId: string, setId: string): boolean {

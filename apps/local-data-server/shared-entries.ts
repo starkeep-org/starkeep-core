@@ -1,8 +1,9 @@
 /** This computer's copies of the shared entries of its apps, for the sync (STA-463). */
-import { EVERYONE_SET_ID, type HLCClock } from "@starkeep/protocol-primitives";
+import { EVERYONE_SET_ID, NO_COMMON_DATA, type HLCClock } from "@starkeep/protocol-primitives";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import {
   buildSharedRequest,
+  endCopiesWithoutCommonData,
   takeSharedAnswer,
   takeSharedRefusal,
   type SentSharedRequest,
@@ -48,7 +49,12 @@ export function createSharedEntriesOf(options: SharedEntriesOptions) {
         if (outcome.changed) onChange(appId);
         return outcome;
       },
-      refused() {
+      refused(code) {
+        if (code === NO_COMMON_DATA) {
+          // The account lost the copies of every app, whichever one asked.
+          endCopiesWithoutCommonData(db).forEach(onChange);
+          return;
+        }
         const owner = ownerNow();
         if (owner && takeSharedRefusal(db, owner)) onChange(appId);
       },

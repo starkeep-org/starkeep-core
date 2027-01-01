@@ -2,7 +2,11 @@
  * When a sync carries the shared entries of an app, and what a fault of either
  * part does to the other (STA-463).
  */
-import { APP_NOT_ALLOWED, type SharedExchangeAnswer } from "@starkeep/protocol-primitives";
+import {
+  APP_NOT_ALLOWED,
+  NO_COMMON_DATA,
+  type SharedExchangeAnswer,
+} from "@starkeep/protocol-primitives";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SyncError, SyncRefusedError } from "../src/errors.js";
 import { createHttpSyncTransport } from "../src/transports/http-transport.js";
@@ -26,7 +30,7 @@ let exchanges: Exchange[];
 let cloud: (() => unknown)[];
 let outcomes: { moved: boolean; more: boolean; unanswered?: true }[];
 let taken: unknown[];
-let refusals: number;
+let refusals: string[];
 let request: (first: boolean) => { request: { sets: never[] }; sent: number } | null;
 const running = { aborted: false };
 
@@ -35,7 +39,7 @@ beforeEach(() => {
   cloud = [];
   outcomes = [];
   taken = [];
-  refusals = 0;
+  refusals = [];
   request = () => ({ request: { sets: [] }, sent: exchanges.length });
 });
 
@@ -54,8 +58,8 @@ const transport = () =>
         taken.push([sent, got]);
         return outcomes.shift() ?? REST;
       },
-      refused: () => {
-        refusals += 1;
+      refused: (code) => {
+        refusals.push(code);
       },
     },
   );
@@ -297,21 +301,26 @@ describe("the refusal of the app", () => {
   it("counts by the code in the cloud's own answer alone", async () => {
     const refusal = { error: "Your account may not use League", code: APP_NOT_ALLOWED };
     const quoted = `the row "${APP_NOT_ALLOWED}" does not fit`;
-    for (const [status, body, times] of [
-      [403, JSON.stringify(refusal), 1],
-      [403, JSON.stringify({ error: quoted, code: "INVALID" }), 0],
-      [403, JSON.stringify({ error: JSON.stringify(refusal) }), 0],
-      [403, `<html>"code":"${APP_NOT_ALLOWED}"</html>`, 0],
-      [503, JSON.stringify(refusal), 0],
-      [413, '{"message":"Request Entity Too Large"}', 0],
-      [401, JSON.stringify({ error: "Unknown app: league" }), 0],
+    const noCommonData = { error: "This account has no common data", code: NO_COMMON_DATA };
+    for (const [status, body, codes] of [
+      [403, JSON.stringify(refusal), [APP_NOT_ALLOWED]],
+      [403, JSON.stringify(noCommonData), [NO_COMMON_DATA]],
+      // A cloud from before the codes names none.
+      [403, JSON.stringify({ error: noCommonData.error }), []],
+      [403, JSON.stringify({ error: quoted, code: "INVALID" }), []],
+      [403, JSON.stringify({ error: JSON.stringify(refusal) }), []],
+      [403, `<html>"code":"${APP_NOT_ALLOWED}"</html>`, []],
+      [503, JSON.stringify(refusal), []],
+      [503, JSON.stringify(noCommonData), []],
+      [413, '{"message":"Request Entity Too Large"}', []],
+      [401, JSON.stringify({ error: "Unknown app: league" }), []],
     ] as const) {
-      refusals = 0;
+      refusals = [];
       const error = await thrown(status, body);
       cloud = [fails(error)];
       const one = transport();
       await expect(one.sync(rounds(one, 1), running)).rejects.toBe(error);
-      expect(refusals, body).toBe(times);
+      expect(refusals, body).toEqual(codes);
     }
   });
 });

@@ -34,6 +34,7 @@ export {
   dropSharedCopies,
   emptyLog,
   endClosedCopies,
+  endCopiesWithoutCommonData,
   listSharedRefusals,
   removeSharedCopies,
   removeSharedRefusal,

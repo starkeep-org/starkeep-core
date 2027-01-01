@@ -834,58 +834,6 @@ describe("the end of a computer's sign-in", () => {
     await eventually(async () => expect(await shows(ida)).toContain("Zucchini"));
   });
 
-  it("keeps the copy of an account without common data until its sign-out (ACCESS-1205)", async () => {
-    const withGroups = (groups: string[]) =>
-      ida.cloud.pool.addUser(FAKE_CLOUD_ACCOUNT.email, FAKE_CLOUD_ACCOUNT.password, {
-        sub: "ida",
-        groups,
-      });
-    const people = { value: [{ name: "Ida" }, { name: "Kimberly Quist" }] };
-    const loginStatus = async () => {
-      const refreshToken = await adminPasswordSignIn(ida.cloud.cognitoEndpoint, FAKE_CLOUD_ACCOUNT);
-      return (await fetch(`${ida.server.url}/auth/login`, post({ refreshToken }))).status;
-    };
-    withGroups([]);
-    await addSharedEntry(APP, "todos", { id: "ida3", title: "Parsnips" }, callerOf(ida));
-    await online("kim").add("todos", { id: "later", title: "Quinces" });
-    await syncNow(ida);
-    expect(await errorOf(ida)).toContain("no common data");
-
-    // Nothing moves, and the computer still shows what it has.
-    const shown = await shows(ida);
-    expect(shown).toEqual(expect.arrayContaining(["Parsnips", "Zucchini"]));
-    expect(shown).not.toContain("Quinces");
-    expect(await listPeople(APP, callerOf(ida))).toMatchObject(people);
-    const inCloud = async () => (await online("kim").list("todos")).map(({ title }) => title);
-    expect(await inCloud()).not.toContain("Parsnips");
-
-    // The sign-out closes the copy, because one entry still waits. No sign-in opens it.
-    await signOut();
-    await expectClosed();
-    expect(await loginStatus()).toBe(403);
-    await expectClosed();
-    await restart();
-    await expectClosed();
-    expect(titles(ida)).toContain("Parsnips");
-
-    withGroups(["starkeep-users"]);
-    await signIn();
-    await eventually(async () => {
-      expect(await shows(ida)).toEqual(expect.arrayContaining(["Parsnips", "Quinces", "Zucchini"]));
-      expect(await inCloud()).toContain("Parsnips");
-    });
-
-    // Without a waiting entry, the sign-out leaves nothing of other people.
-    withGroups([]);
-    await syncNow(ida);
-    expect(await errorOf(ida)).toContain("no common data");
-    expect(await shows(ida)).toContain("Zucchini");
-    await signOut();
-    await expectClosed();
-    expectNothingOfOthers();
-    for (const id of ["ida3", "later"]) await online("kim").remove("todos", { id });
-  });
-
   it("never comes from a renewal that failed", async () => {
     for (const reachable of [true, false]) {
       ida.cloud.pool.reachable = false;
@@ -998,5 +946,106 @@ describe("the end of a computer's sign-in", () => {
     });
     await expectClosed();
     expectNothingOfOthers();
+  });
+});
+
+describe("an account that loses common data (ACCESS-1205)", () => {
+  let ida: Computer;
+  const notLoaded = { ok: false, reason: "not-loaded", status: 503 };
+  /** A cloud operator gives or takes common data, and the computer meets the cloud. */
+  const commonData = async (holds: boolean) => {
+    ida.cloud.pool.addUser(FAKE_CLOUD_ACCOUNT.email, FAKE_CLOUD_ACCOUNT.password, {
+      sub: "ida",
+      groups: holds ? ["starkeep-users"] : [],
+    });
+    await syncNow(ida);
+  };
+  const list = () => listSharedEntries(APP, "todos", callerOf(ida));
+  const addHere = (id: string, title: string) =>
+    addSharedEntry(APP, "todos", { id, title }, callerOf(ida));
+  const inCloud = async () => (await online("kim").list("todos")).map(({ title }) => title);
+  beforeEach(async () => {
+    shared.names.people = [{ id: "kim", name: "Kimberly Quist", mayUseApp: true }];
+    ida = await computerOf("ida");
+    await online("kim").add("todos", { id: "c1", title: "Zucchini" });
+    await syncNow(ida);
+    await addDraft(ida, "own");
+  }, 60_000);
+  afterEach(async () => {
+    for (const { id } of await online("kim").list("todos")) {
+      if (/^c\d$/.test(String(id))) await online("kim").remove("todos", { id });
+    }
+    await ida.server.stop();
+    await ida.cloud.close();
+  });
+
+  it("finds no entry and no name of another person until it has common data again", async () => {
+    const events = openSse(`${ida.server.url}/events`);
+    await eventually(() => expect(events.comments).toContain("connected"));
+    const hears = async (body: () => Promise<void>) => {
+      const before = events.dataEvents.length;
+      await body();
+      await eventually(() => expect(events.dataEvents.length).toBeGreaterThan(before));
+    };
+    await hears(() => commonData(false));
+    expect(await list()).toMatchObject(notLoaded);
+    expect(await listPeople(APP, callerOf(ida))).toMatchObject({ ok: false });
+    for (const table of ["copies", "people", "refusals"]) {
+      expect(rowsOf(ida, `platform_app_shared_${table}`), table).toEqual([]);
+    }
+    const bytes = ["data.db", "data.db-wal"].map((name) =>
+      readFileSync(join(ida.server.starkeepDir, name), "latin1"),
+    );
+    expect(bytes.join()).not.toMatch(/Zucchini|Quist/);
+    expect(rowsOf(ida, "league_syncable_drafts")).toMatchObject([{ id: "own" }]);
+    expect(await addHere("c2", "Parsnips")).toMatchObject(notLoaded);
+
+    await online("kim").add("todos", { id: "c3", title: "Quinces" });
+    await hears(() => commonData(true));
+    expect(await shows(ida)).toEqual(expect.arrayContaining(["Zucchini", "Quinces"]));
+    expect(await listPeople(APP, callerOf(ida))).toMatchObject({
+      value: [{ name: "Kimberly Quist" }],
+    });
+    await events.close();
+  });
+
+  it("keeps a waiting change closed, also through a restart, and sends it later", async () => {
+    await ida.cloud.setReachable(false);
+    expect(await addHere("c4", "Parsnips")).toMatchObject({ value: { added: true } });
+    await commonData(false);
+    expect(await shows(ida)).toContain("Zucchini");
+    await ida.cloud.setReachable(true);
+    await syncNow(ida);
+    expect(await list()).toMatchObject(notLoaded);
+    await ida.server.stopKeepData();
+    ida.server = await startLocalDataServer({
+      starkeepDir: ida.server.starkeepDir,
+      config: { apiGatewayUrl: ida.cloud.url, pullIntervalMs: 600_000, pushDebounceMs: 50 },
+      signIn: false,
+      env: { STARKEEP_COGNITO_ENDPOINT: ida.cloud.cognitoEndpoint },
+    });
+    await syncNow(ida);
+    expect(await list()).toMatchObject(notLoaded);
+    expect(titles(ida)).toContain("Parsnips");
+    expect(await inCloud()).not.toContain("Parsnips");
+
+    await commonData(true);
+    expect(await shows(ida)).toEqual(expect.arrayContaining(["Parsnips", "Zucchini"]));
+    expect(await inCloud()).toContain("Parsnips");
+  });
+
+  it("loses the waiting change when the app is gone too once common data is back", async () => {
+    await ida.cloud.setReachable(false);
+    expect(await addHere("c5", "Parsnips")).toMatchObject({ value: { added: true } });
+    ida.cloud.setAccountApps([]);
+    await commonData(false);
+    await ida.cloud.setReachable(true);
+    await syncNow(ida);
+    expect(await list()).toMatchObject(notLoaded);
+    expect(titles(ida)).toContain("Parsnips");
+    await commonData(true);
+    expect(await list()).toMatchObject({ ok: false, reason: "not-allowed", status: 403 });
+    expect(copyOf(ida)).toEqual([]);
+    expect(await inCloud()).not.toContain("Parsnips");
   });
 });

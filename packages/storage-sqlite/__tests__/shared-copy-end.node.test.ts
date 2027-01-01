@@ -15,8 +15,10 @@ import {
   dropSharedCopies,
   emptyLog,
   endClosedCopies,
+  endCopiesWithoutCommonData,
   listSharedPeople,
   removeSharedCopies,
+  sharedCopyAccess,
   sharedCopyTableName,
   takeSharedAnswer,
   takeSharedRefusal,
@@ -80,6 +82,39 @@ it("holds nothing of other people when the cloud refuses the app", () => {
 it("holds nothing of other people when the person lost the set", () => {
   take({ member: [], sets: [] });
   expect(left()).toEqual([]);
+});
+
+it("holds nothing of other people when the account lost common data (ACCESS-1205)", () => {
+  expect(endCopiesWithoutCommonData(db)).toEqual([APP]);
+  expect(left()).toEqual([]);
+  // The next contacts start an empty copy, and no page has to hear of its end.
+  buildSharedRequest(db, ANNA);
+  expect(endCopiesWithoutCommonData(db)).toEqual([]);
+});
+
+it("closes a copy with a waiting change while the account has no common data (ACCESS-1205)", async () => {
+  const anna = entriesOf(db, { personId: "anna", mayDeleteAny: false });
+  await anna.insertRow("todos", { id: "9", title: "Eggs" });
+  const underWay = buildSharedRequest(db, ANNA)!.sent;
+  expect(endCopiesWithoutCommonData(db)).toEqual([APP]);
+  const isClosed = async () => {
+    expect(sharedCopyAccess(db, ANNA, "todos")).toBe("not-loaded");
+    await expect(anna.insertRow("todos", { id: "10", title: "Flour" })).rejects.toThrow();
+  };
+  await isClosed();
+  // An answer from before the loss opens nothing.
+  expect(takeSharedAnswer(db, ANNA, underWay, answerWith({}), clock)).toMatchObject({
+    changed: false,
+  });
+  await isClosed();
+  expect(endCopiesWithoutCommonData(db)).toEqual([]);
+
+  const { request, sent } = buildSharedRequest(db, ANNA)!;
+  expect(request.sets).toMatchObject([{ mark: null, changes: [{ key: { id: "9" } }], people: {} }]);
+  const outcome = takeSharedAnswer(db, ANNA, sent, answerWith({ data: { todos: "a" } }), clock);
+  expect(outcome.changed).toBe(true);
+  expect(sharedCopyAccess(db, ANNA, "todos")).toBe("open");
+  expect(storedRow(db, "todos", "9")).toMatchObject({ title: "Eggs" });
 });
 
 it("holds no entry of deleted data, also beside a waiting change", async () => {

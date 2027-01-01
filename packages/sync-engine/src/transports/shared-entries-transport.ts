@@ -10,6 +10,7 @@
  */
 import {
   APP_NOT_ALLOWED,
+  NO_COMMON_DATA,
   type SharedExchangeAnswer,
   type SharedExchangeRequest,
 } from "@starkeep/protocol-primitives";
@@ -31,8 +32,8 @@ export interface SharedEntriesPart<Sent = unknown> {
     sent: Sent,
     answer: SharedExchangeAnswer,
   ): { readonly moved: boolean; readonly more: boolean; readonly unanswered?: true };
-  /** The cloud refuses the app to the signed-in account. */
-  refused(): void;
+  /** The cloud refuses the app, or every sync of a computer, to the signed-in account. */
+  refused(code: typeof APP_NOT_ALLOWED | typeof NO_COMMON_DATA): void;
 }
 
 export interface SharedEntriesTransport extends SyncTransport {
@@ -91,9 +92,8 @@ export function createSharedEntriesTransport<Sent>(
     try {
       response = await inner.exchange(whole);
     } catch (error) {
-      if (error instanceof SyncRefusedError && error.cloudCode === APP_NOT_ALLOWED) {
-        guarded(() => part.refused());
-      }
+      const code = error instanceof SyncRefusedError ? error.cloudCode : null;
+      if (code === APP_NOT_ALLOWED || code === NO_COMMON_DATA) guarded(() => part.refused(code));
       throw error;
     }
     if (!carries) return response;
