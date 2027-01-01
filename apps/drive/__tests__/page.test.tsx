@@ -852,6 +852,27 @@ describe("against Drive's own routes and a fake data server", () => {
     expect(await syncColumn("report.pdf")).toBe("Local only");
   });
 
+  it("does not say Local only on a lost file that the cloud never had, once common data comes back (DRIVE-1152)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      writeCloudConfig();
+      lds.cloud = "no-common-data";
+      fileOnBothSides("holiday.mp4");
+      lds.bytesHere.delete("rec-holiday.mp4");
+      lds.cloudRecords = [];
+      render(<DrivePage />);
+      expect(await syncColumn("holiday.mp4")).toBe("Unknown");
+
+      lds.cloud = "signed-in";
+      await vi.advanceTimersByTimeAsync(30_000);
+      await waitFor(async () =>
+        expect(await syncColumn("holiday.mp4")).toBe("Not in the cloud yet"),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not take a data server that gives no answer for an account without common data", async () => {
     writeCloudConfig();
     lds.cloud = "no-common-data";

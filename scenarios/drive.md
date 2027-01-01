@@ -465,6 +465,17 @@ Scenario: [DRIVE-1151] A member who lost common data reads "Unknown" on a file w
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [DRIVE-1152] A member reads "Not in the cloud yet" on a file that went from the computer before the cloud had it
+  # Intent: confirmed
+  Given the member's account has no common data
+  And the member put "holiday.mp4" into a watched folder on the computer and deleted the file from the folder later
+  When a cloud operator gives the account common data
+  And the member opens Drive on the computer
+  Then the row for "holiday.mp4" shows "Not in the cloud yet" rather than "Local only"
+```
+
+```gherkin
 @local
 Scenario: [DRIVE-029] A member with no cloud sees no warning about the cloud
   # Intent: unclear

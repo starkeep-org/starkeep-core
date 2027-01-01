@@ -21,16 +21,15 @@ export type CloudAnswer =
   | { kind: "no-cloud" };
 
 export function syncStatus(local: DriveRecord | null, cloud: CloudAnswer): SyncStatus {
+  // "Local only" promises a copy on this computer, so every path to it checks for one.
+  const holdsFile = local?.availability?.state === "instant";
   // A file that left this computer may be in a cloud that the account no longer reaches.
-  if (cloud.kind === "no-cloud") {
-    return (local?.availability?.state ?? "instant") === "instant" ? "local-only" : "unknown";
-  }
+  if (cloud.kind === "no-cloud") return holdsFile ? "local-only" : "unknown";
   if (cloud.kind === "no-answer") return "unknown";
-  if (!cloud.record) return "local-only";
 
-  const state = cloud.record.availability?.state;
-  if (state === "awaiting-upload" || state === "absent") {
-    return local?.availability?.state === "instant" ? "local-only" : "not-in-cloud-yet";
+  const state = cloud.record?.availability?.state;
+  if (!cloud.record || state === "awaiting-upload" || state === "absent") {
+    return holdsFile ? "local-only" : "not-in-cloud-yet";
   }
   if (!confirmed(cloud.record)) return "unknown";
   if (!local) return "cloud-only";
