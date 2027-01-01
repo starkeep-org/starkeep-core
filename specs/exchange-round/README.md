@@ -169,7 +169,7 @@ One limit remains:
 
 ### 11. A second engine beside the last round of the first one would lose a repair
 
-`EngineSwitch.tla` shows why the next engine waits. A computer stops the library's engine when its account loses common data, and starts a new one when common data comes back. The stop is no crash, because the server goes on, and the old engine ends its round. Without a wait, the old round retires the inbound floor that a check of the new engine has armed in between. The lost row never comes back (`models/switch-mutant-row.cfg`, depth 12), or its file never does (`models/switch-mutant-file.cfg`, depth 18). `reconcileLibrary` in `apps/local-data-server/sync-supervisor.ts` therefore starts the next engine only after the last round of the old one. The random histories in `account-histories.test.ts` lose a photo for good without this wait.
+`EngineSwitch.tla` shows why the next engine waits. A computer stops the library's engine when its account loses common data, and starts a new one when common data comes back. The stop is no crash, because the server goes on, and the old engine ends its round. Without a wait, the old round retires the inbound floor that a check of the new engine has armed in between. The lost row never comes back (`models/switch-mutant-row.cfg`, depth 11), or its file never does (`models/switch-mutant-file.cfg`, depth 18). `reconcileLibrary` in `apps/local-data-server/sync-supervisor.ts` therefore starts the next engine only after the last round of the old one. The random histories in `account-histories.test.ts` lose a photo for good without this wait.
 
 ### Does anything heal these?
 
@@ -310,9 +310,9 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | switch-waits                     | `EngineSwitch`: the code today, 1 loss, 1 crash, three rows                 | pass                | 1,498,150       | 58    |
 | switch-waits-wide                | as above, four rows                                                         | pass                | 10,471,293      | 63    |
 | switch-mutant-file               | the next engine starts beside the last round                                | NoFileForgotten     | about 118,000   | 18    |
-| switch-mutant-row                | the same                                                                    | NoRowForgotten      | 3,661           | 12    |
+| switch-mutant-row                | the same                                                                    | NoRowForgotten      | about 3,300     | 11    |
 | switch-witness-switched          | the second engine ends a repair of the first one's loss                     | reached             | about 86,000    | 24    |
-| switch-witness-off               | common data goes during a round                                             | reached             | 21              | 4     |
+| switch-witness-off               | common data goes during a round                                             | reached             | about 30        | 4     |
 | repair-finding-wait              | `OutboundRepair`: the floor waits for the cloud's bytes watermark           | RepairEnds          | 1,069           | -     |
 | repair-finding-owed              | the floor waits for files that the device owes                              | RepairEnds          | 10,710          | -     |
 | repair-finding-file              | the uploader reads again only after a drop of the watermark                 | NoFileForgotten     | 4,610           | 15    |
