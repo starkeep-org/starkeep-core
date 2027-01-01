@@ -540,10 +540,10 @@ the sign-in and checks the rule at each change. The install dialog names the
 tables and the rules, and an update that changes either one asks again. An
 update cannot move a table between `appSpecificSyncable` and `appSharedData`.
 
-The entries live in the cloud alone, so on a computer each call answers
+The entries live in the cloud, so on a computer each call answers
 `cloudRequired`. Show there that the person finds the entries in the cloud version
-of your app. Starkeep refuses a manifest with `"offline": true` on a shared table,
-because no device keeps a copy of the entries yet.
+of your app. Each user's browser can keep a copy of a table, so that your page also
+works without a connection (section "7f. Offline", "Shared entries offline").
 
 Your app's server reads and changes the entries for the signed-in person with
 functions from `@starkeep/app-client`: `listSharedEntries`,
@@ -579,8 +579,8 @@ Build the page with these rules:
 - Expect `missing` when another person deleted the entry, and load the entries
   again. To bring a deleted entry back, call `putSharedEntry` with every column,
   because a column that you leave out keeps the value from before the deletion.
-- Load the entries again when the window gets the focus, because no notice tells
-  the page about another person's change.
+- Without an offline copy, load the entries again when the window gets the focus,
+  because no notice tells the page about another person's change.
 - Treat each name and each text of an entry as another person's input. Insert
   them with `textContent` or a framework that escapes text, never as HTML.
 - Isolate the reading direction of each name and text with `<bdi>` or
@@ -1914,7 +1914,8 @@ make an app offline-ready: the manifest flag, the offline data client, and the
 shell worker.
 
 **The manifest flag.** The flag needs at least one table in
-`appSpecificSyncable`, and the platform version that knows the flag:
+`appSpecificSyncable`, or a shared table with `"offline": true` ("Shared entries
+offline" below), and the platform version that knows the flag:
 
 ```json
 "protocolMinVersion": "1.2.0",
@@ -1963,8 +1964,65 @@ online visit. `registerShellWorker` registers the worker only in a browser that
 keeps offline storage, so a private window never opens the app without its
 data.
 
-**What works offline.** The app's own rows, common records and labels work
-offline. File bytes, MCP and the app's own routes stay online-only.
+**What works offline.** The app's own rows, common records, labels and the shared
+tables that you mark work offline. File bytes, MCP and the app's own routes stay
+online-only.
+
+**Shared entries offline.** Mark each table of `appSharedData` that the browsers of
+your users may keep:
+
+```json
+"protocolMinVersion": "1.11.0",
+"infraRequirements": {
+  "appSharedData": {
+    "tables": [ { "name": "todos", "changeBy": "everyone", "offline": true, "columns": [ … ] } ]
+  },
+  "offline": { "replica": true }
+}
+```
+
+A table with `"in": "groups"` cannot take the mark yet. The install dialog names each
+marked table. On the shared address it adds that other apps there can read the copy.
+
+Your page then calls the functions for shared entries itself, and names the client
+of `openOfflineData` as the caller:
+
+```ts
+import { addSharedEntry, listSharedEntries } from "@starkeep/app-client/browser/shared-data";
+
+await data.ready;
+const caller = { copy: data };
+const todos = await listSharedEntries("league", "todos", caller, { order: [{ col: "title" }] });
+await addSharedEntry("league", "todos", { id: crypto.randomUUID(), title, done: false }, caller);
+data.onEntries(() => render());
+```
+
+- The functions, their options and their refusals are the ones of your app's server.
+  The new `reason` `not-stored` says that the browser could not keep the change, as
+  on a full disk.
+- `data.ready` settles when the copy answers, or when the page has none for now. A
+  call that no copy answers goes to the app's data proxy, so mount the proxy.
+- `data.userId` names the signed-in person, as `created_by` names an author.
+- `data.onEntries` calls back after each change of an entry or a name, from this
+  tab, another tab or the cloud. Read the entries again and draw them.
+- A change shows at once, and the cloud judges it later. `listRefusedChanges`
+  answers each change that the cloud did not take, with its values and a `code`, and
+  the entry shows the cloud's values again. Show the list, and call
+  `removeRefusedChange` after the person read a message. The code `after-deletion`
+  says that somebody deleted something before the change. For a changed entry, this is
+  mostly the entry itself. The code can also come for a new entry that belongs to
+  something deleted, so do not write that the new entry was deleted.
+- A copy syncs at the opening, two seconds after a change and when the person returns
+  to a tab. An app that keeps shared entries alone sends nothing else, so an open page
+  shows another person's change at the next return. `data.sync()` runs a sync for a
+  refresh button.
+- The entries leave the browser when the person may no longer use the app, signs out,
+  or when another person signs in.
+- Files and everything about groups need your app's server and a connection. Call
+  `data.sync()` before a route of your server that reads an entry which the person may
+  just have changed, and again after a route that changes one.
+
+`test-apps/league` is the worked example.
 
 **Statuses.** `data.status` tells the page what the member has, and
 `data.onChange` reports each change:
@@ -1988,6 +2046,13 @@ offline. File bytes, MCP and the app's own routes stay online-only.
 and key. With changes the cloud never received, it deletes nothing and answers
 `{ wiped: false, pending }`; ask the member, then call
 `signOut({ discardPending: true })` to delete anyway.
+
+**The opening.** In a browser that the person used before, the client shows the copy
+together with the session's answer, or after one second without an answer. When a late
+answer names another person or nobody, the client closes the copy, and the status
+becomes `signed-out`. In a new browser, the client waits five seconds for the session,
+and then works online. Its copy opens without a reload when the answer comes within a
+minute.
 
 **Change notices.** The copy syncs when it opens, when the network returns,
 two seconds after a local change, and every minute while a tab of the app is
