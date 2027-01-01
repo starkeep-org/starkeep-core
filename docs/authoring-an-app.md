@@ -505,7 +505,7 @@ a database constraint. A flag has **no ordering**, so `lt`, `lte`, `gt`, `gte`,
 `min`, `max` and `order` all refuse a boolean column; use `is`, equality and
 `ne`, which is every question a flag answers.
 
-#### Entries that all users of your app keep together (cloud target only)
+#### Entries that all users of your app keep together (cloud target)
 
 A table of `appSpecificSyncable` holds rows of one person. For data that all
 users of your app read and change together, such as a list of results or todos,
@@ -536,9 +536,24 @@ the sign-in and checks the rule at each change. The install dialog names the
 tables and the rules, and an update that changes either one asks again. An
 update cannot move a table between `appSpecificSyncable` and `appSharedData`.
 
-The entries live in the cloud alone, so on a computer each call answers
-`cloudRequired`. Your app's server reads and changes them for the signed-in
-person with functions from `@starkeep/app-client`: `listSharedEntries`,
+The entries live in the cloud, and on a computer each call answers
+`cloudRequired`. A table with `"offline": true` is the exception. A signed-in
+computer keeps a copy of its entries when the person's account may use common
+data, and your app reads and changes the copy there, also without a connection.
+**Never mark a table when your app hides some of its entries from some users:** the
+copy holds every entry of the table, and the person can read the database file.
+The mark needs `local` in `targets` and `protocolMinVersion` 1.7.0 or later.
+
+Another person's change reaches a connected computer after up to 15 minutes,
+unless your app's server asks for it there with
+`signedFetch(creds, "/sync/now?rows_only=1", { method: "POST" })`, for example when
+the page opens or gets the focus (section 9c). Your app cannot show names of
+people on a computer yet, because `listPeople` answers `cloudRequired` there. After
+the person signs the computer out, the copy stays in the computer's database, and
+each call for its entries answers the `reason` `sign-in`.
+
+Your app's server reads and changes the entries for the signed-in person with
+functions from `@starkeep/app-client`: `listSharedEntries`,
 `addSharedEntry`, `putSharedEntry`, `changeSharedEntry` and
 `deleteSharedEntry`. A refusal carries a `reason`: `not-author`, `changed`,
 `missing`, `too-large` or `other`. For `other`, `status` says more: 401 means that
