@@ -51,7 +51,7 @@ import { compiler } from "../../packages/operator/src/installer-db.js";
 import { signInTestAdmin } from "./admin-user.js";
 import { appHasViews, callLibraryViewsRoute } from "./admin-web-users.js";
 import { chromium, isSignInPage, watchPageProblems } from "./browser.js";
-import { runCliProcess } from "./cli-process.js";
+import { CliFailure, runCliProcess } from "./cli-process.js";
 import { cloudAppTokens, sessionCookieHeader } from "./cloud-app-session.js";
 import { adminSql } from "./cloud-database.js";
 import { refusalMessage, refuseUnlessDisposable, whyNotDisposable } from "./disposable-stack.js";
@@ -624,7 +624,17 @@ async function steps(
           cwd: resolve(E2E_AWS, "../packages/admin-installer"),
           env: { ...process.env, STARKEEP_DIR: paths.dataDir },
         },
-      );
+      ).catch((err: unknown) => {
+        // The bucket refuses the person's files of an app to a run without the app's
+        // tag. The script then finishes everything else and ends with status 1.
+        const onlyAppFiles =
+          err instanceof CliFailure &&
+          err.exitCode === 1 &&
+          err.output.includes("files of the user are still in the storage.") &&
+          !err.output.includes("for the files of the library.");
+        if (onlyAppFiles) return err.output;
+        throw err;
+      });
       assert.match(said, /deleted 2 rows from platform\.library_views/);
       assert.deepEqual(await listedFor(email), []);
       for (const person of [owner, viewer]) {

@@ -31,8 +31,8 @@ const cloud = vi.hoisted(() => ({
   named: false as boolean | Error,
   statements: [] as string[],
   deleted: [] as string[],
-  /** The app whose folder AWS refuses to an operator without the app's tag. */
-  refusedApp: null as string | null,
+  /** The folder that AWS refuses, as one of an app without the app's tag. */
+  refused: null as string | null,
 }));
 
 vi.mock("@starkeep/app-client/load-env", () => ({}));
@@ -67,7 +67,7 @@ vi.mock("@aws-sdk/client-s3", async (original) => {
       if (command instanceof real.DeleteObjectsCommand) {
         const keys = command.input.Delete!.Objects!.map((o) => o.Key!);
         expect(keys.length).toBeLessThanOrEqual(1000);
-        const refused = (key: string) => key.startsWith(`apps/${cloud.refusedApp}/`);
+        const refused = (key: string) => key.startsWith(cloud.refused ?? "nothing");
         cloud.deleted.push(...keys.filter((key) => !refused(key)));
         return { Errors: keys.filter(refused).map((Key) => ({ Key, Code: "AccessDenied" })) };
       }
@@ -171,7 +171,7 @@ afterAll(() => {
 beforeEach(() => {
   vi.resetModules();
   cloud.deleted = [];
-  cloud.refusedApp = null;
+  cloud.refused = null;
   cloud.groups = [];
   cloud.listed = [];
   cloud.views = 0;
@@ -359,20 +359,34 @@ describe("the files of the member's deleted groups", () => {
 describe("the files of the member's library", () => {
   beforeEach(() => void Object.assign(cloud, { finished: UPGRADED, running: [] }));
 
+  it("end the run with an error when AWS refuses one of them", async () => {
+    cloud.keys = [`common-data/${USER}/image/a`, `common-data/${USER}/image/b`];
+    cloud.refused = `common-data/${USER}/image/b`;
+    const { out, status } = await run();
+    expect(status).toBe(1);
+    expect(out).toContain("1 files of the user are still in the storage.");
+    expect(out).toContain("Run the same command again for the files of the library.");
+  });
+
   it("go whole, also when S3 lists them in parts", async () => {
     cloud.keys = Array.from({ length: 2500 }, (_, i) => `common-data/${USER}/image/${i}`);
     expect((await run()).status).toBe(0);
     expect(cloud.deleted).toEqual(cloud.keys);
   });
 
-  it("stay when AWS refuses them, and the script names the app for another run", async () => {
-    cloud.keys = [`apps/todo/${USER}/syncable/a`];
-    cloud.refusedApp = "todo";
-    const { out } = await run();
+  it("end the run with an error when AWS refuses them, and the next command (ACCESS-1196)", async () => {
+    cloud.keys = ["todo", "huddle"].map((app) => `apps/${app}/${USER}/syncable/a`);
+    cloud.refused = "apps/todo/";
+    const { out, status } = await run();
+    expect(status).toBe(1);
     expect(out).toContain("refused: AccessDenied");
     expect(out).toContain(`deleted 0 of 1 objects under apps/todo/${USER}/`);
-    expect(out).toContain("Rerun with --apps-only todo as a principal tagged starkeep:appId=todo.");
-    expect(cloud.deleted).toEqual([]);
+    expect(out).toContain("1 files of the user are still in the storage.");
+    expect(out).toContain("As a principal with the tag starkeep:appId=todo, run:");
+    expect(out).toContain(`clear-user-cloud-data.ts --user ${USER} --apps-only todo --yes`);
+    expect(out).not.toContain("--apps-only huddle");
+    // The refusal of one app stops no other.
+    expect(cloud.deleted).toEqual([`apps/huddle/${USER}/syncable/a`]);
   });
 });
 

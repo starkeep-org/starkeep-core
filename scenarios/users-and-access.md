@@ -3831,6 +3831,20 @@ Scenario: [ACCESS-1190] A cloud operator who deletes an account frees the room o
   And the other member still opens every file of "Trip"
 ```
 
+```gherkin
+@cloud
+Scenario: [ACCESS-1196] A cloud operator learns which files of a deleted account are still in the storage
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/clear-user-cloud-data-script.test.ts › "the files of the member's library > end the run with an error when AWS refuses them, and the next command (ACCESS-1196)"
+  # Note: The bucket refuses the files of an app to everybody without the tag of the app, the AWS administrator included.
+  Given a disabled member without apps has files of Photos in the cloud library
+  And the cloud operator's AWS sign-in has no tag for Photos
+  When the cloud operator runs the script that deletes the member's cloud data
+  Then the script deletes everything else
+  And the output says how many files are left, and the command that deletes them with the tag for Photos
+  And the script ends with status 1
+```
+
 ## Viewing another member's library
 
 A member can let one other member of the same deployment look at the member's own library in one app, and change nothing. The app's manifest lists what such a view opens, and a cloud operator approves the list at the install. The member starts the view with a link, and the other member accepts. Photos' pages for a view live in starkeep-apps [photos-sharing-and-cloud.md](https://github.com/starkeep-org/starkeep-apps/blob/main/scenarios/photos-sharing-and-cloud.md).
