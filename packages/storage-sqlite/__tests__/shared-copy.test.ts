@@ -303,11 +303,11 @@ describe("what leaves", () => {
   });
 
   it("is one table alone when only this one lost its mark", () => {
-    keepOnlyTables(db, APP, ["todos"]);
+    keepOnlyTables(db, APP, SET, ["todos"]);
     expect(storedRow(db, "results", "1")).toBeUndefined();
     expect(storedRow(db, "todos", "1")).toBeDefined();
     expect(listSharedRefusals(db, ownerOf("anna")).map((r) => r.table)).toEqual(["todos"]);
-    keepOnlyTables(db, APP, []);
+    keepOnlyTables(db, APP, SET, []);
     expect(storedRow(db, "todos", "1")).toBeUndefined();
     expect(listSharedRefusals(db, ownerOf("anna"))).toEqual([]);
   });
@@ -324,7 +324,7 @@ describe("what leaves", () => {
     expect(() => removeSharedCopies(stopping, APP, ownerOf("anna"))).toThrow("the power went");
     expect([storedRow(db, "todos", "1"), readSharedCopy(db, APP, SET)]).toEqual(before);
     db.exec("BEGIN");
-    whole(db, () => keepOnlyTables(db, APP, []));
+    whole(db, () => keepOnlyTables(db, APP, SET, []));
     db.exec("ROLLBACK");
     expect(storedRow(db, "todos", "1")).toBeDefined();
   });
@@ -337,7 +337,7 @@ describe("migration 0005_app_shared_copies", () => {
     old.exec(`INSERT INTO platform_app_syncable_namespaces (app_id, tables_json, files_enabled)
       VALUES ('photos', '[]', 1)`);
     const { ran } = migrateLocalStore(old as never, { migrations: LOCAL_MIGRATIONS });
-    expect(ran).toEqual(["0005_app_shared_copies"]);
+    expect(ran).toEqual(["0005_app_shared_copies", "0006_app_shared_people"]);
     expect(old.prepare("SELECT * FROM platform_app_syncable_namespaces").all()).toMatchObject([
       { app_id: "photos", tables_json: "[]", files_enabled: 1, shared_tables_json: null },
     ]);

@@ -21,7 +21,7 @@ import type { RawDatabase } from "@starkeep/storage-adapter";
 import type { CompiledQuery } from "kysely";
 import { compiler as qb } from "../query-builder.js";
 import { toSqliteParam } from "../row-values.js";
-import { appSyncableTableName, getSharedNamespace } from "./namespace.js";
+import { appSyncableTableName, getAppSyncableNamespace, getSharedNamespace } from "./namespace.js";
 import { createAppSyncableTables, type SyncableTableDeclaration } from "./tables.js";
 
 /** Whose copy a request means. */
@@ -46,6 +46,10 @@ export interface SharedCopy {
   readonly mayDeleteAny: boolean;
   /** The last time that a change with a clock too far ahead got, or null. */
   readonly lastGivenTime: string | null;
+  /** When the names of the people came, in ISO 8601 and UTC, or null without them. */
+  readonly peopleAt: string | null;
+  /** The ID of the cloud's data from which the entries of each table come. */
+  readonly data: Readonly<Record<string, string>>;
 }
 
 export function runAll(db: RawDatabase, query: CompiledQuery): Record<string, unknown>[] {
@@ -59,8 +63,13 @@ export function run(db: RawDatabase, query: CompiledQuery): void {
   db.prepare(query.sql).run(...query.parameters.map(toSqliteParam));
 }
 
-/** Run `work` whole or not at all, also inside a transaction of the caller. */
+/**
+ * Run `work` whole or not at all, also inside a transaction of the caller. SQLite
+ * overwrites what `work` deletes or replaces, so that no text of another person
+ * stays in the free space of the file.
+ */
 export function whole<T>(db: RawDatabase, work: () => T): T {
+  db.exec("PRAGMA secure_delete = ON");
   db.exec("SAVEPOINT copy_change");
   try {
     const result = work();
@@ -71,6 +80,65 @@ export function whole<T>(db: RawDatabase, work: () => T): T {
     db.exec("RELEASE copy_change");
     throw error;
   }
+}
+
+/** The databases whose log holds no removed text. Nothing is known about one just opened. */
+const emptyLogs = new WeakSet<RawDatabase>();
+
+/**
+ * Write the log beside the database file back and empty it, because the text that
+ * an end of a copy removed stays in the file or in the log until then. Call it
+ * outside a transaction. False means that another program reads the database, or
+ * that the disk is full, and that a later call has to do it.
+ */
+export function emptyLog(db: RawDatabase): boolean {
+  if (emptyLogs.has(db)) return true;
+  try {
+    const row = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").all()[0];
+    if ((row as { busy?: unknown } | undefined)?.busy !== 0) return false;
+  } catch {
+    return false;
+  }
+  emptyLogs.add(db);
+  return true;
+}
+
+/** A table that lasts for one call of {@link removeRows}. */
+const STAYING_ROWS = "platform_app_shared_staying";
+
+/**
+ * Remove rows that hold text of other people, as part of a transaction. SQLite can
+ * leave a copy of such a row in a page that it shares with rows that stay, so those
+ * are written anew.
+ */
+function removeRows(
+  db: RawDatabase,
+  table: string,
+  where: Readonly<Record<string, string | null>> = {},
+): void {
+  const some = (of: Readonly<Record<string, string | null>>) => {
+    const query = qb
+      .selectFrom(table)
+      .select((eb) => eb.lit(1).as("one"))
+      .where((eb) => eb.and(of))
+      .limit(1);
+    return runAll(db, query.compile()).length > 0;
+  };
+  if (!some(where)) return;
+  emptyLogs.delete(db);
+  run(
+    db,
+    qb
+      .deleteFrom(table)
+      .where((eb) => eb.and(where))
+      .compile(),
+  );
+  if (!some({})) return;
+  const staying = qb.selectFrom(table).selectAll();
+  run(db, qb.schema.createTable(STAYING_ROWS).as(staying).compile());
+  run(db, qb.deleteFrom(table).compile());
+  run(db, qb.insertInto(table).expression(qb.selectFrom(STAYING_ROWS).selectAll()).compile());
+  run(db, qb.schema.dropTable(STAYING_ROWS).compile());
 }
 
 // ---- The tables ---------------------------------------------------------------
@@ -138,6 +206,8 @@ export function readSharedCopy(db: RawDatabase, appId: string, setId: string): S
     notAllowed: row["not_allowed"] === 1,
     mayDeleteAny: row["may_delete_any"] === 1,
     lastGivenTime: row["last_given_time"] as string | null,
+    peopleAt: row["people_at"] as string | null,
+    data: JSON.parse(String(row["data_json"] ?? "{}")) as Record<string, string>,
   };
 }
 
@@ -159,6 +229,8 @@ export function startSharedCopy(
       not_allowed: notAllowed ? 1 : 0,
       may_delete_any: 0,
       last_given_time: null,
+      people_at: null,
+      data_json: null,
     })
     .compile();
   run(db, query);
@@ -170,7 +242,7 @@ export function updateSharedCopy(
   setId: string,
   change: Partial<Omit<SharedCopy, "personId" | "copyId">>,
 ): void {
-  const { mark, loaded, notAllowed, mayDeleteAny, lastGivenTime } = change;
+  const { mark, loaded, notAllowed, mayDeleteAny, lastGivenTime, peopleAt, data } = change;
   const query = qb
     .updateTable(LOCAL_TABLES.appSharedCopies)
     .set({
@@ -179,6 +251,8 @@ export function updateSharedCopy(
       ...(notAllowed === undefined ? {} : { not_allowed: notAllowed ? 1 : 0 }),
       ...(mayDeleteAny === undefined ? {} : { may_delete_any: mayDeleteAny ? 1 : 0 }),
       ...(lastGivenTime === undefined ? {} : { last_given_time: lastGivenTime }),
+      ...(peopleAt === undefined ? {} : { people_at: peopleAt }),
+      ...(data === undefined ? {} : { data_json: JSON.stringify(data) }),
     })
     .where("app_id", "=", appId)
     .where("set_id", "=", setId)
@@ -186,8 +260,15 @@ export function updateSharedCopy(
   run(db, query);
 }
 
+/** What the computer keeps about a copy beside the entries. */
+const RECORD_TABLES = [
+  LOCAL_TABLES.appSharedCopies,
+  LOCAL_TABLES.appSharedRefusals,
+  LOCAL_TABLES.appSharedPeople,
+];
+
 /**
- * Remove the copies of one app with their waiting and their refused changes.
+ * Remove the copies of all sets of one app with their waiting and their refused changes.
  * With `refusedTo`, the computer remembers that the cloud refused the app to
  * this person.
  */
@@ -197,11 +278,58 @@ export function removeSharedCopies(
   refusedTo?: SharedCopyOwner,
 ): void {
   whole(db, () => {
-    for (const table of storedCopyTables(db, appId)) run(db, qb.deleteFrom(table).compile());
-    for (const table of [LOCAL_TABLES.appSharedCopies, LOCAL_TABLES.appSharedRefusals]) {
-      run(db, qb.deleteFrom(table).where("app_id", "=", appId).compile());
-    }
+    for (const table of storedCopyTables(db, appId)) removeRows(db, table);
+    for (const table of RECORD_TABLES) removeRows(db, table, { app_id: appId });
     if (refusedTo) startSharedCopy(db, refusedTo, true);
+  });
+}
+
+/**
+ * End the copy of one set: its entries, its waiting and refused changes, its
+ * names and its record. The app's other sets stay as they are.
+ */
+export function endSharedCopy(db: RawDatabase, appId: string, setId: string): void {
+  whole(db, () => {
+    // First, because `keepOnlyTables` deletes the refused changes too, and
+    // `removeRows` does nothing for rows that are gone.
+    for (const table of RECORD_TABLES) removeRows(db, table, { app_id: appId, set_id: setId });
+    keepOnlyTables(db, appId, setId, []);
+  });
+}
+
+/**
+ * End the copies on a computer where nobody is signed in. A copy with a waiting
+ * change stays, closed, because nobody else has the change, and so does the copy
+ * of an app that is not installed. Comes back with the installed apps that have
+ * had a copy.
+ */
+export function endClosedCopies(db: RawDatabase): string[] {
+  const query = qb.selectFrom(LOCAL_TABLES.appSharedCopies).select(["app_id", "set_id"]).compile();
+  const copies = runAll(db, query)
+    .map((row) => ({ appId: String(row["app_id"]), setId: String(row["set_id"]) }))
+    .filter(({ appId }) => getAppSyncableNamespace(db, appId) !== null);
+  whole(db, () => {
+    for (const { appId, setId } of copies) {
+      if (!hasWaiting(db, appId, setId)) endSharedCopy(db, appId, setId);
+    }
+  });
+  // Also without a copy: the program may have ended between a removal and this step,
+  // and a second instance of this module in the program keeps its own `emptyLogs`.
+  emptyLogs.delete(db);
+  emptyLog(db);
+  return [...new Set(copies.map(({ appId }) => appId))];
+}
+
+function hasWaiting(db: RawDatabase, appId: string, setId: string): boolean {
+  return storedCopyTables(db, appId).some((table) => {
+    const query = qb
+      .selectFrom(table)
+      .select(COPY_SET_COLUMN)
+      .where(COPY_SET_COLUMN, "=", setId)
+      .where(COPY_WAITING_COLUMN, "is not", null)
+      .limit(1)
+      .compile();
+    return runAll(db, query).length > 0;
   });
 }
 
@@ -213,6 +341,7 @@ export function dropSharedCopies(db: RawDatabase, appId: string): void {
       run(db, qb.schema.dropTable(table).compile());
     }
   });
+  emptyLog(db);
 }
 
 /** What the copies of an app hold, also after its uninstall. */
@@ -252,15 +381,38 @@ export function countSharedCopies(db: RawDatabase, appId: string): SharedCopyCou
   };
 }
 
-/** Remove the entries and the refused changes of every table but these. */
-export function keepOnlyTables(db: RawDatabase, appId: string, tables: readonly string[]): void {
+/**
+ * Remove the entries of one set from a table whose data somebody deleted in the
+ * cloud. An entry with a waiting change stays until the cloud has judged the change.
+ */
+export function endDeletedEntries(
+  db: RawDatabase,
+  appId: string,
+  setId: string,
+  table: string,
+): void {
+  removeRows(db, sharedCopyTableName(appId, table), {
+    [COPY_SET_COLUMN]: setId,
+    [COPY_WAITING_COLUMN]: null,
+  });
+}
+
+/** Remove the entries and the refused changes of one set from every table but these. */
+export function keepOnlyTables(
+  db: RawDatabase,
+  appId: string,
+  setId: string,
+  tables: readonly string[],
+): void {
   const kept = tables.map((table) => sharedCopyTableName(appId, table));
   for (const table of storedCopyTables(db, appId)) {
-    if (!kept.includes(table)) run(db, qb.deleteFrom(table).compile());
+    if (kept.includes(table)) continue;
+    removeRows(db, table, { [COPY_SET_COLUMN]: setId });
   }
   const refusals = qb
     .deleteFrom(LOCAL_TABLES.appSharedRefusals)
     .where("app_id", "=", appId)
+    .where("set_id", "=", setId)
     .$if(tables.length > 0, (query) => query.where("table_name", "not in", [...tables]));
   run(db, refusals.compile());
 }
@@ -275,17 +427,28 @@ export function keepOnlyTables(db: RawDatabase, appId: string, tables: readonly 
  */
 export type SharedCopyAccess = "open" | "cloud-required" | "sign-in" | "not-allowed" | "not-loaded";
 
-export function sharedCopyAccess(
+type MaybeOwner = Omit<SharedCopyOwner, "personId"> & { readonly personId: string | null };
+
+/** Why the whole copy is closed to the person, or the copy. */
+export function copyFor(
   db: RawDatabase,
-  owner: Omit<SharedCopyOwner, "personId"> & { readonly personId: string | null },
-  table: string,
-): SharedCopyAccess {
-  if (!copiedTables(db, owner.appId).some(({ name }) => name === table)) return "cloud-required";
+  owner: MaybeOwner,
+): SharedCopy | Exclude<SharedCopyAccess, "open" | "cloud-required"> {
   if (owner.personId === null) return "sign-in";
   const copy = readSharedCopy(db, owner.appId, owner.setId);
   if (copy === null) return "not-loaded";
   if (copy.personId !== owner.personId) return "sign-in";
-  if (copy.notAllowed) return "not-allowed";
+  return copy.notAllowed ? "not-allowed" : copy;
+}
+
+export function sharedCopyAccess(
+  db: RawDatabase,
+  owner: MaybeOwner,
+  table: string,
+): SharedCopyAccess {
+  if (!copiedTables(db, owner.appId).some(({ name }) => name === table)) return "cloud-required";
+  const copy = copyFor(db, owner);
+  if (typeof copy === "string") return copy;
   return copy.loaded.includes(table) ? "open" : "not-loaded";
 }
 
@@ -343,4 +506,16 @@ export function listSharedRefusals(db: RawDatabase, owner: SharedCopyOwner): Sha
     code: String(row["code"]),
     refusedAt: String(row["refused_at"]),
   }));
+}
+
+/** Take one change off the person's list. One that is gone already changes nothing. */
+export function removeSharedRefusal(db: RawDatabase, owner: SharedCopyOwner, id: string): void {
+  if (readSharedCopy(db, owner.appId, owner.setId)?.personId !== owner.personId) return;
+  const query = qb
+    .deleteFrom(LOCAL_TABLES.appSharedRefusals)
+    .where("app_id", "=", owner.appId)
+    .where("set_id", "=", owner.setId)
+    .where("id", "=", id)
+    .compile();
+  run(db, query);
 }

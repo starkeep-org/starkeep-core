@@ -16,6 +16,9 @@ import {
   SHARED_EXCHANGE_MAX_CHANGES,
   SHARED_EXCHANGE_MAX_NEWS,
   SHARED_EXCHANGE_MAX_NEWS_BYTES,
+  FIRST_DATA_ID,
+  SHARED_PEOPLE_MAX_ASKED,
+  authorsOfAnswer,
   deserializeHLC,
   isTooFarAhead,
   serializeHLC,
@@ -23,6 +26,7 @@ import {
   type SharedAnswer,
   type SharedEntry,
   type SharedExchangeAnswer,
+  type SharedPeople,
 } from "@starkeep/protocol-primitives";
 import { checkValue, type AppSyncableTableInfo } from "@starkeep/common-data-api";
 import {
@@ -46,7 +50,7 @@ import { fromPgRows, pgConvertersFor } from "../pg-timestamps.js";
 import { ownerScopedCompiler, type PostgresCompiler } from "../query-builder.js";
 import { sharedTableName, storeSharedEntry } from "./apply-shared.js";
 import { loadSharedTables } from "./namespace.js";
-import { nextMark, parseMark, serializeMark, type SharedMark } from "./shared-mark.js";
+import { markOf, nextMark, parseMark, serializeMark, type SharedMark } from "./shared-mark.js";
 
 export interface SharedExchangeInput {
   readonly appId: string;
@@ -59,6 +63,8 @@ export interface SharedExchangeInput {
   readonly clock: HLCClock;
   /** How many bytes of the function's reply the answers and the news may take. Changes without room go on waiting. */
   readonly roomBytes: number;
+  /** Reads the names that the app may show, with those of the authors `ids`. */
+  readonly people?: (ids: readonly string[]) => Promise<SharedPeople>;
   readonly now?: () => number;
 }
 
@@ -103,10 +109,43 @@ export async function answerSharedExchange(
       answers.push(answer);
     }
   }
-  const news = await readNews(named[0]!["mark"], { ...input, roomBytes });
-  if (news === null) return nothing;
+  const read = await readNews(named[0]!["mark"], { ...input, roomBytes });
+  if (read === null) return nothing;
+  const { leftBytes, ...news } = read;
   if (news.tables.length === 0) return { member: [], sets: [] };
-  return { member, sets: [{ id: setId, answers, ...news }] };
+  // A cut answer leaves the names to the last one, so a first load reads them once.
+  const people = news.more
+    ? null
+    : await readPeople(
+        named[0]!["people"],
+        authorsOfAnswer({ answers, news: news.news }),
+        leftBytes,
+        input,
+      );
+  return { member, sets: [{ id: setId, answers, ...news, ...(people ? { people } : {}) }] };
+}
+
+/**
+ * The names, or null without a question, without room and after a failure. The
+ * entries matter more, and the computer asks again at its next sync.
+ */
+async function readPeople(
+  asked: unknown,
+  /** The authors of the entries in the answer, so that no name needs a second request. */
+  authors: readonly string[],
+  roomBytes: number,
+  { people }: SharedExchangeInput,
+): Promise<SharedPeople | null> {
+  if (!people || !isObject(asked) || roomBytes <= 0) return null;
+  const ids = Array.isArray(asked["ids"]) ? (asked["ids"] as unknown[]) : [];
+  const texts = [...ids.filter((id) => typeof id === "string"), ...authors];
+  try {
+    const names = await people([...new Set(texts)].slice(0, SHARED_PEOPLE_MAX_ASKED));
+    return bytesInReply(names) > roomBytes ? null : names;
+  } catch (error) {
+    console.error("[shared-exchange] reading the names failed:", error);
+    return null;
+  }
 }
 
 /**
@@ -142,6 +181,15 @@ class InvalidChange extends Error {
     super(code);
   }
 }
+
+/** The change names a field that a later version of the app may declare. */
+class UnknownField extends Error {}
+
+/** Whether a later version of the app could declare a field of this name. */
+const mayDeclare = (table: AppSyncableTableInfo, name: string) =>
+  /^[a-z_][a-z0-9_]{0,62}$/.test(name) &&
+  !name.startsWith("_starkeep_") &&
+  appRowFields(table, [name]).includes(name);
 
 /** The longest HLC that a change may name. The stored entry keeps the text. */
 const MAX_HLC_LENGTH = 200;
@@ -180,15 +228,23 @@ function checkChange(entry: NamedEntry, { fields, added }: JsonObject): CheckedC
   if (!isObject(fields) || typeof added !== "boolean") throw new InvalidChange();
   // The author, the platform's own columns and the key are none of them.
   const known = new Set(appRowFields(table));
-  const values = Object.entries(fields).map(([name, field]) => {
-    if (!known.has(name) || !isObject(field)) throw new InvalidChange();
+  let unknown = false;
+  const values = Object.entries(fields).flatMap(([name, field]) => {
+    if (!isObject(field)) throw new InvalidChange();
     const at = checkHlc(field["at"]);
+    if (!known.has(name)) {
+      if (!mayDeclare(table, name)) throw new InvalidChange();
+      unknown = true;
+      return [];
+    }
     if (name !== "deleted_at")
-      return [name, { value: valueFor(table, name, field["value"]), at }] as const;
+      return [[name, { value: valueFor(table, name, field["value"]), at }] as const];
     const deletes = field["value"] !== null;
     if (deletes && typeof field["value"] !== "string") throw new InvalidChange();
-    return [name, { value: deletes ? at : null, at }] as const;
+    return [[name, { value: deletes ? at : null, at }] as const];
   });
+  // The whole change waits, because its author made it as one.
+  if (unknown) throw new UnknownField();
   if (values.length === 0) throw new InvalidChange();
   return { ...entry, added, values: new Map(values) };
 }
@@ -210,6 +266,8 @@ async function judge(
     entryKey = namedEntry(change, tables);
     checked = checkChange(entryKey, sent);
   } catch (error) {
+    // The cloud may get the newer version of the app, as for a person's own rows.
+    if (error instanceof UnknownField) return { ...named, result: "later" };
     if (!(error instanceof InvalidChange)) throw error;
     return { ...named, ...(await refuseInvalid(entryKey, error.code, input)) };
   }
@@ -414,7 +472,15 @@ const NEWS_AT_ONCE = 100;
 async function readNews(
   mark: unknown,
   { client, appId, setId, roomBytes, now = Date.now }: SharedExchangeInput,
-): Promise<{ tables: string[]; news: SharedEntry[]; mark: string; more: boolean } | null> {
+): Promise<{
+  tables: string[];
+  data: Record<string, string>;
+  news: SharedEntry[];
+  mark: string;
+  more: boolean;
+  /** What the news leaves of `roomBytes`. */
+  leftBytes: number;
+} | null> {
   const qb = ownerScopedCompiler(setId);
   return withOccRetry("shared.news", async () => {
     await client.query("BEGIN");
@@ -428,10 +494,11 @@ async function readNews(
       const known = parseMark(mark, wall);
       const next = new Map<string, SharedMark>();
       const news: SharedEntry[] = [];
-      let room = Math.min(roomBytes, SHARED_EXCHANGE_MAX_NEWS_BYTES);
+      const newsRoom = Math.min(roomBytes, SHARED_EXCHANGE_MAX_NEWS_BYTES);
+      let room = newsRoom;
       let more = false;
       for (const table of tables) {
-        const seen = known.get(table.name) ?? { f: "", n: [] };
+        const seen = markOf(known, table.name, table.data ?? FIRST_DATA_ID);
         const limit = SHARED_EXCHANGE_MAX_NEWS - news.length;
         if (more || room <= 0 || limit <= 0) {
           next.set(table.name, seen);
@@ -474,7 +541,14 @@ async function readNews(
         more ||= cut;
       }
       await client.query("COMMIT");
-      return { tables: tables.map((t) => t.name), news, mark: serializeMark(next), more };
+      return {
+        tables: tables.map((t) => t.name),
+        data: Object.fromEntries(tables.map((t) => [t.name, t.data ?? FIRST_DATA_ID])),
+        news,
+        mark: serializeMark(next),
+        more,
+        leftBytes: roomBytes - (newsRoom - room),
+      };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;
