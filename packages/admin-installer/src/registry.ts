@@ -19,6 +19,7 @@
 import {
   APP_DATA_SCHEMA,
   CLOUD_TABLES,
+  cloudAppTable,
   cloudAppTableName,
   pgColumnType,
   sharedTableStoredAs,
@@ -38,6 +39,7 @@ import {
   APP_TABLES_SQL,
   TABLE_COUNT_SQL,
   cloudAppTablesFrom,
+  numberedFields,
   type CloudTableState,
 } from "./cloud-app-tables";
 import { createDsqlPool } from "./dsql-pool";
@@ -725,7 +727,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           .where("table_schema", "=", APP_DATA_SCHEMA)
           .where("table_name", "like", `${cloudAppTableName(appId, "")}%`)
           .execute();
-        return storedTables(
+        const stored = storedTables(
           [row["tables_json"], row["shared_tables_json"], row["group_tables_json"]],
           ({ name, changeBy, in: belongsTo }) => {
             const stored = changeBy === undefined ? name : sharedTableStoredAs(name, belongsTo);
@@ -738,6 +740,10 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           // information_schema writes the type out in full.
           (type) => (type === "timestamp" ? "timestamp without time zone" : pgColumnType(type)),
         );
+        const numbered = await numberedFields(k, appId);
+        const described: StoredTable[] = [];
+        for (const table of stored) described.push(await withNumbers(k, appId, table, numbered));
+        return described;
       });
     },
 
@@ -756,4 +762,32 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
       if (k) await k.destroy().catch(() => {});
     },
   };
+}
+
+/**
+ * A shared table with what an update asks about its numbers: the fields with the
+ * index, and the whole numbers that the app no longer declares and no entry has.
+ */
+async function withNumbers(
+  db: Kysely<RegistryDb>,
+  appId: string,
+  table: StoredTable,
+  numbered: ReadonlyMap<string, string[]>,
+): Promise<StoredTable> {
+  if (!table.shared) return table;
+  const stored = sharedTableStoredAs(table.name, table.groups ? "groups" : undefined);
+  const kept: NonNullable<StoredTable["kept"]>[number][] = [];
+  for (const field of table.kept ?? []) {
+    const isInteger = field.types.includes("integer");
+    const used =
+      !isInteger ||
+      (await db
+        .selectFrom(cloudAppTable(appId, stored))
+        .select(field.name)
+        .where(field.name, "is not", null)
+        .limit(1)
+        .executeTakeFirst()) !== undefined;
+    kept.push(used ? field : { ...field, empty: true });
+  }
+  return { ...table, kept, numbered: numbered.get(cloudAppTableName(appId, stored)) ?? [] };
 }

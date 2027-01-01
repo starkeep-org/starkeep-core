@@ -22,6 +22,7 @@ export type {
   SyncStateStore,
   AppSyncableColumnInfo,
   AppSyncableTableInfo,
+  EntryLink,
   AppSyncableNamespace,
   AppSyncableNamespaceStore,
   FileRecordRow,

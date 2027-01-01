@@ -15,6 +15,7 @@ import {
 } from "@starkeep/common-data-api";
 import {
   APP_DATA_SCHEMA,
+  NUMBER_INDEX_SUFFIX,
   OWNER_COLUMN,
   cloudAppTableName,
   sharedTableStoredAs,
@@ -42,10 +43,19 @@ export function quotedAppTable(appId: string, table: string): string {
  * table. A hash keeps two long names apart.
  */
 export function appTableObjectName(table: string, ...parts: string[]): string {
-  const full = [table, ...parts].join("$");
-  if (full.length <= MAX_NAME_LENGTH) return full;
+  return shortened([table, ...parts].join("$"), MAX_NAME_LENGTH);
+}
+
+function shortened(full: string, length: number): string {
+  if (full.length <= length) return full;
   const hash = createHash("sha256").update(full).digest("hex").slice(0, 12);
-  return `${full.slice(0, MAX_NAME_LENGTH - hash.length - 1)}$${hash}`;
+  return `${full.slice(0, length - hash.length - 1)}$${hash}`;
+}
+
+/** The unique index for the numbers in `field` of `table`. The end of the name stays in a long one. */
+export function numberIndexName(table: string, field: string): string {
+  const room = MAX_NAME_LENGTH - NUMBER_INDEX_SUFFIX.length;
+  return `${shortened(`${table}$${field}`, room)}${NUMBER_INDEX_SUFFIX}`;
 }
 
 interface StoredIndex {
@@ -152,6 +162,89 @@ export async function createMissingIndexes<DB>(
       )
       .execute(db);
   }
+}
+
+/** How long an install waits for the index of a new field, and how often it looks. */
+const NUMBER_INDEX_WAIT_MS = 5 * 60 * 1000;
+const NUMBER_INDEX_LOOK_MS = 500;
+
+/**
+ * Give `field` of `table` the unique index that keeps the numbers of each group,
+ * or of all users, apart, and wait until the database enforces it. DSQL builds the
+ * index in the background and refuses no number before the end, so no entry may get
+ * a number earlier. An index that never gets ready goes, and the next install
+ * builds it anew.
+ */
+export async function ensureNumberIndex<DB>(
+  db: Kysely<DB>,
+  table: string,
+  field: string,
+  waitMs = NUMBER_INDEX_WAIT_MS,
+): Promise<void> {
+  const name = numberIndexName(table, field);
+  await sql
+    .raw(
+      `CREATE UNIQUE INDEX ASYNC IF NOT EXISTS "${name}" ` +
+        `ON ${APP_DATA_SCHEMA}."${table}"("${OWNER_COLUMN}", "${field}")`,
+    )
+    .execute(db);
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const { rows } = await sql<{ valid: boolean }>`
+      SELECT i.indisvalid AS valid
+      FROM pg_index i
+      JOIN pg_class x ON x.oid = i.indexrelid
+      JOIN pg_namespace n ON n.oid = x.relnamespace
+      WHERE n.nspname = ${APP_DATA_SCHEMA} AND x.relname = ${name}
+    `.execute(db);
+    if (rows[0]?.valid === true) return;
+    if (Date.now() >= deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, NUMBER_INDEX_LOOK_MS));
+  }
+  await sql
+    .raw(`DROP INDEX IF EXISTS ${APP_DATA_SCHEMA}."${name}"`)
+    .execute(db)
+    .catch(() => {});
+  throw new Error(
+    `The cloud database did not finish the index for the numbers in "${field}" of ${table}. ` +
+      `Nothing got a number yet. Install the app again.`,
+  );
+}
+
+/**
+ * The fields of the app's tables that can hold no number twice, by the name of the
+ * table in `app_data`. The index says so, and not the registry, because a version
+ * of the app without the field leaves the index.
+ */
+export async function numberedFields<DB>(
+  db: Kysely<DB>,
+  appId: string,
+): Promise<ReadonlyMap<string, string[]>> {
+  const { rows } = await sql<{
+    table: string;
+    field: string;
+    number: number;
+    columns: string;
+    keys: number;
+  }>`
+    SELECT c.relname AS table, a.attname AS field, a.attnum AS number,
+      i.indkey::text AS columns, i.indnkeyatts AS keys
+    FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indrelid
+    JOIN pg_class x ON x.oid = i.indexrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute a ON a.attrelid = c.oid
+    WHERE n.nspname = ${APP_DATA_SCHEMA} AND c.relname LIKE ${`${cloudAppTableName(appId, "")}%`}
+      AND x.relname LIKE ${`%${NUMBER_INDEX_SUFFIX}`} AND a.attname <> ${OWNER_COLUMN}
+      AND a.attnum > 0
+  `.execute(db);
+  const fields = new Map<string, string[]>();
+  for (const { table, field, number, columns, keys } of rows) {
+    // As in `createMissingIndexes`, the key columns come first.
+    if (!String(columns).split(" ").slice(0, Number(keys)).includes(String(number))) continue;
+    fields.set(table, [...(fields.get(table) ?? []), field]);
+  }
+  return fields;
 }
 
 /** A table of `app_data`, with the roles that may insert into it. */

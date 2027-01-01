@@ -4,6 +4,7 @@
 export type {
   AppSyncableColumnInfo,
   AppSyncableTableInfo,
+  EntryLink,
   AppSyncableNamespace,
   AppSyncableNamespaceStore,
   AppSyncableApplier,

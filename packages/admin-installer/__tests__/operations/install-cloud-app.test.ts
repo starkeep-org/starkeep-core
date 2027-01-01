@@ -240,6 +240,49 @@ describe("installCloudAppOp", () => {
     ).rejects.toEqual(withCode("PROTOCOL_MISMATCH"));
   });
 
+  it("refuses entries that belong together or get numbers on a cloud that does not know them", async () => {
+    const id = { name: "id", type: "text", notNull: true, primaryKey: true };
+    const text = (name: string) => ({ ...id, name, notNull: false, primaryKey: false });
+    const manifest = {
+      protocolMinVersion: "1.12.0",
+      infraRequirements: {
+        appSharedData: {
+          tables: [
+            {
+              name: "tasks",
+              changeBy: "everyone",
+              numberedBy: "number",
+              columns: [id, { ...text("number"), type: "integer" }],
+            },
+            {
+              name: "comments",
+              changeBy: "author",
+              belongsTo: [{ table: "tasks", field: "task_id" }],
+              columns: [id, text("task_id")],
+            },
+          ],
+        },
+      },
+    };
+    const older = setup({ manifest, version: "1.11.0" });
+    const err = await installCloudAppOp(
+      older.t.ctx,
+      { appId: "example-app", appDir: older.appDir },
+      older.t.emit,
+    ).catch((e) => e);
+    expect(err).toEqual(withCode("PROTOCOL_MISMATCH"));
+    expect((err as Error).message).toContain("the cloud data server speaks 1.11.0");
+    expect(older.installs).toEqual([]);
+
+    const current = setup({ manifest });
+    await installCloudAppOp(
+      current.t.ctx,
+      { appId: "example-app", appDir: current.appDir },
+      current.t.emit,
+    );
+    expect(current.installs).toHaveLength(1);
+  });
+
   it("reports MANIFEST_INVALID for a folder that holds another app or no valid manifest", async () => {
     let { appDir, t } = setup();
     await expect(installCloudAppOp(t.ctx, { appId: "photos", appDir }, t.emit)).rejects.toEqual(

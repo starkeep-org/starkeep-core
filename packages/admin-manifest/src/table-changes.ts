@@ -52,7 +52,12 @@ export interface StoredTable {
    * columns can hold. Empty for a column from an older platform, whose type has
    * no name in a manifest, so nobody knows of a harm.
    */
-  readonly kept?: ReadonlyArray<{ readonly name: string; readonly types: readonly string[] }>;
+  readonly kept?: ReadonlyArray<{
+    readonly name: string;
+    readonly types: readonly string[];
+    /** Whether no entry has a value in it, as after an install that stopped halfway. */
+    readonly empty?: boolean;
+  }>;
 }
 
 interface NextTable extends StoredTable {
@@ -185,7 +190,7 @@ function numberProblems(app: string, at: string, old: StoredTable, next: NextTab
   const { numberedBy } = next;
   const numbered = old.numbered ?? [];
   const exists = (name: string) =>
-    [...old.columns, ...(old.kept ?? [])].some((f) => f.name === name);
+    [...old.columns, ...(old.kept ?? []).filter((f) => !f.empty)].some((f) => f.name === name);
   return [
     ...(numberedBy !== undefined && exists(numberedBy) && !numbered.includes(numberedBy)
       ? [

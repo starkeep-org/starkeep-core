@@ -56,6 +56,7 @@ import {
   cloudAppTablesFrom,
   createMissingIndexes,
   indexNews,
+  ensureNumberIndex,
   quotedAppTable,
 } from "./cloud-app-tables";
 import { createDsqlPool, DSQL_CONNECT_TIMEOUT_MS } from "./dsql-pool";
@@ -142,6 +143,8 @@ export interface DsqlDdlOptions {
     secretAccessKey: string;
     sessionToken?: string;
   };
+  /** How long an install waits for the index of a field with numbers. Five minutes without it. */
+  numberIndexWaitMs?: number;
 }
 
 function appRoleArn(opts: DsqlDdlOptions, appId: string): string {
@@ -570,13 +573,25 @@ export async function runAppInstallDdl(
         ...appSyncableTables.map((table) => ({
           ...table,
           entry: { registry: "tables_json" as const, name: table.name },
+          numberedBy: undefined,
+          linkFields: [] as string[],
         })),
         ...sharedTables.map((table) => ({
           ...sharedTableToCreate(table),
           entry: { registry: registryOf(table), name: table.name },
+          linkFields: (table.belongsTo ?? []).map((link) => link.field),
         })),
         ...(appSyncableFilesEnabled
-          ? [{ name: FILE_RECORDS_TABLE, columns: FILE_RECORDS_COLUMNS, indexes: [], entry: null }]
+          ? [
+              {
+                name: FILE_RECORDS_TABLE,
+                columns: FILE_RECORDS_COLUMNS,
+                indexes: [],
+                entry: null,
+                numberedBy: undefined,
+                linkFields: [] as string[],
+              },
+            ]
           : []),
       ];
       /** The later fields of each table, by its name in `app_data`. */
@@ -641,6 +656,15 @@ export async function runAppInstallDdl(
           for (const c of missing) await addColumn(c.name, pgColumnType(c.type));
           later.set(table.name, added);
         }
+        // Before the registry names the field, so no entry gets a number too early.
+        if (table.numberedBy !== undefined) {
+          await ensureNumberIndex(
+            db,
+            cloudAppTableName(appId, table.name),
+            table.numberedBy,
+            opts.numberIndexWaitMs,
+          );
+        }
         // The app-declared indexes come last. The query grammar makes an
         // expensive question cheap to ask; these are what make it cheap to
         // answer, and without a matching one a new filter or a grouped count
@@ -658,6 +682,12 @@ export async function runAppInstallDdl(
                 [OWNER_COLUMN, "node_id", "updated_at"],
               ]),
           ...declared,
+          // A deletion looks up what belongs to the entry.
+          ...table.linkFields
+            .filter(
+              (field) => ![pks, ...table.indexes.map((i) => i.columns)].some(([c]) => c === field),
+            )
+            .map((field) => [OWNER_COLUMN, field]),
         ]);
         await grantOwnTable(table.name);
       }

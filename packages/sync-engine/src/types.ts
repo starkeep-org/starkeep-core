@@ -100,6 +100,19 @@ export interface AppSyncableTableInfo {
    * data. Without the field, the ID is `FIRST_DATA_ID`.
    */
   readonly data?: string;
+  /**
+   * The entries of other shared tables to which an entry belongs: `field` holds
+   * the key of an entry in `table`. The cloud deletes this entry with that one.
+   */
+  readonly belongsTo?: readonly EntryLink[];
+  /** The field in which the cloud numbers the entries of each group, or of all users. */
+  readonly numberedBy?: string;
+}
+
+/** See `AppSyncableTableInfo.belongsTo`. */
+export interface EntryLink {
+  readonly table: string;
+  readonly field: string;
 }
 
 /**

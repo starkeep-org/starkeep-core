@@ -8,9 +8,10 @@
  * user is a superuser, so this suite cannot show what DSQL's `admin` may do;
  * Tier 3 does.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import type { AppSharedTable, SyncableTable } from "@starkeep/admin-manifest";
+import { tableChangeProblems } from "@starkeep/admin-manifest/table-changes";
 import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglite-reset";
 import { deletionSummary } from "../../src/operations/delete-app-data";
 
@@ -18,6 +19,8 @@ const state = vi.hoisted(() => ({
   pg: null as unknown as import("@electric-sql/pglite").PGlite,
   /** The most rows that one statement changed. */
   mostChanged: 0,
+  /** How often the database still says that an index is not ready. */
+  indexLooks: 0,
 }));
 
 vi.mock("@aws-sdk/dsql-signer", () => ({
@@ -36,6 +39,10 @@ vi.mock("pg", () => {
     const text = typeof config === "string" ? config : config.text;
     if (/AWS IAM|sys\.iam_pg_role_mappings/.test(text)) {
       return { rows: [], rowCount: 0, command: "SELECT" };
+    }
+    if (text.includes("indisvalid") && state.indexLooks > 0) {
+      state.indexLooks -= 1;
+      return { rows: [{ valid: false }], rowCount: 1, command: "SELECT" };
     }
     const result = await state.pg.query(text.replace(/\bINDEX ASYNC\b/g, "INDEX"), values);
     state.mostChanged = Math.max(state.mostChanged, result.affectedRows ?? 0);
@@ -765,6 +772,160 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
         ["todos", true, undefined],
         ["tasks", true, true],
       ]);
+    });
+  });
+
+  describe("whose entries belong together or get numbers", () => {
+    const GROUP_TASKS = "league___starkeep_group_tasks";
+    const column = (name: string, type: "text" | "integer" = "text") =>
+      ({ name, type, notNull: false, primaryKey: false }) as const;
+    const tasks = (over: Partial<AppSharedTable> = {}, ...columns: ReturnType<typeof column>[]) =>
+      ({
+        ...shared("tasks", "everyone"),
+        in: "groups",
+        ...over,
+        columns: [...table("tasks").columns, ...columns],
+      }) as AppSharedTable;
+    const numbered = tasks({ numberedBy: "number" }, column("number", "integer"));
+    const comments = (over: Partial<AppSharedTable> = {}) =>
+      ({
+        ...shared("comments", "author"),
+        in: "groups",
+        belongsTo: [{ table: "tasks", field: "task_id" }],
+        ...over,
+        columns: [...table("comments").columns, column("task_id")],
+      }) as AppSharedTable;
+    const league = (...sharedTables: AppSharedTable[]) =>
+      install("league", [], false, sharedTables);
+    const declared = async (from = "app_syncable_namespaces") => {
+      const { rows } = await state.pg.query<{ json: string | null }>(
+        `SELECT group_tables_json AS json FROM platform.${from} WHERE app_id = 'league'`,
+      );
+      const list = JSON.parse(rows[0]?.json ?? "[]") as Partial<AppSharedTable>[];
+      return Object.fromEntries(list.map((t) => [t.name, t.belongsTo ?? t.numberedBy]));
+    };
+    const indexesOf = async (name: string) =>
+      (
+        await state.pg.query<{ indexdef: string }>(
+          `SELECT indexdef FROM pg_indexes WHERE tablename = $1 ORDER BY 1`,
+          [name],
+        )
+      ).rows.map(({ indexdef }) => indexdef.replace(/ ON .*USING btree/, ""));
+    const numberIndex = `CREATE UNIQUE INDEX "${GROUP_TASKS}$number$number" (user_id, number)`;
+    const addTask = (owner: string, id: string, number: number | null) =>
+      as("league", () =>
+        state.pg.query(
+          `INSERT INTO app_data.${GROUP_TASKS} (user_id, id, updated_at, node_id, created_by, number)
+           VALUES ($1, $2, 't', 'n', 'anna', $3)`,
+          [owner, id, number],
+        ),
+      );
+    const problems = async (...next: AppSharedTable[]) =>
+      tableChangeProblems(await createDsqlRegistry(opts).storedTables("league"), {
+        name: "League",
+        infraRequirements: { appSharedData: { tables: next } },
+      });
+
+    afterEach(() => {
+      state.indexLooks = 0;
+    });
+
+    it("keep their declaration in the registry, over an uninstall that keeps the data too", async () => {
+      await league(numbered, comments());
+      const both = { tasks: "number", comments: [{ table: "tasks", field: "task_id" }] };
+      expect(await declared()).toEqual(both);
+      await uninstall("league");
+      expect(await declared("retained_app_data")).toEqual(both);
+      await league(numbered, comments());
+      expect(await declared()).toEqual(both);
+    });
+
+    it("lose the declaration with a version that leaves it out", async () => {
+      await league(tasks(), comments());
+      await league(tasks(), comments({ belongsTo: undefined }));
+      expect(await declared()).toEqual({ tasks: undefined, comments: undefined });
+    });
+
+    it("get one unique index for the numbers, and one for each field that no other index leads", async () => {
+      await league(numbered, comments());
+      await league(numbered, comments());
+      expect(await indexesOf(GROUP_TASKS)).toContain(numberIndex);
+      const link = (await indexesOf("league___starkeep_group_comments")).filter((i) =>
+        i.includes("task_id"),
+      );
+      expect(link).toHaveLength(1);
+      expect(link[0]).toContain("(user_id, task_id)");
+
+      await runAppUninstallDdl(opts, "league", "League", [], false);
+      await runAppDataDeleteDdl(opts, "league");
+      await league(numbered, comments({ indexes: [{ columns: ["task_id", "body"] }] }));
+      const own = (await indexesOf("league___starkeep_group_comments")).filter((i) =>
+        i.includes("task_id"),
+      );
+      expect(own).toHaveLength(1);
+      expect(own[0]).toContain("(user_id, task_id, body)");
+    });
+
+    it("refuse a number that another entry of the group has, and no entry without one", async () => {
+      await league(numbered);
+      await addTask("g1", "1", 1);
+      await addTask("g2", "1", 1);
+      await addTask("g1", "2", null);
+      await addTask("g1", "3", null);
+      await expect(addTask("g1", "4", 1)).rejects.toMatchObject({
+        code: "23505",
+        constraint: `${GROUP_TASKS}$number$number`,
+      });
+    });
+
+    it("wait for the index before the registry names the field", async () => {
+      await league(tasks());
+      state.indexLooks = 2;
+      await league(numbered);
+      expect(state.indexLooks).toBe(0);
+      expect(await declared()).toEqual({ tasks: "number" });
+    });
+
+    it("stop an install whose index never gets ready, and take the next one", async () => {
+      await league(tasks());
+      state.indexLooks = Infinity;
+      const impatient = { ...opts, numberIndexWaitMs: 0 };
+      await expect(
+        runAppInstallDdl(impatient, "league", [], false, [], false, [], false, [numbered]),
+      ).rejects.toThrow('did not finish the index for the numbers in "number"');
+      expect(await declared()).toEqual({ tasks: undefined });
+      expect(await indexesOf(GROUP_TASKS)).not.toContain(numberIndex);
+      state.indexLooks = 0;
+      // The field stands in the table by now, and nobody has filled it.
+      expect(await problems(numbered)).toEqual([]);
+      await league(numbered);
+      expect(await declared()).toEqual({ tasks: "number" });
+      expect(await indexesOf(GROUP_TASKS)).toContain(numberIndex);
+    });
+
+    it("keep the numbers and their index over a step back, and refuse them in an ordinary field", async () => {
+      const plain = tasks({}, column("number", "integer"));
+      await league(numbered);
+      await addTask("g1", "1", 1);
+      await league(tasks());
+      expect(await problems(numbered)).toEqual([]);
+      expect(await problems(plain)).toEqual([
+        'League must keep "numberedBy": "number" in "tasks", because Starkeep has numbered the entries in this field.',
+      ]);
+      await uninstall("league");
+      await league(numbered);
+      expect(await indexesOf(GROUP_TASKS)).toContain(numberIndex);
+
+      await uninstall("league");
+      await runAppDataDeleteDdl(opts, "league");
+      const exists = [
+        'League cannot name "number" in "tasks" for the numbers of Starkeep, because the field exists already and can hold one number twice. Add a new field instead.',
+      ];
+      await league(plain);
+      expect(await problems(numbered)).toEqual(exists);
+      await addTask("g1", "1", 1);
+      await league(tasks());
+      expect(await problems(numbered)).toEqual(exists);
     });
   });
 
