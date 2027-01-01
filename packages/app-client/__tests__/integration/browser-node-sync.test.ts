@@ -445,6 +445,50 @@ describe("a round on both channels of a member without common data", () => {
     });
   });
 
+  it("keeps every change counted while the app's own channel left a row behind (ACCESS-243)", async () => {
+    const { n, photoId } = await withPhoto();
+    // The cloud still runs the app version from before this table.
+    await n.addTables({
+      tables: [
+        ...declaration.tables,
+        { name: "games", columns: [{ name: "id", type: "text", primaryKey: true, notNull: true }] },
+      ],
+    } as never);
+    await n.view.insertRow("games", { id: "g1" });
+    await post(n, "data/labels", {
+      labels: ["Ann", "Bob"].map((value) => ({ recordId: photoId, key: "faces", value })),
+    });
+    expect(await syncBothChannels(n, 2)).toMatchObject({ sent: 0, complete: false });
+    expect(
+      (await cloud.adapter.getLabelsByRecordIds([photoId as never])).get(photoId as never),
+    ).toHaveLength(2);
+  });
+
+  it("counts a label that it takes back and a record that it deletes, whoever wrote them (ACCESS-512)", async () => {
+    const { n, photoId } = await withPhoto();
+    const other = await browser();
+    other.setAccess({
+      grants: [{ typeId: "image/jpeg", access: "readwrite" }],
+      labelKeys: ["faces"],
+    });
+    await syncBothChannels(other, 0);
+    await label(other, photoId, "Ann");
+    await syncBothChannels(other, 1);
+    await syncBothChannels(n, 0);
+    expect(await n.waitingCommonChanges(9)).toBe(0);
+    await post(n, "data/labels/retract", { labels: [{ recordId: photoId, key: "faces" }] });
+    expect(await n.waitingCommonChanges(9)).toBe(1);
+    await syncBothChannels(n, 1);
+    expect(await n.waitingCommonChanges(9)).toBe(0);
+    const deleted = await answerFromReplica(
+      n.view,
+      { method: "DELETE", path: `data/records/${photoId}`, search: "", body: "" },
+      n.commonRecords,
+    );
+    expect(deleted?.status).toBe(200);
+    expect(await n.waitingCommonChanges(9)).toBeGreaterThan(0);
+  });
+
   it("names any other failure of Drive's channel, also with no change to a common record", async () => {
     const n = await browser(":memory:", (async (input: string, init: RequestInit) =>
       (init.headers as Record<string, string>)["X-Starkeep-Sync-Channel"]

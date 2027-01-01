@@ -186,7 +186,9 @@ function mayUseCommonData(node: BrowserNode): boolean {
 /**
  * One round on both channels: the app's rows, then Drive's records. `waiting`
  * is the number of changes that wait now. Each channel accounts for its own
- * part of them, so a refusal on Drive's channel leaves no sent row counted.
+ * part of them, so a refusal on Drive's channel leaves no sent row counted. One
+ * change can move several common records, so their number says nothing about the
+ * app's rows: while the app's own channel keeps one back, every change counts.
  *
  * The cloud refuses Drive's channel to an account without common data. With no
  * change to a common record waiting, that account misses nothing, and the round
@@ -203,10 +205,8 @@ export async function syncBothChannels(node: BrowserNode, waiting: number): Prom
   if (common === 0 && !mayUseCommonData(node)) return ownAlone;
   try {
     const drive = await node.driveEngine!.sync();
-    return {
-      sent: ownSent + (changesSent(drive) ? common : 0),
-      complete: app.complete && drive.complete,
-    };
+    const allSent = changesSent(app) && changesSent(drive);
+    return { sent: allSent ? waiting : ownSent, complete: app.complete && drive.complete };
   } catch (err) {
     const noCommonData = err instanceof SyncRefusedError && err.cloudCode === NO_COMMON_DATA;
     if (noCommonData && common === 0) return ownAlone;
