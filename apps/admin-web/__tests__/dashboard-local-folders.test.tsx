@@ -23,7 +23,7 @@ vi.mock("@/lib/admin-session-client", async (original) => ({
 const { DashboardPage } = await import("../src/pages/Dashboard");
 
 const STAYS = "This account has no common data. Files on this computer stay here.";
-let syncs = false;
+let library: object | undefined;
 
 beforeEach(() => {
   const answers: Record<string, () => unknown> = {
@@ -35,7 +35,7 @@ beforeEach(() => {
       cloudUrl: "https://cloud.test",
       state: "signed-in",
       email: "sam@example.com",
-      library: syncs ? { syncs } : { syncs, reason: "no-common-data" },
+      library,
     }),
   };
   vi.stubGlobal(
@@ -52,7 +52,7 @@ afterEach(() => {
 });
 
 it("shows the line while the account has no common data, and drops it afterwards", async () => {
-  syncs = false;
+  library = { syncs: false, reason: "no-common-data" };
   const user = userEvent.setup();
   render(
     <MemoryRouter>
@@ -62,9 +62,12 @@ it("shows the line while the account has no common data, and drops it afterwards
   await user.click(await screen.findByRole("button", { name: "Add Local Folder" }));
   expect(await screen.findByText(STAYS)).toBeTruthy();
 
-  await user.keyboard("{Escape}");
-  syncs = true;
-  await user.click(await screen.findByRole("button", { name: "Add Local Folder" }));
-  expect(await screen.findByText(/kept in sync/)).toBeTruthy();
-  expect(screen.queryByText(STAYS)).toBeNull();
+  // With common data, and on a computer whose data server names no library.
+  for (const next of [{ syncs: true }, undefined]) {
+    await user.keyboard("{Escape}");
+    library = next;
+    await user.click(await screen.findByRole("button", { name: "Add Local Folder" }));
+    expect(await screen.findByText(/kept in sync/)).toBeTruthy();
+    expect(screen.queryByText(STAYS)).toBeNull();
+  }
 });

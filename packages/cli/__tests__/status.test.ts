@@ -105,8 +105,11 @@ describe("the CLOUD line of starkeep status", () => {
     expect(await status()).toContain(
       "SYNC      signed in as sam@example.com, syncs without a library\n",
     );
-    sync = { ...signedIn, library: { syncs: true } };
-    expect(await status()).toContain("SYNC      signed in as sam@example.com\n");
+    // A data server from before the field names no library.
+    for (const more of [{ library: { syncs: true } }, {}]) {
+      sync = { ...signedIn, ...more };
+      expect(await status()).toContain("SYNC      signed in as sam@example.com\n");
+    }
   });
 
   it("says not joined on a computer with no cloud", async () => {

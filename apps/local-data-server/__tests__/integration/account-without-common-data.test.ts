@@ -275,6 +275,15 @@ describe("a computer whose account may use an app and has no common data", () =>
       timeoutMs: 40_000,
     });
   }, 60_000);
+
+  it("still syncs the library after a restart without a connection then", async () => {
+    await cloud.setReachable(false);
+    cloud.pool.reachable = false;
+    await computer.restart();
+    const { library, perApp } = await computer.status();
+    expect(library).toEqual({ syncs: true });
+    expect(perApp.map(({ appId }) => appId)).toContain(DRIVE);
+  }, 60_000);
 });
 
 describe("the change notices of an account without common data", () => {

@@ -24,6 +24,7 @@ import {
   builtinAppCreds,
   createRecordWithBytes,
   eventually,
+  installApp,
   testAppManifest,
   type InstalledApp,
 } from "../helpers.js";
@@ -421,6 +422,25 @@ describe("an account without common data at the sign-in", () => {
       library: { syncs: false, reason: "no-common-data" },
     });
     expect(cloud.appRequestLog.filter((one) => one === ROUTE)).toHaveLength(1);
+  });
+
+  it("starts and stops the library at a second sign-in, before the next token", async () => {
+    const app = await installApp(server, testAppManifest({ targets: ["local", "cloud"] }));
+    const channels = async () => {
+      const { perApp } = (await (await app.fetch("/sync/status")).json()) as {
+        perApp: Array<{ appId: string }>;
+      };
+      return perApp.map(({ appId }) => appId).sort();
+    };
+    expect(await channels()).toEqual(["testapp"]);
+    for (const [holds, expected] of [
+      [true, ["starkeep-drive", "testapp"]],
+      [false, ["testapp"]],
+    ] as const) {
+      cloud.pool.setCommonData(EMAIL, holds);
+      expect((await login(server, cloud)).status).toBe(200);
+      expect(await channels()).toEqual(expected);
+    }
   });
 });
 

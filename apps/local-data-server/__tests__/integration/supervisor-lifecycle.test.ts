@@ -166,6 +166,8 @@ async function build(options: {
   readonly installed?: () => Array<{ appId: string }>;
   /** This machine's sign-in. Defaults to a signed-in machine; null is one nobody has signed in. */
   readonly tokens?: CloudTokenSource | null;
+  /** Whether somebody is signed in, if it has to change during a test. */
+  readonly signedIn?: () => boolean;
   /** Whether the account has common data. Defaults to yes. */
   readonly librarySyncs?: () => boolean;
   /** Writes to the local store before any engine starts. */
@@ -203,7 +205,10 @@ async function build(options: {
     underlyingSyncStateStore: memorySyncState(),
     exchangeIntervalMs: options.exchangeIntervalMs ?? 600_000,
     nudgeDebounceMs: 5,
-    getTokenSource: () => (options.tokens === undefined ? testTokens : options.tokens),
+    getTokenSource: () => {
+      if (options.signedIn?.() === false) return null;
+      return options.tokens === undefined ? testTokens : options.tokens;
+    },
     ...(options.librarySyncs ? { librarySyncs: options.librarySyncs } : {}),
   });
 }
@@ -586,6 +591,7 @@ describe("the library of an account that gets and loses common data (STA-634)", 
   const APP = "aaa-app";
   let hasCommonData = true;
   let installed = [{ appId: APP }];
+  let signedIn = true;
 
   /** A cloud that holds each exchange until the test releases its channel. */
   async function holdingCloud() {
@@ -656,7 +662,9 @@ describe("the library of an account that gets and loses common data (STA-634)", 
     cloud = await holdingCloud();
     hasCommonData = initially;
     installed = [{ appId: APP }];
+    signedIn = true;
     supervisor = await build({
+      signedIn: () => signedIn,
       apps: installed,
       installed: () => installed,
       cloudUrl: cloud.url,
@@ -749,6 +757,59 @@ describe("the library of an account that gets and loses common data (STA-634)", 
     await stopping;
     expect(runs(), "an engine started after stop()").toEqual([]);
     await sendsNoMore();
+  });
+
+  it("starts one engine for a person who signs out and in again during the wait", async () => {
+    await start(true);
+    cloud.held.add(DRIVE_APP_ID);
+    supervisor!.start();
+    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBe(1));
+    setCommonData(false);
+    setCommonData(true);
+    // As the server does it at a sign-out and at the next sign-in.
+    signedIn = false;
+    supervisor!.pause();
+    const signInAgain = () => {
+      signedIn = true;
+      supervisor!.start();
+      void supervisor!.resume();
+    };
+    signInAgain();
+    await aMoment();
+    expect(runs()).toEqual([APP]);
+
+    signedIn = false;
+    supervisor!.pause();
+    cloud.release(DRIVE_APP_ID);
+    await aMoment();
+    expect(runs()).toEqual([APP]);
+    signInAgain();
+    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBeGreaterThan(1));
+    expect(runs()).toEqual([APP, DRIVE_APP_ID]);
+    expect(cloud.peak[DRIVE_APP_ID]).toBe(1);
+  });
+
+  it("sends nothing of a library that comes back while sync is paused, until it resumes", async () => {
+    await start(true);
+    supervisor!.start();
+    await waitFor(() => expect(cloud.requests(DRIVE_APP_ID)).toBeGreaterThan(0));
+    await aMoment();
+    supervisor!.pause();
+    setCommonData(false);
+    await aMoment();
+    setCommonData(true);
+    await sendsNoMore();
+    const before = cloud.requests(DRIVE_APP_ID);
+    await supervisor!.resume();
+    expect(cloud.requests(DRIVE_APP_ID)).toBeGreaterThan(before);
+  });
+
+  it("owes nothing on a computer whose sync never started", async () => {
+    await start(true);
+    signedIn = false;
+    supervisor!.start();
+    expect(await supervisor!.exchangeAll()).toMatchObject({ complete: true });
+    expect(await supervisor!.exchangeAll({ rowsFor: APP })).toMatchObject({ perApp: [] });
   });
 
   it("starts an app that comes back during its last round only once that round has ended", async () => {
