@@ -3071,6 +3071,23 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
 
 ```gherkin
 @cloud
+Scenario: [ACCESS-1266] A member's offline copy works with the session of its own person alone
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > works with the session of its own person alone (ACCESS-1266)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > registers its key for its own person alone (ACCESS-1266)"
+  # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > refuses a key that names another person than the session's, and forwards nothing (ACCESS-1266)"
+  # Coverage: partial. The browser tests run against a stand-in cloud, not a deployed one.
+  # Note: ACCESS-257 states that each member's copy shows that member's data alone.
+  Given a member's offline-ready app holds a change that waits for the cloud
+  And another member is signed in to the app in the same browser
+  When the first member's copy tries to sync
+  Then every tab of the first member asks for a sign-in
+  And the change reaches no data of the other member, and stays in the copy
+  And after the first member signs in again, the change reaches the first member's other devices
+```
+
+```gherkin
+@cloud
 Scenario: [ACCESS-1250] A member without common data keeps an app's own data offline in a browser as everybody else does
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > keeps the app's own rows in step for a member without common data, and reports no refusal (ACCESS-1250)"

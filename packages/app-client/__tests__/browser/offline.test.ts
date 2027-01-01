@@ -144,6 +144,19 @@ async function member(userId: string): Promise<void> {
   await fetch("/__stand-in-cloud/member", { method: "POST", body: JSON.stringify({ userId }) });
 }
 
+/** Forget every key, as the cloud forgets a key that no exchange used for 30 days. */
+async function forgetKeys(): Promise<void> {
+  await fetch("/__stand-in-cloud/forget-keys", { method: "POST" });
+}
+
+/** Whether the app's server is from before registrations named the copy's person. */
+async function olderAppServer(older: boolean): Promise<void> {
+  await fetch("/__stand-in-cloud/older-app-server", {
+    method: "POST",
+    body: JSON.stringify({ older }),
+  });
+}
+
 beforeEach((context) => {
   run = crypto.randomUUID().slice(0, 8);
   diary = [];
@@ -244,6 +257,7 @@ afterEach(async () => {
   await refuseLabels(false);
   await accountApps("all");
   await commonData(true);
+  await olderAppServer(false);
   await installedAccess(DICE_INSTALLED_ACCESS);
   await signedIn(true);
   await member("user-1");
@@ -502,10 +516,60 @@ describe("the offline copy", () => {
     const c = await client();
     await until(() => c.status === "offline-ready");
     expect(await c.sync()).toBe("complete");
-    await fetch("/__stand-in-cloud/forget-keys", { method: "POST" });
+    await forgetKeys();
     await insert(c, "later", 1);
     expect(await c.sync()).toBe("complete");
     expect(c.status).toBe("offline-ready");
+  });
+
+  /** Two tabs of user-1's copy with a change that waits, and user-2's session in the browser. */
+  async function copyBesideAnotherSession(): Promise<{ leader: OfflineData; other: OfflineData }> {
+    const leader = await client();
+    await until(() => leader.status === "offline-ready");
+    expect(await leader.sync()).toBe("complete");
+    const other = await client();
+    await until(() => other.status === "offline-ready");
+    await offline(true);
+    expect((await insert(leader, "mine", 1)).status).toBe(200);
+    await member("user-2");
+    return { leader, other };
+  }
+
+  /** The copy gets no sync, asks for a sign-in in every tab, and goes on for its own person. */
+  async function expectOwnPersonAlone(leader: OfflineData, other: OfflineData): Promise<void> {
+    await offline(false);
+    expect(await leader.sync()).toBe("signed-out");
+    expect(leader.status).toBe("signed-out");
+    await until(() => other.status === "signed-out");
+    expect(await cloudIds()).toEqual([]);
+    expect(leader.pendingChanges()).toBe(1);
+    await member("user-1");
+    expect(await leader.sync()).toBe("complete");
+    await until(() => other.status === "offline-ready");
+    expect(await cloudIds()).toEqual(["mine"]);
+    expect(leader.pendingChanges()).toBe(0);
+  }
+
+  it("works with the session of its own person alone (ACCESS-1266)", async () => {
+    const { leader, other } = await copyBesideAnotherSession();
+    await expectOwnPersonAlone(leader, other);
+  });
+
+  it("registers its key for its own person alone (ACCESS-1266)", async () => {
+    const { leader, other } = await copyBesideAnotherSession();
+    await forgetKeys();
+    await expectOwnPersonAlone(leader, other);
+  });
+
+  it("registers its key with an app server from before registrations named the person (ACCESS-245)", async () => {
+    await olderAppServer(true);
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await forgetKeys();
+    expect((await insert(c, "later", 1)).status).toBe(200);
+    expect(await c.sync()).toBe("complete");
+    expect(await cloudIds()).toEqual(["later"]);
   });
 
   it("opens a new member's copy with no network, and registers its key in the first round with the network", async () => {

@@ -1909,8 +1909,8 @@ offline. File bytes, MCP and the app's own routes stay online-only.
 - `online-only`: this browser holds no copy, and every call goes to the cloud.
 - `storage-unavailable`: the browser refused offline storage, as some private
   windows do. Every call goes to the cloud while the network is up.
-- `signed-out`: the member's session ended, and the browser holds the member's
-  copy. Navigate to `<basePath>/sign-in`. The waiting changes stay in the copy
+- `signed-out`: the member's session ended, or another member signed in to the
+  app in this browser, and the browser holds the member's copy. Navigate to `<basePath>/sign-in`. The waiting changes stay in the copy
   and sync after the member signs in again. The worker never hides the
   sign-in page, so this works with a cached shell.
 - `refused`: the cloud refused waiting changes, as it refuses a change the

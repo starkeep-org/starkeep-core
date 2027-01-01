@@ -74,7 +74,10 @@ export async function deleteKey(appId: string, userId: string): Promise<void> {
 /** What a key registration ended with. */
 export type Registration =
   | { status: "registered"; keyId: string }
-  /** The app's server answered 401 or 403: the member's session ended. */
+  /**
+   * The app's server answered 401 or 403, because the member's session ended,
+   * or 409, because the browser's session or the key belongs to another member.
+   */
   | { status: "signed-out" }
   /**
    * No answer from the app's server: a network error, none within the time
@@ -92,11 +95,14 @@ export type Registration =
 export const REGISTER_TIMEOUT_MS = 30_000;
 
 /**
- * Register the key through the app's session route. Throws for any other
+ * Register the key of `userId`'s copy through the app's session route. A copy
+ * works with the session of its own person alone, so the request names the
+ * person, and the app's server refuses it for another session. Throws for any other
  * failure, such as a server error, naming the status.
  */
 export async function registerKey(
   sessionBase: string,
+  userId: string,
   key: StoredBrowserKey,
   fetchImpl: typeof fetch = fetch,
   timeoutMs: number = REGISTER_TIMEOUT_MS,
@@ -109,10 +115,10 @@ export async function registerKey(
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ publicKey: key.publicKey }),
+      body: JSON.stringify({ publicKey: key.publicKey, userId }),
       signal,
     });
-    if (res.status === 401 || res.status === 403) return { status: "signed-out" };
+    if ([401, 403, 409].includes(res.status)) return { status: "signed-out" };
     if (res.status >= 500) return { status: "offline" };
     body = (await res.json().catch(() => null)) as typeof body;
   } catch (err) {

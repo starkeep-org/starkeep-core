@@ -100,7 +100,8 @@ export type OfflineStatus =
    */
   | "storage-unavailable"
   /**
-   * The member's session ended; rounds fail until the member signs in again.
+   * The member's session ended, or another member signed in to the app in this
+   * browser; rounds fail until the member signs in again.
    * A page that opens while the browser holds the remembered member's copy,
    * and the probe answers that no member is signed in, also gets it: every
    * call goes to the data proxy, and the copy stays (APP-DEV-140).
