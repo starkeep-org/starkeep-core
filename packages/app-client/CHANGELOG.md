@@ -1,5 +1,62 @@
 # @starkeep/app-client
 
+## 0.21.0
+
+### Minor Changes
+
+- 1ca575a: `startSharedFile`, `keepSharedFile`, `sharedFileLinks` and `removeSharedFile` take the group of the caller, as the calls for entries do. Starkeep then checks what the person may do in the group. Two new reasons tell why a call was refused: `read-only` and `no-group`. The calls no longer throw for a caller with a group.
+- 78722b1: An app's server can keep shared entries in groups, such as projects, for people whom a user of the app picks. `createGroup`, `listGroups`, `setGroupMember`, `removeGroupMember` and `deleteGroup` manage groups. The functions for shared entries work in a group when the caller names it with `group`, and `listEntriesOfAllGroups` reads one table over all groups of the person. `SharedDataRefusal` has the new values `read-only`, `not-owner`, `no-group` and `group-exists`. A text that is no group's ID gets `no-group` without a request. An app's page can make the ID of a new group and check one: `@starkeep/app-client/browser` exports `newGroupId` and `isGroupId`, as the main entry does. Groups need the app in the cloud.
+- 7ba2a46: An app gets an error when it saves an entry of its own data that is too large for the cloud. One text holds at most 1 MB, and one entry at most 2 MB. A larger save answers 400 with the code `entry-too-large` on a computer, in a browser's offline copy and in the cloud, and stores nothing. Before, a computer or a browser stored the entry, and the app's later entries never reached the cloud. An app shows the sentence in `error` and keeps the typed text. An entry that is too large already can still get shorter, and the app can delete it. `requireOwnEntryFits` holds the rule for both stores, and `rowRequestRefusal` makes the answer.
+- 948a89b: The functions for shared entries answer the new `reason` `not-allowed` for an account that may not use the app. Before, such an account got `other`. `SyncRefusedError` names the code of the cloud's answer as `cloudCode`, and `answerRowRequest` of `@starkeep/common-data-api` answers a request for an app's rows alike in the cloud and on a computer.
+
+  The packages hold the parts of a later copy of shared entries in the browser. No part of Starkeep uses them yet, and their functions may still change. The migration `0005_app_shared_copies` adds two empty tables for the copies. A manifest with `"offline": true` on a shared table does not install.
+
+- 027b44d: A call of `signedFetch` can carry the mark of the app's own server code, with the new option `appServer`. The cloud keeps requests about shared files for marked calls, and the data proxy never marks what it forwards. Calls without the option stay as they were.
+
+  Four new functions keep files that all users of an app reach: `startSharedFile`, `keepSharedFile`, `sharedFileLinks` and `removeSharedFile`. The app decides who may open, add and remove a file. On a computer each function answers `cloudRequired`.
+
+- eeae2bf: An app's long entries leave every device. A sync request now holds at most 2,500,000 bytes of rows, and the rest follows in further requests of the same sync. Before, a device sent up to 1,000 rows at once. From about 6 KB for each row, the cloud refused the request at every sync, and the rows stayed on the device. Photos with long metadata and labels follow the same limit.
+
+  Every device that sends needs this version: a computer with the Starkeep update, a phone with a new build of its app, and a browser that keeps an offline copy with a new release of the app. Until its update, a device keeps the rows and loses none.
+
+  Update the cloud first, with the version that limits its answers. An earlier cloud takes the smaller requests, but it cannot answer a device for which more than 6 MB of entries wait. The app then stops syncing on that device in both directions until the cloud's update, and no entry gets lost.
+
+  One entry that the cloud cannot store still never reaches it: the cloud's database takes at most 1 MiB in one text and 2 MiB in one entry. The later changes of the same app on this device wait behind the entry until it gets shorter. A deletion of the entry does not end the wait. A sync beside an entry above 6 MB now throws `SyncRefusedError` for the status 413, so `checkNow()` counts the waiting changes as missing at the peer and repairs other losses.
+
+### Patch Changes
+
+- ea674df: An offline-ready app works in the browser for a member without common data. Until now, the copy read `refused`, and changes to the app's own rows stayed counted as waiting after the cloud had them, so a sign-out asked about them. The copy now reads `offline-ready`, and the count returns to 0. The status `refused` stays for a member who lost common data while a change to a common record waits, and `pendingChanges()` then counts such changes alone. An app whose installed access names no common data no longer asks the cloud for any.
+- c7a351f: An app's server matches the names of its session cookies exactly: only the spaces and tabs around a name are ignored. On an app's own address, a session cookie that arrives twice counts as absent, and the person signs in again. On the cloud's main address nothing changes for a cookie that arrives twice. The new function `cookiePairs` in `@starkeep/app-client/session-cookies` lists a header's cookies by these rules.
+
+  The cloud and each app's server hold their own copy of the rule, so both need the update. An app developer raises `@starkeep/app-client` to this version. A cloud operator then runs `starkeep update --all`, which updates the cloud and each app.
+
+- 151a5e2: On an app's own address, the cloud's edge now removes a cookie whose name only resembles the name of a protected session cookie, and a protected cookie that arrives twice. The genuine session cookie beside such a lookalike stays, and so do cookies with other names. Nothing changes on the cloud's main address.
+
+  A cloud operator runs `starkeep update --all`. The updated cloud applies the rules for every app on its own address, also for an app that still holds an older `@starkeep/app-client`. The origin gate of `@starkeep/app-client/edge` now reads cookies through `cookiePairs`, with the same results as before.
+
+- 529f4a0: An offline copy in the browser works with the session of its own person alone. When another person is signed in to the app in the same browser, the copy reads `signed-out` in every tab and keeps its waiting changes until its own person signs in again. The registration of a browser's key names the person of the copy, and the app's server answers 409 for another person's session. A page built with an earlier release names no person and goes on working.
+- Updated dependencies [4a58345]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [7ba2a46]
+- Updated dependencies [948a89b]
+- Updated dependencies [568309a]
+- Updated dependencies [6255e02]
+- Updated dependencies [c960c13]
+- Updated dependencies [89079e0]
+- Updated dependencies [0b18f9f]
+- Updated dependencies [8f85778]
+- Updated dependencies [934cd4b]
+- Updated dependencies [19f4389]
+- Updated dependencies [ff93e65]
+- Updated dependencies [eeae2bf]
+- Updated dependencies [54e3f08]
+  - @starkeep/protocol-primitives@0.20.0
+  - @starkeep/common-data-api@0.15.0
+  - @starkeep/sync-engine@0.19.0
+  - @starkeep/storage-adapter@0.16.0
+  - @starkeep/storage-sqlite@0.15.0
+
 ## 0.20.0
 
 ### Minor Changes

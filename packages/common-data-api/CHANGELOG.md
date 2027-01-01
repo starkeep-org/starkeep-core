@@ -2,6 +2,44 @@
 
 Published as `@starkeep/shared-space-api` up to 0.11.0.
 
+## 0.15.0
+
+### Minor Changes
+
+- 9f5f8c3: An app's manifest can put the entries of a shared table into groups with `"in": "groups"`. Each group has one owner, who lets other users of the app read, or read and write, and the cloud checks the list at every request. The table lives in the cloud alone, and `protocolMinVersion` must be 1.9.0 or later. `PROTOCOL_VERSION` is now 1.9.0.
+
+  The consent to a cloud install names the tables with groups, and an update that adds one asks again.
+
+- 7ba2a46: An app gets an error when it saves an entry of its own data that is too large for the cloud. One text holds at most 1 MB, and one entry at most 2 MB. A larger save answers 400 with the code `entry-too-large` on a computer, in a browser's offline copy and in the cloud, and stores nothing. Before, a computer or a browser stored the entry, and the app's later entries never reached the cloud. An app shows the sentence in `error` and keeps the typed text. An entry that is too large already can still get shorter, and the app can delete it. `requireOwnEntryFits` holds the rule for both stores, and `rowRequestRefusal` makes the answer.
+- 948a89b: The functions for shared entries answer the new `reason` `not-allowed` for an account that may not use the app. Before, such an account got `other`. `SyncRefusedError` names the code of the cloud's answer as `cloudCode`, and `answerRowRequest` of `@starkeep/common-data-api` answers a request for an app's rows alike in the cloud and on a computer.
+
+  The packages hold the parts of a later copy of shared entries in the browser. No part of Starkeep uses them yet, and their functions may still change. The migration `0005_app_shared_copies` adds two empty tables for the copies. A manifest with `"offline": true` on a shared table does not install.
+
+- 568309a: The cloud records the files that all users of an app keep together in a table of the app, `_starkeep_shared_files`. The install creates the table, and no address for entries reaches it. A version of the app without shared files leaves the table and its files for a later version. The new class `DsqlSharedFiles` reads and changes the rows, and `keepsSharedFiles` says whether the installed version declares shared files.
+
+  The cloud data server answers four requests about shared files, and only an app's own server gets an answer. The app starts an upload, confirms the file, asks for links and removes files. A file holds at most 25 MB, the files of an app hold at most 1 GB together, and a link lives five minutes.
+
+### Patch Changes
+
+- Updated dependencies [4a58345]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [7ba2a46]
+- Updated dependencies [948a89b]
+- Updated dependencies [6255e02]
+- Updated dependencies [c960c13]
+- Updated dependencies [89079e0]
+- Updated dependencies [0b18f9f]
+- Updated dependencies [8f85778]
+- Updated dependencies [934cd4b]
+- Updated dependencies [19f4389]
+- Updated dependencies [ff93e65]
+- Updated dependencies [eeae2bf]
+- Updated dependencies [54e3f08]
+  - @starkeep/protocol-primitives@0.20.0
+  - @starkeep/sync-engine@0.19.0
+  - @starkeep/storage-adapter@0.16.0
+
 ## 0.14.0
 
 ### Minor Changes

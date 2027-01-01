@@ -1,5 +1,40 @@
 # @starkeep/admin-manifest
 
+## 0.17.0
+
+### Minor Changes
+
+- 4a58345: An app's manifest can declare files that belong to groups, with `files: "groups"` under `infraRequirements.appSharedData`, or with `files: ["everyone", "groups"]` beside files of all users. The app must declare a table with `"in": "groups"`, target the cloud and set `protocolMinVersion` to 1.10.0 or later. `PROTOCOL_VERSION` is now 1.10.0.
+
+  The consent to a cloud install says who opens the files of a group, and an update that changes to whom the files belong asks again. The cloud's database gains one column with the usual update of the platform.
+
+- 9f5f8c3: An app's manifest can put the entries of a shared table into groups with `"in": "groups"`. Each group has one owner, who lets other users of the app read, or read and write, and the cloud checks the list at every request. The table lives in the cloud alone, and `protocolMinVersion` must be 1.9.0 or later. `PROTOCOL_VERSION` is now 1.9.0.
+
+  The consent to a cloud install names the tables with groups, and an update that adds one asks again.
+
+- 948a89b: The functions for shared entries answer the new `reason` `not-allowed` for an account that may not use the app. Before, such an account got `other`. `SyncRefusedError` names the code of the cloud's answer as `cloudCode`, and `answerRowRequest` of `@starkeep/common-data-api` answers a request for an app's rows alike in the cloud and on a computer.
+
+  The packages hold the parts of a later copy of shared entries in the browser. No part of Starkeep uses them yet, and their functions may still change. The migration `0005_app_shared_copies` adds two empty tables for the copies. A manifest with `"offline": true` on a shared table does not install.
+
+- c960c13: An app's manifest can declare files that all users of the app keep together, with `files: "everyone"` under `infraRequirements.appSharedData`. The app must declare a shared table, target the cloud and set `protocolMinVersion` to 1.6.0 or later. `PROTOCOL_VERSION` is now 1.6.0.
+
+  The consent to a cloud install says when all users of an app keep files together, and an update that adds such files asks again. The confirmation of "Delete App Data" counts these files apart from the members' own ones. An install tool from before this version deletes the files too, and its confirmation leaves them out.
+
+- 929f8f9: `validateManifest` refuses the app id `connect`. The deployment's consent and connections pages answer on `connect.<domain>`. An app that is already installed under the id keeps running on its address, and an install or an update of the app is refused.
+- 54e3f08: An app's manifest can name the page that the app's public links open, with `publicLinkPage` under `infraRequirements`. The cloud writes the link's title and picture into this page, so a chat app shows both. The app must declare `publicSharing`, list `/p/*` in the `publicPaths` of a handler and set `protocolMinVersion` to 1.8.0 or later. `PROTOCOL_VERSION` is now 1.8.0.
+
+### Patch Changes
+
+- Updated dependencies [4a58345]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [948a89b]
+- Updated dependencies [c960c13]
+- Updated dependencies [89079e0]
+- Updated dependencies [0b18f9f]
+- Updated dependencies [ff93e65]
+- Updated dependencies [54e3f08]
+  - @starkeep/protocol-primitives@0.20.0
+
 ## 0.16.0
 
 ### Minor Changes

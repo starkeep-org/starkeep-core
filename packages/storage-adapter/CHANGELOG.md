@@ -1,5 +1,41 @@
 # @starkeep/storage-adapter
 
+## 0.16.0
+
+### Minor Changes
+
+- 9f5f8c3: `SharedEntryWriter` has the new required field `mayWrite`, and a write of a person who may only read throws `ReadOnly`. `loadGroupNamespace` answers the tables of an app whose entries belong to groups, and `readGroups` reads one of them over several groups.
+- 7ba2a46: An app gets an error when it saves an entry of its own data that is too large for the cloud. One text holds at most 1 MB, and one entry at most 2 MB. A larger save answers 400 with the code `entry-too-large` on a computer, in a browser's offline copy and in the cloud, and stores nothing. Before, a computer or a browser stored the entry, and the app's later entries never reached the cloud. An app shows the sentence in `error` and keeps the typed text. An entry that is too large already can still get shorter, and the app can delete it. `requireOwnEntryFits` holds the rule for both stores, and `rowRequestRefusal` makes the answer.
+- 948a89b: The functions for shared entries answer the new `reason` `not-allowed` for an account that may not use the app. Before, such an account got `other`. `SyncRefusedError` names the code of the cloud's answer as `cloudCode`, and `answerRowRequest` of `@starkeep/common-data-api` answers a request for an app's rows alike in the cloud and on a computer.
+
+  The packages hold the parts of a later copy of shared entries in the browser. No part of Starkeep uses them yet, and their functions may still change. The migration `0005_app_shared_copies` adds two empty tables for the copies. A manifest with `"offline": true` on a shared table does not install.
+
+- 6255e02: A signed link can bind more. `getSignedPutUrl` takes `contentLength`, the exact number of bytes that the link stores. `getSignedUrl` takes `responseContentType` and `responseContentDisposition`, the headers of the answer. Links without the new options stay as they were.
+- 8f85778: A sync engine can compare its rows with the peer by itself. With the new option `selfCheck`, `sync()` runs the comparison of `checkNow()` at its end when a check is due: every 7 days, or every 30 days for a channel above 50,000 rows, plus up to 20 random hours. The next sync repairs what is missing on either side. The option is off by default, and only the local data server sets it.
+  - A check never repairs before it judged, and a failed check never fails its sync.
+  - `sync()` returns after its check, which adds two requests to the peer. A `signal` that aborts ends the check before the second one.
+  - A peer can refuse a repair that a check started. The syncs then return `repairError` until the repair ends at the third refusal, and new rows still go out.
+  - A check that nobody asked for repairs the same span at most once in 30 days. `checkNow()` repairs every span at once, as before.
+  - These repairs send at most as many rows again in 30 days as the channel holds, or two pages in a small channel. A repair towards the peer offers only the files of the rows that it sends. `RepairFloor` marks it with the new optional field `ownFiles`. `checkNow()` has neither limit.
+  - `SyncStateStore` has two new optional methods, `getCheckRecord` and `replaceCheckRecord`. A store without them gets no check of its own. The two SQLite stores implement them under the key `check` of the table `sync_state`, and `createCheckRecordStore` gives them to a store of your own.
+  - With `selfCheck`, the tries of a change that does not get across survive a restart. A process that lives for two minutes can then name a loss beside such a change.
+
+- 934cd4b: An app's long entries reach every device. An answer of the cloud now holds at most 3,000,000 bytes of rows, and the device asks again for the rest. Before, the cloud read up to 1,000 whole rows for one answer. When they passed 6 MB, the answer failed, and the app stopped syncing on that device in both directions. The cloud's update alone fixes this, and no device needs a new version.
+
+  A store can offer two new methods, `measureSince` and `readThrough`, and then loads only the rows that an answer takes. A store without them needs no change: its answers keep the same limit, and it still loads up to 1,000 whole rows for each table.
+
+### Patch Changes
+
+- Updated dependencies [4a58345]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [948a89b]
+- Updated dependencies [c960c13]
+- Updated dependencies [89079e0]
+- Updated dependencies [0b18f9f]
+- Updated dependencies [ff93e65]
+- Updated dependencies [54e3f08]
+  - @starkeep/protocol-primitives@0.20.0
+
 ## 0.15.0
 
 ### Minor Changes

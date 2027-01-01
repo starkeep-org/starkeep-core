@@ -1,5 +1,46 @@
 # @starkeep/protocol-primitives
 
+## 0.20.0
+
+### Minor Changes
+
+- 4a58345: An app's manifest can declare files that belong to groups, with `files: "groups"` under `infraRequirements.appSharedData`, or with `files: ["everyone", "groups"]` beside files of all users. The app must declare a table with `"in": "groups"`, target the cloud and set `protocolMinVersion` to 1.10.0 or later. `PROTOCOL_VERSION` is now 1.10.0.
+
+  The consent to a cloud install says who opens the files of a group, and an update that changes to whom the files belong asks again. The cloud's database gains one column with the usual update of the platform.
+
+- 9f5f8c3: An app's manifest can put the entries of a shared table into groups with `"in": "groups"`. Each group has one owner, who lets other users of the app read, or read and write, and the cloud checks the list at every request. The table lives in the cloud alone, and `protocolMinVersion` must be 1.9.0 or later. `PROTOCOL_VERSION` is now 1.9.0.
+
+  The consent to a cloud install names the tables with groups, and an update that adds one asks again.
+
+- 948a89b: The functions for shared entries answer the new `reason` `not-allowed` for an account that may not use the app. Before, such an account got `other`. `SyncRefusedError` names the code of the cloud's answer as `cloudCode`, and `answerRowRequest` of `@starkeep/common-data-api` answers a request for an app's rows alike in the cloud and on a computer.
+
+  The packages hold the parts of a later copy of shared entries in the browser. No part of Starkeep uses them yet, and their functions may still change. The migration `0005_app_shared_copies` adds two empty tables for the copies. A manifest with `"offline": true` on a shared table does not install.
+
+- c960c13: An app's manifest can declare files that all users of the app keep together, with `files: "everyone"` under `infraRequirements.appSharedData`. The app must declare a shared table, target the cloud and set `protocolMinVersion` to 1.6.0 or later. `PROTOCOL_VERSION` is now 1.6.0.
+
+  The consent to a cloud install says when all users of an app keep files together, and an update that adds such files asks again. The confirmation of "Delete App Data" counts these files apart from the members' own ones. An install tool from before this version deletes the files too, and its confirmation leaves them out.
+
+- 89079e0: A cloud with a custom domain serves its consent and connections pages on `connect.<domain>`. An update of the platform sets the address up. The bootstrap needs an update first, with `starkeep update --platform --bootstrap`. For a domain at another DNS provider, `starkeep cloud domain` and Admin show one more record to add.
+
+  An outside program that a member connects on the domain signs in on `connect.<domain>`, and its link names no address of AWS. A program that a member connected on the domain before this update asks for one new approval. A program that a member connected on the cloudfront.net address keeps working, also after a change or a removal of the domain.
+
+  `CONSENT_ROUTES` says which pages forward from the gateway's own address to `connect.<domain>`. `ConnectAddress`, `parseConnectAddress` and `connectAddressParameterName` describe the parameter that names the two addresses and says whether the links forward.
+
+  The consent pages for a token and for a background job ask after the sign-in. Each page names the account, as the approval of an MCP client does, and the click there creates the token or turns the job on. Existing links keep working.
+
+- 0b18f9f: A cloud with a custom domain shows its sign-in page on `auth.<domain>`. An update of the platform sets the address up. The bootstrap needs an update first, with `starkeep update --platform --bootstrap`. For a domain at another DNS provider, `starkeep cloud domain` and Admin show one more record when the page needs it. Everybody who is signed in stays signed in. Each browser asks for the password once more at the next sign-in. Installed apps and devices need no update, with one exception. On a cloud whose domain ends in a part with a digit or a hyphen, such as `.xn--p1ai`, a phone or a computer with an older version cannot sign in until its update. A device that is signed in stays signed in.
+
+  An app's page, or another website under the same parent domain, can disturb a sign-in on this address. The start of a sign-in clears what fits into one answer, which includes cookies of the same names that other websites set for the whole domain. In a password manager, set the entry to match the exact address `auth.<domain>`.
+
+  A computer that signs in for the first time names the account and asks before it uploads a file. In a script, `starkeep login --sync` stops at this question with status 3.
+
+  `signInHostOf` and `signInAddressProblem` name the address and say which domain cannot carry it. `signInAddressParameterName`, `formatSignInAddress` and `parseSignInAddress` describe the parameter that switches new sign-ins to the address.
+
+  `isCognitoDomain`, `parseMobileAuthConfig` and `parseDeviceAuthConfig` accept a sign-in address with any ending now, and still no scheme, path, port or IP address. A mobile app needs this version to sign people in on a domain such as `example.xn--p1ai`.
+
+- ff93e65: `CONSENT_ROUTES` lists every route of the consent and connections pages, and `findConsentRoute` finds the route of a request. They replace `parseConnectionRevokePath` and `parseJobActionPath`. The pages now keep their state in cookies with the `__Host-` prefix, so a person who is in the middle of an approval while the cloud updates starts the approval again.
+- 54e3f08: An app's manifest can name the page that the app's public links open, with `publicLinkPage` under `infraRequirements`. The cloud writes the link's title and picture into this page, so a chat app shows both. The app must declare `publicSharing`, list `/p/*` in the `publicPaths` of a handler and set `protocolMinVersion` to 1.8.0 or later. `PROTOCOL_VERSION` is now 1.8.0.
+
 ## 0.19.0
 
 ### Minor Changes

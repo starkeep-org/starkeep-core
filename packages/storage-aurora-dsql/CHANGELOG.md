@@ -1,5 +1,48 @@
 # @starkeep/storage-aurora-dsql
 
+## 0.14.0
+
+### Minor Changes
+
+- 586e51d: `DsqlFileRoom` answers how many bytes the files of an app take over the set of all its users and all its groups, and finds and forgets the leftovers of all of them. `DsqlSharedFiles` takes the ID of a group as well, and `keepsGroupFiles` says whether an app keeps files in groups.
+- 6c6a9dc: `DsqlFileRoom` names the groups of an app that have files, and `DsqlSharedFiles` marks all files of one group as removed, so the files of a deleted group can leave the room of the app.
+- 9f5f8c3: `SharedEntryWriter` has the new required field `mayWrite`, and a write of a person who may only read throws `ReadOnly`. `loadGroupNamespace` answers the tables of an app whose entries belong to groups, and `readGroups` reads one of them over several groups.
+- 7ba2a46: An app gets an error when it saves an entry of its own data that is too large for the cloud. One text holds at most 1 MB, and one entry at most 2 MB. A larger save answers 400 with the code `entry-too-large` on a computer, in a browser's offline copy and in the cloud, and stores nothing. Before, a computer or a browser stored the entry, and the app's later entries never reached the cloud. An app shows the sentence in `error` and keeps the typed text. An entry that is too large already can still get shorter, and the app can delete it. `requireOwnEntryFits` holds the rule for both stores, and `rowRequestRefusal` makes the answer.
+- 948a89b: The functions for shared entries answer the new `reason` `not-allowed` for an account that may not use the app. Before, such an account got `other`. `SyncRefusedError` names the code of the cloud's answer as `cloudCode`, and `answerRowRequest` of `@starkeep/common-data-api` answers a request for an app's rows alike in the cloud and on a computer.
+
+  The packages hold the parts of a later copy of shared entries in the browser. No part of Starkeep uses them yet, and their functions may still change. The migration `0005_app_shared_copies` adds two empty tables for the copies. A manifest with `"offline": true` on a shared table does not install.
+
+- 568309a: The cloud records the files that all users of an app keep together in a table of the app, `_starkeep_shared_files`. The install creates the table, and no address for entries reaches it. A version of the app without shared files leaves the table and its files for a later version. The new class `DsqlSharedFiles` reads and changes the rows, and `keepsSharedFiles` says whether the installed version declares shared files.
+
+  The cloud data server answers four requests about shared files, and only an app's own server gets an answer. The app starts an upload, confirms the file, asks for links and removes files. A file holds at most 25 MB, the files of an app hold at most 1 GB together, and a link lives five minutes.
+
+- 934cd4b: An app's long entries reach every device. An answer of the cloud now holds at most 3,000,000 bytes of rows, and the device asks again for the rest. Before, the cloud read up to 1,000 whole rows for one answer. When they passed 6 MB, the answer failed, and the app stopped syncing on that device in both directions. The cloud's update alone fixes this, and no device needs a new version.
+
+  A store can offer two new methods, `measureSince` and `readThrough`, and then loads only the rows that an answer takes. A store without them needs no change: its answers keep the same limit, and it still loads up to 1,000 whole rows for each table.
+
+### Patch Changes
+
+- Updated dependencies [4a58345]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [9f5f8c3]
+- Updated dependencies [7ba2a46]
+- Updated dependencies [948a89b]
+- Updated dependencies [568309a]
+- Updated dependencies [6255e02]
+- Updated dependencies [c960c13]
+- Updated dependencies [89079e0]
+- Updated dependencies [0b18f9f]
+- Updated dependencies [8f85778]
+- Updated dependencies [934cd4b]
+- Updated dependencies [19f4389]
+- Updated dependencies [ff93e65]
+- Updated dependencies [eeae2bf]
+- Updated dependencies [54e3f08]
+  - @starkeep/protocol-primitives@0.20.0
+  - @starkeep/common-data-api@0.15.0
+  - @starkeep/sync-engine@0.19.0
+  - @starkeep/storage-adapter@0.16.0
+
 ## 0.13.0
 
 ### Minor Changes
