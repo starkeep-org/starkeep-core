@@ -32,10 +32,13 @@ export function createSharedEntriesOf(options: SharedEntriesOptions) {
       const person = personId();
       return person === null ? null : { appId, setId: EVERYONE_SET_ID, personId: person };
     };
+    /** The entries whose changes the cloud has put off in this sync. */
+    let tried = new Set<string>();
     return {
-      request() {
+      request(first) {
+        if (first) tried = new Set();
         const owner = ownerNow();
-        const built = owner && buildSharedRequest(db, owner);
+        const built = owner && buildSharedRequest(db, owner, { tried });
         return built && { request: built.request, sent: { owner, request: built.sent } };
       },
       take({ owner, request }, answer) {

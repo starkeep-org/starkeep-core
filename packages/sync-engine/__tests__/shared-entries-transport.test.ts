@@ -27,7 +27,7 @@ let cloud: (() => unknown)[];
 let outcomes: { moved: boolean; more: boolean; unanswered?: true }[];
 let taken: unknown[];
 let refusals: number;
-let request: () => { request: { sets: never[] }; sent: number } | null;
+let request: (first: boolean) => { request: { sets: never[] }; sent: number } | null;
 const running = { aborted: false };
 
 beforeEach(() => {
@@ -49,7 +49,7 @@ const transport = () =>
       },
     },
     {
-      request: () => request(),
+      request: (first) => request(first),
       take: (sent, got) => {
         taken.push([sent, got]);
         return outcomes.shift() ?? REST;
@@ -111,6 +111,19 @@ describe("a sync", () => {
     await one.sync(rounds(one, 1), running);
     // One round alone, because the first answer may have been full of personal rows.
     expect(carried()).toEqual([true, true]);
+  });
+
+  it("names the first request of each sync, which begins without an earlier answer", async () => {
+    const asked: boolean[] = [];
+    request = (first) => {
+      asked.push(first);
+      return { request: { sets: [] }, sent: 0 };
+    };
+    const one = transport();
+    outcomes = [REST, { moved: true, more: true }];
+    await one.sync(rounds(one, 2), { aborted: false });
+    await one.sync(rounds(one, 1), { aborted: false });
+    expect(asked).toEqual([true, false, false, true]);
   });
 
   it("ends when the server stops", async () => {

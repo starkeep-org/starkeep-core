@@ -330,7 +330,9 @@ describe("a change", () => {
         "updated_at",
         "node_id",
         "_starkeep_field_hlcs",
-        "due",
+        "_starkeep_waiting",
+        "Title",
+        "du e",
       ].map((name) => change("todos", "1", { title: "x", [name]: "anna" })),
       change("todos", "1", { title: 5 }),
       change("todos", "1", { title: null }),
@@ -367,6 +369,23 @@ describe("a change", () => {
       user_id: SET,
     });
     expect(await rowOf("todos", "9")).toBeNull();
+  });
+
+  it("with a field that a later version may declare goes on waiting as a whole", async () => {
+    await add("todos", "1", "Milk");
+    const due = { title: "Bread", due: 5 };
+    const { answers } = await sync([change("todos", "1", due), fresh("todos", "2", due)]);
+    expect(answers).toEqual([
+      { table: "todos", key: { id: "1" }, result: "later" },
+      { table: "todos", key: { id: "2" }, result: "later" },
+    ]);
+    expect(await rowOf("todos", "1")).toMatchObject({ title: "Milk" });
+    expect(await rowOf("todos", "2")).toBeNull();
+    // A change that no version could take does not wait.
+    const wrong = { ...change("todos", "1", due), fields: { due: { value: 5, at: "now" } } };
+    for (const one of [wrong, change("todos", "1", { title: 5, due: 5 })]) {
+      expect((await sync([one])).answers).toMatchObject([{ result: "refused", code: "invalid" }]);
+    }
   });
 
   it("of an entry that the cloud lacks never brings the entry back", async () => {

@@ -1547,20 +1547,98 @@ describe("the copy on a signed-in computer", () => {
     expect(await seen("kim", "todos")).toEqual(["1 Milk (kim)"]);
   });
 
-  it("shows the cloud's entry after a refused change with a field that the cloud's version lacks", async () => {
-    await add("kim", "todos", { id: "1", title: "Milk" });
-    const sam = computerOf("sam");
-    await sam.sync();
-    const newer = { ...MARKED[1]!, columns: [...MARKED[1]!.columns, text("due")] };
-    sam.installHere([MARKED[0]!, newer]);
-    await sam.sync();
-    await sam.entries.updateRow("todos", { id: "1" }, { title: "Bread", due: "Friday" });
-    await sam.sync();
-    expect(await sam.shows()).toEqual(["1 Milk (kim)"]);
-    expect(sam.refused()).toMatchObject([
-      { table: "todos", key: { id: "1" }, changes: { title: "Bread", due: "Friday" } },
-    ]);
-    expect(await seen("kim", "todos")).toEqual(["1 Milk (kim)"]);
+  describe("with versions of the app that differ", () => {
+    const due = { ...MARKED[1]!, columns: [...MARKED[1]!.columns, text("due")] };
+    const NEWER = [MARKED[0]!, due];
+    const dueOf = async (one: Computer, id: string) => {
+      const page = await one.entries.query("todos", { where: JSON.stringify({ id }) });
+      return page.mode === "rows" ? page.rows[0]?.["due"] : undefined;
+    };
+
+    it("sends a newer field after the cloud's update, and holds back no other change (SYNC-1200)", async () => {
+      await add("kim", "todos", { id: "1", title: "Milk" });
+      const [sam, kim] = [computerOf("sam"), computerOf("kim")];
+      sam.installHere(NEWER);
+      await sam.sync();
+      // More such entries than two requests hold wait before the rename.
+      for (let n = 1; n <= 230; n += 1) {
+        await sam.entries.insertRow("todos", { id: `c${n}`, title: "Call Alex", due: "Friday" });
+      }
+      await rename("Bread")(sam);
+      const requests = vi.fn(async () => null);
+      sam.network.request = requests;
+      await sam.sync();
+      // The third request brings the rename. The fourth one finds nothing new to try.
+      expect(requests).toHaveBeenCalledTimes(4);
+      expect(await seen("kim", "todos")).toEqual(["1 Bread (kim)"]);
+      expect(sam.refused()).toEqual([]);
+      expect(await sam.shows()).toHaveLength(231);
+      expect(await dueOf(sam, "c1")).toBe("Friday");
+      // The next sync tries them again, and a later change passes them as well.
+      await rename("Rolls")(sam);
+      await sam.sync();
+      expect(await seen("kim", "todos")).toEqual(["1 Rolls (kim)"]);
+
+      await installMarked(NEWER);
+      await sam.sync();
+      kim.installHere(NEWER);
+      await kim.sync();
+      expect(await kim.shows()).toHaveLength(231);
+      expect(await dueOf(kim, "c230")).toBe("Friday");
+      expect([sam.waits(), sam.refused()]).toEqual([0, []]);
+    });
+
+    it("shows a newer entry without the newer field until the computer's update (SYNC-1006)", async () => {
+      await add("kim", "todos", { id: "1", title: "Milk" });
+      const sam = computerOf("sam");
+      await sam.sync();
+      await installMarked(NEWER);
+      await rename("Bread")(sam);
+      await add("kim", "todos", { id: "2", title: "Call Alex", due: "Friday" });
+      await sam.sync();
+      expect(await sam.shows()).toEqual(["1 Bread (kim)", "2 Call Alex (kim)"]);
+      expect(await dueOf(sam, "2")).toBeUndefined();
+      // A change of the older version leaves the field that it does not know.
+      await sam.entries.updateRow("todos", { id: "2" }, { title: "Call Alexa" });
+      await sam.sync();
+      const page = await listSharedEntries(APP, "todos", callers.kim, { where: { id: "2" } });
+      expect(page).toMatchObject({ value: { entries: [{ title: "Call Alexa", due: "Friday" }] } });
+      sam.installHere(NEWER);
+      await sam.sync();
+      expect(await dueOf(sam, "2")).toBe("Friday");
+      expect(sam.refused()).toEqual([]);
+    });
+
+    it.each([
+      [
+        "of the app",
+        () => installMarked([shared("results", "author"), shared("todos", "everyone")]),
+      ],
+      ["of Starkeep", () => Promise.resolve()],
+    ])(
+      "waits for the entries while the cloud has an earlier version %s (SYNC-1005)",
+      async (of, older) => {
+        await older();
+        await add("kim", "todos", { id: "1", title: "Milk" });
+        const sam = computerOf("sam");
+        if (of === "of Starkeep") {
+          sam.network.answer = async (response) => {
+            const { shared: _shared, ...personal } = (await response.json()) as { shared: unknown };
+            return Response.json(personal);
+          };
+        }
+        // The personal rows sync meanwhile.
+        await expect(sam.sync()).resolves.toMatchObject({ records: [] });
+        expect(sam.access("todos")).toBe("not-loaded");
+        const added = sam.entries.insertRow("todos", { id: "2", title: "Salt" });
+        await expect(added).rejects.toThrow("not-loaded");
+
+        await installMarked();
+        sam.network.answer = async (response) => response;
+        await sam.sync();
+        expect(await sam.shows()).toEqual(["1 Milk (kim)"]);
+      },
+    );
   });
 
   it("gets nothing of a table without a mark, also with a changed program (ACCESS-1000)", async () => {

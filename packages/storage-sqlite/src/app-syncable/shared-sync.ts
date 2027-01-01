@@ -82,6 +82,8 @@ export interface SentSharedRequest {
   readonly rest: boolean;
   /** Whether the request asked for the names of the people. */
   readonly people: boolean;
+  /** The entries whose changes the cloud has put off in this sync. An answer adds its own. */
+  readonly tried: Set<string>;
 }
 
 /**
@@ -91,7 +93,7 @@ export interface SentSharedRequest {
 export function buildSharedRequest(
   db: RawDatabase,
   owner: SharedCopyOwner,
-  now = Date.now(),
+  { now = Date.now(), tried = new Set() }: { now?: number; tried?: Set<string> } = {},
 ): { readonly request: SharedExchangeRequest; readonly sent: SentSharedRequest } | null {
   const { appId, setId, personId } = owner;
   let copy = readSharedCopy(db, appId, setId);
@@ -110,19 +112,24 @@ export function buildSharedRequest(
   }
   if (copy.personId !== personId) return null;
   const { mark, copyId } = copy;
-  const { changes, rest } = waitingChanges(db, owner, tables);
+  const { changes, rest } = waitingChanges(db, owner, tables, tried);
   const people = peopleToAsk(db, owner, copy, now);
   return {
     request: { sets: [{ id: setId, mark, changes, ...(people ? { people } : {}) }] },
-    sent: { copyId, mark, changes, rest, people: people !== null },
+    sent: { copyId, mark, changes, rest, people: people !== null, tried },
   };
 }
 
-/** The changes that wait longest, as many as one request holds. */
+/**
+ * The changes that wait longest, as many as one request holds. Those that the
+ * cloud put off in this sync come after the others, or they would hold back every
+ * later change until the cloud takes them.
+ */
 function waitingChanges(
   db: RawDatabase,
   { appId, setId }: SharedCopyOwner,
   tables: readonly AppSyncableTableInfo[],
+  tried: ReadonlySet<string>,
 ): Pick<SentSharedRequest, "changes" | "rest"> {
   const waiting = tables.flatMap((table) => {
     const query = qb
@@ -141,10 +148,14 @@ function waitingChanges(
           [...fields].map(([name, at]) => [name, { value: row[name] ?? null, at }]),
         ),
       };
-      return { change, last: [...fields.values()].sort().at(-1)! };
+      const last = [...fields.values()].sort().at(-1)!;
+      return { change, last, tried: tried.has(keyText(table, change.key)) };
     });
   });
-  waiting.sort((a, b) => (a.last < b.last ? -1 : a.last > b.last ? 1 : 0));
+  waiting.sort((a, b) => {
+    if (a.tried !== b.tried) return a.tried ? 1 : -1;
+    return a.last < b.last ? -1 : a.last > b.last ? 1 : 0;
+  });
   const changes: SharedChange[] = [];
   let bytes = 0;
   for (const { change } of waiting.slice(0, SHARED_EXCHANGE_MAX_CHANGES)) {
@@ -255,7 +266,9 @@ export function takeSharedAnswer(
         deleted.length > 0 ||
         names.length !== copy.loaded.length ||
         copy.notAllowed,
-      moved: take.moved || part.news.length > 0,
+      // Each waiting change gets one try in a sync, also when the cloud puts off all
+      // changes of this request.
+      moved: take.moved || part.news.length > 0 || (take.triedMore && (sent.rest || part.more)),
       // A new author's name comes in the same sync, unless the cloud could not send it.
       more: part.more || sent.rest || take.putOff || (newAuthor && !sent.people),
     };
@@ -278,6 +291,8 @@ class AnswerTaker {
   moved = false;
   /** Whether a change of the request goes on waiting. */
   putOff = false;
+  /** Whether the cloud put a change off that it had not put off before in this sync. */
+  triedMore = false;
 
   constructor(
     private readonly db: RawDatabase,
@@ -306,6 +321,8 @@ class AnswerTaker {
     // `later`, and a result that this version does not know, leave the change waiting.
     if (answer.result !== "kept" && answer.result !== "refused") {
       this.putOff = true;
+      this.triedMore ||= !this.sent.tried.has(text);
+      this.sent.tried.add(text);
       return;
     }
 
