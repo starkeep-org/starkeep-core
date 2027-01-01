@@ -152,11 +152,17 @@ describe("League", () => {
     expect((await fetch(url, { method: "PUT", headers, body: bytes })).status).toBe(200);
     expect((await attach()).status).toBe(200);
 
+    const clicked = await request(KIM, "GET", "/api/todos/t1/file");
+    expect(clicked.status).toBe(302);
+    expect(await (await fetch(clicked.headers.get("Location")!)).text()).toBe(
+      "the bytes of sketch.png",
+    );
     const link = (await load(KIM)).links[value.id]!;
     expect(await (await fetch(link)).text()).toBe("the bytes of sketch.png");
     expect((await request(KIM, "DELETE", "/api/todos/t1/file")).status).toBe(200);
     expect(await load(SAM)).toMatchObject({ todos: [{ file_id: null }], links: {} });
     expect((await fetch(link)).status).toBe(404);
+    expect((await request(KIM, "GET", "/api/todos/t1/file")).status).toBe(404);
   });
 
   it("removes the file of a todo that goes, that names another file, or that is gone already", async () => {

@@ -605,12 +605,17 @@ const later = (ms: number) => new Promise<null>((resolve) => setTimeout(() => re
 const fetchOf = (options: OpenOfflineDataOptions) =>
   options.fetch ?? globalThis.fetch.bind(globalThis);
 
+/** The list of refused changes. The copy alone keeps one, and the cloud has no such address. */
+const REFUSED_PATH = /^\/*app-data\/sets\/[^/]+\/refused$/;
+
 /** A call to the app's data proxy. */
 function onlineOf(options: OpenOfflineDataOptions) {
   const fetchImpl = fetchOf(options);
   const proxyBase = `${options.basePath}/${options.proxyPath.replace(/^\/+|\/+$/g, "")}`;
-  return (path: string, init?: RequestInit) =>
-    fetchImpl(`${proxyBase}/${path.replace(/^\/+/, "")}`, { credentials: "same-origin", ...init });
+  return async (path: string, init?: RequestInit) =>
+    REFUSED_PATH.test(path)
+      ? Response.json({ refused: [] })
+      : fetchImpl(`${proxyBase}/${path.replace(/^\/+/, "")}`, { credentials: "same-origin", ...init });
 }
 
 /** The client of a page that shows no copy: every call goes to the data proxy. */
