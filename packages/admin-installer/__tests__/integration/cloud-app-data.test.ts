@@ -598,6 +598,24 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
       expect((await row("app_syncable_namespaces"))["group_tables_json"]).toBeNull();
     });
 
+    it("name their data by an ID that a reinstall keeps and a deletion renews", async () => {
+      const id = async () => {
+        const json = (await row("app_syncable_namespaces"))["group_tables_json"];
+        return (JSON.parse(json!) as { data?: string }[])[0]!.data;
+      };
+      await withGroups();
+      const first = await id();
+      expect(first).toMatch(/^[0-9a-f-]{36}$/);
+      await uninstall("league");
+      await withGroups();
+      expect(await id()).toBe(first);
+      await uninstall("league");
+      await runAppDataDeleteDdl(opts, "league");
+      await withGroups();
+      expect(await id()).toMatch(/^[0-9a-f-]{36}$/);
+      expect(await id()).not.toBe(first);
+    });
+
     it("keep the lists of people out of reach of every app's role", async () => {
       await withGroups();
       await addGroup();

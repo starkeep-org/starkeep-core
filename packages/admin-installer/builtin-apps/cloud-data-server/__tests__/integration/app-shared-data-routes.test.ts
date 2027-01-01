@@ -17,9 +17,11 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   addSharedEntry,
   changeSharedEntry,
+  createGroup,
   deleteSharedEntry,
   listPeople,
   listSharedEntries,
+  newGroupId,
   putSharedEntry,
   signedFetch,
   type SharedDataCaller,
@@ -1671,6 +1673,95 @@ describe("the copy on a signed-in computer", () => {
     });
     expect(await everything()).toEqual(before);
     expect(sam.access("todos")).toBe("not-loaded");
+  });
+
+  it("carries nothing of a group, also for its owner and with a changed program (ACCESS-635)", async () => {
+    const plans: AppSharedTable = { ...shared("plans", "everyone"), in: "groups" };
+    await installMarked([...MARKED, plans]);
+    await add("kim", "todos", { id: "1", title: "Milk" });
+    const group = newGroupId();
+    // Leo owns the group of a plan, and the set of all users holds no entry of Leo.
+    for (const owner of ["sam", "leo"] as const) {
+      const id = owner === "sam" ? group : newGroupId();
+      expect(await createGroup(APP, id, callers[owner])).toMatchObject({ ok: true });
+      const inGroup = { ...callers[owner], group: id };
+      const plan = { id: `plan-${owner}`, title: "Surprise party" };
+      expect(await addSharedEntry(APP, "plans", plan, inGroup)).toMatchObject({ ok: true });
+    }
+    await allow("leo", ["planner"]);
+    const sam = computerOf("sam");
+    sam.installHere([...MARKED, plans]);
+    const passed: string[] = [];
+    sam.network.answer = async (response) => {
+      passed.push(await response.clone().text());
+      return response;
+    };
+    /** Each value in each table of the computer's database. */
+    const stored = () => {
+      const tables = sam.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all();
+      return JSON.stringify(
+        tables.map((table) => {
+          const name = String((table as { name: unknown }).name);
+          return [name, sam.db.prepare(`SELECT * FROM "${name}"`).all()];
+        }),
+      );
+    };
+    await sam.sync();
+    expect(await sam.shows()).toEqual(["1 Milk (kim)"]);
+    expect(sam.access("plans")).toBe("cloud-required");
+    await expect(sam.entries.query("plans", {})).rejects.toThrow();
+    // No table of the computer could hold an entry of a group.
+    const copies = sam.db
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%plans%'`)
+      .all();
+    expect(copies).toEqual([]);
+
+    // A changed program sends a change of the plan, and asks for Leo's name.
+    const inCloud = async () => ({
+      ...(await everything()),
+      plans: (await state.pg.query("SELECT * FROM app_data.league___starkeep_group_plans")).rows,
+    });
+    const before = await inCloud();
+    expect(before.plans).toHaveLength(2);
+    const at = serializeHLC({ wallTime: Date.now(), counter: 0, nodeId: "computer" });
+    const fields = { title: { value: "changed", at } };
+    for (const id of [EVERYONE_SET_ID, group]) {
+      const changes = [{ table: "plans", key: { id: "plan-sam" }, added: false, fields }];
+      const response = await fetch(`${CLOUD}/apps/${APP}/sync/exchange`, {
+        method: "POST",
+        headers: { "X-Starkeep-User-Token": await deviceToken("sam") },
+        body: JSON.stringify({
+          watermarks: {},
+          limit: 0,
+          appSyncableWatermarks: {},
+          appSyncableRows: [],
+          shared: { sets: [{ id, mark: null, changes, people: { ids: ["leo"] } }] },
+        }),
+      });
+      const { shared: answer } = (await response.clone().json()) as { shared: object };
+      passed.push(await response.text());
+      expect(answer).toMatchObject(
+        id === group
+          ? { sets: [] }
+          : {
+              sets: [
+                {
+                  tables: ["results", "todos"],
+                  answers: [{ result: "refused", code: "no-copy", entry: null }],
+                  people: { authors: [{ id: "leo" }] },
+                },
+              ],
+            },
+      );
+      expect(JSON.stringify(answer)).not.toContain('"Leo"');
+    }
+    expect(await inCloud()).toEqual(before);
+    for (const text of [stored(), passed[0]!]) {
+      expect(text).toContain("Milk");
+      expect(text).not.toMatch(/Surprise|plan-|Leo/);
+      expect(text).not.toContain(group);
+    }
+    expect(passed.join()).not.toMatch(/Surprise|plan-leo|"Leo"/);
   });
 
   it("loses a table whose mark an update took away (APP-LIFE-1003)", async () => {
