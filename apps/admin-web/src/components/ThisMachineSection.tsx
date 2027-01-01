@@ -10,7 +10,7 @@
  * The first sign-in of a machine whose library belongs to nobody names the
  * account and asks, before the machine uploads anything (ACCESS-884). An account
  * without common data gets a question of its own, because no file of the library
- * leaves the machine then (ACCESS-1143).
+ * leaves the machine before the account gets common data (ACCESS-1143).
  *
  * A machine that does not run the cloud joins one first, by its address. The
  * owner's second computer joins this way too: only the machine that deployed
@@ -206,8 +206,8 @@ export function ThisMachineSection({
           <p className="text-sm">
             {filesStayHere ? (
               <>
-                This computer will belong to <strong>{v.email}</strong>. Its files stay here,
-                because this account has no common data.
+                This computer will belong to <strong>{v.email}</strong>. Its files stay here for
+                now. If this account gets common data later, they upload to its library.
               </>
             ) : (
               <>

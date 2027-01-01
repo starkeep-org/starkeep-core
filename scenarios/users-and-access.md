@@ -2454,7 +2454,7 @@ Scenario: [ACCESS-1143] A local operator reads that the computer will belong to 
   # Intent: unclear
   Given a computer's library holds photos and belongs to no account
   When the local operator signs the computer in with the account "sam@example.com", which has a chosen app and no common data
-  Then admin-web says "This computer will belong to sam@example.com. Its files stay here, because this account has no common data." and asks for an answer
+  Then admin-web says "This computer will belong to sam@example.com. Its files stay here for now. If this account gets common data later, they upload to its library." and asks for an answer
   When the local operator refuses
   Then the computer is signed out, and the library still belongs to no account
 ```

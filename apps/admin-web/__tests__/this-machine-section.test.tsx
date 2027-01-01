@@ -124,13 +124,13 @@ describe("a machine whose first sign-in waits for an answer (ACCESS-884)", () =>
     });
   });
 
-  it("says that the files stay here for an account without common data (ACCESS-1132, ACCESS-1143)", async () => {
+  it("says that the files stay here for now, and when they upload, for an account without common data (ACCESS-1132, ACCESS-1143)", async () => {
     machine = { ...ASKS, library: { syncs: false, reason: "no-common-data" } };
     const user = userEvent.setup();
     render(<ThisMachineSection />);
     const question = await screen.findByRole("group", { name: "Confirm the account" });
     expect(question.textContent).toContain(
-      "This computer will belong to eve@example.com. Its files stay here, because this account has no common data.",
+      "This computer will belong to eve@example.com. Its files stay here for now. If this account gets common data later, they upload to its library.",
     );
     expect(question.textContent).not.toContain("Upload");
     await user.click(screen.getByRole("button", { name: "Continue" }));

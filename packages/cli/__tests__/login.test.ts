@@ -484,13 +484,13 @@ describe("starkeep login --sync", () => {
       expect(r.out).toContain(`This computer syncs as ${EVE}.`);
     });
 
-    it("says that the files stay here for an account without common data (ACCESS-1143)", async () => {
+    it("says that the files stay here for now, and when they upload, for an account without common data (ACCESS-1143)", async () => {
       library = { syncs: false };
       try {
         const r = await runWithBrowser(["login", "--sync"], MEMBER, ["y"]);
         expect(r.code, r.err).toBe(0);
         expect(r.err).toContain(
-          `This computer will belong to ${EVE}. Its files stay here, because this account has no common data.`,
+          `This computer will belong to ${EVE}. Its files stay here for now. If this account gets common data later, they upload to its library.`,
         );
         expect(r.err).not.toContain("Upload");
         expect(r.out).toContain(`This computer syncs as ${EVE}, without a library.`);

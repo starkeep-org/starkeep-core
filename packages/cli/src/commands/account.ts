@@ -193,7 +193,7 @@ async function confirmAccount(io: Io, account: SyncState): Promise<{ email: stri
   }
   const agreed = await io.confirm(
     account.library?.syncs === false
-      ? `This computer will belong to ${account.email}. Its files stay here, because this account has no common data. Continue?`
+      ? `This computer will belong to ${account.email}. Its files stay here for now. If this account gets common data later, they upload to its library. Continue?`
       : `Upload this computer's files to the account ${account.email}?`,
     { yes: false },
   );
