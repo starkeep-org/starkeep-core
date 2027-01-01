@@ -17,11 +17,9 @@ import {
   SqliteAppSyncableNamespaceStore,
   appSyncableTableName,
   getAppSyncableNamespace,
-  getSharedNamespace,
-  sharedCopyTableName,
   registerAppSyncableNamespace,
 } from "@starkeep/storage-sqlite";
-import { TableChangeError, installLocal, uninstallLocal } from "../src/local/installer.js";
+import { installLocal, uninstallLocal } from "../src/local/installer.js";
 import {
   FILE_RECORDS_COLUMNS,
   FILE_RECORDS_TABLE,
@@ -479,58 +477,6 @@ describe("reapplying an install upgrades it", () => {
       expect(() => reapply(db, back("text"))).toThrow('"minutes" in "tasks" from integer to text');
       reapply(db, back("integer"));
     });
-  });
-});
-
-describe("the copy of a shared table that an app marks for computers", () => {
-  const withShared = (offline: boolean | undefined, size = "integer") => ({
-    ...MANIFEST,
-    protocolMinVersion: "1.7.0",
-    targets: ["local", "cloud"],
-    infraRequirements: {
-      ...MANIFEST.infraRequirements,
-      appSharedData: {
-        tables: [
-          {
-            name: "todos",
-            changeBy: "everyone",
-            ...(offline === undefined ? {} : { offline }),
-            columns: [
-              { name: "id", type: "text", primaryKey: true, notNull: true },
-              { name: "size", type: size },
-            ],
-          },
-        ],
-      },
-    },
-  });
-  const columns = (db: never) =>
-    (db as DatabaseSync)
-      .prepare("SELECT name FROM pragma_table_info(?)")
-      .all(sharedCopyTableName("notes", "todos"))
-      .map((row) => row["name"]);
-
-  it("comes with an update that adds the mark, and stays beside the person's own rows (APP-LIFE-1002)", () => {
-    const db = install(withShared(undefined));
-    expect(columns(db)).toEqual([]);
-    expect(getSharedNamespace(db, "notes")!.tables[0]!.offline).toBeUndefined();
-    installLocal(db, withShared(true) as never);
-    expect(columns(db)).toEqual(expect.arrayContaining(["id", "size", "created_by", "deleted_at"]));
-    expect(getSharedNamespace(db, "notes")!.tables[0]!.offline).toBe(true);
-    // The list of the person's own tables, which sync reads, never names it.
-    expect(getAppSyncableNamespace(db, "notes")!.tableNames).toEqual(["tasks"]);
-    // A second reconcile finds nothing to change.
-    const before = columns(db);
-    installLocal(db, withShared(true) as never);
-    expect(columns(db)).toEqual(before);
-  });
-
-  it("follows an update as a personal table does, and refuses another type", () => {
-    const db = install(withShared(true));
-    expect(() => installLocal(db, withShared(true, "text") as never)).toThrow(TableChangeError);
-    expect(getSharedNamespace(db, "notes")!.tables[0]!.columns).toContainEqual(
-      expect.objectContaining({ name: "size", type: "integer" }),
-    );
   });
 });
 

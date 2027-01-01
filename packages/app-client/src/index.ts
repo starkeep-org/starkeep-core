@@ -56,7 +56,6 @@ export {
 } from "./vault";
 export {
   type Person,
-  type RefusedChange,
   type SharedDataCaller,
   type SharedDataRefusal,
   type SharedDataResult,
@@ -67,10 +66,8 @@ export {
   changeSharedEntry,
   deleteSharedEntry,
   listPeople,
-  listRefusedChanges,
   listSharedEntries,
   putSharedEntry,
-  signedInPerson,
 } from "./shared-data";
 export {
   type AppGroup,

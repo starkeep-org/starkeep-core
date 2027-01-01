@@ -695,9 +695,6 @@ importers:
       '@playwright/test':
         specifier: 1.65.0
         version: 1.65.0
-      '@starkeep/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../../storage-sqlite
       '@types/aws-lambda':
         specifier: ^8.10.0
         version: 8.10.161
@@ -1281,9 +1278,6 @@ importers:
       '@starkeep/admin-manifest':
         specifier: workspace:*
         version: link:../../packages/admin-manifest
-      '@starkeep/protocol-primitives':
-        specifier: workspace:*
-        version: link:../../packages/protocol-primitives
       '@starkeep/testkit':
         specifier: workspace:*
         version: link:../../packages/testkit

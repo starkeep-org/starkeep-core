@@ -76,8 +76,6 @@ import {
   deleteSqliteUploadQueueChannel,
 } from "../../packages/sync-engine/src/index.js";
 import { setHashFactory } from "@starkeep/storage-adapter";
-import { answerSharedDataRequest } from "./shared-data-routes.js";
-import { createSharedEntriesOf } from "./shared-entries.js";
 import { createSyncSupervisor, DRIVE_APP_ID, type SyncSupervisor } from "./sync-supervisor.js";
 import {
   typeCategory,
@@ -94,10 +92,7 @@ import {
   canWriteMetadataCategory,
   type AccessGrants,
 } from "../../packages/protocol-primitives/src/access/grants.js";
-import {
-  createHLCClock,
-  deserializeHLC,
-} from "../../packages/protocol-primitives/src/hlc/index.js";
+import { deserializeHLC } from "../../packages/protocol-primitives/src/hlc/index.js";
 import {
   fileResponseSecurityHeaders,
   fileUrlLifetime,
@@ -1127,15 +1122,6 @@ async function main() {
     }
   }
 
-  // Apart from the node's clock, because these times come from other people's devices.
-  const sharedEntriesClock = createHLCClock({ nodeId: NODE_ID });
-  const sharedDataOptions = {
-    db: localDb,
-    personId: signedInPerson,
-    clock: sharedEntriesClock,
-    changeNotifier,
-  };
-
   if (CLOUD_URL && syncStateStore) {
     supervisor = createSyncSupervisor({
       sdk,
@@ -1156,16 +1142,6 @@ async function main() {
         ? { brokerUrl: () => process.env.STARKEEP_NOTICE_BROKER_URL! }
         : {},
       nodeId: NODE_ID,
-      sharedEntriesOf: createSharedEntriesOf({
-        ...sharedDataOptions,
-        onChange: (originAppId) =>
-          sdk.changeNotifier.emit({
-            eventType: "local-data-synced",
-            recordIds: [],
-            timestamp: sharedEntriesClock.now(),
-            originAppId,
-          }),
-      }),
       listInstalledApps: () =>
         listAppRegistry(localDb).map((row) => ({
           appId: row.appId,
@@ -1276,11 +1252,6 @@ async function main() {
   /** Whether this machine is signed in, with its library bound to the signed-in user. */
   function syncAllowed(): boolean {
     return sessionState.state === "signed-in" && sessionState.bound;
-  }
-
-  /** The signed-in person, while this library belongs to them, or null. */
-  function signedInPerson(): string | null {
-    return sessionState.state === "signed-in" && sessionState.bound ? sessionState.userId : null;
   }
 
   // Set when sync stopped because the machine lost its credential (signed out,
@@ -2764,20 +2735,6 @@ async function main() {
       // URL never carries it. The handlers use the `appSpecific` view built
       // by createAppSpecificFactory which refuses ops on tables/files the
       // app didn't declare.
-      if (path === "/app-data/sets" || path.startsWith("/app-data/sets/")) {
-        const answer = await answerSharedDataRequest(
-          appId!,
-          { method: req.method ?? "GET", path, query: url.searchParams, body: () => readBody(req) },
-          sharedDataOptions,
-        );
-        if (answer) sendRowAnswer(res, answer);
-        else {
-          res.writeHead(404);
-          json(res, { error: "Not found" });
-        }
-        return;
-      }
-
       if (path.startsWith("/app-data/")) {
         const view = appSpecificFactory({ subjectType: "app", subjectId: appId! });
         if (!view) {

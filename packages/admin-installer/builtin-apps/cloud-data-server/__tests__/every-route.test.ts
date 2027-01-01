@@ -1637,7 +1637,7 @@ describe("a route of an app, below the address of the set of all users", () => {
     }
   });
 
-  it("reads shared entries in a sync for a signed-in computer alone (ACCESS-635, ACCESS-994)", async () => {
+  it("answers a sync that asks for shared entries without any, at every door (ACCESS-1273)", async () => {
     const body = JSON.stringify({
       watermarks: {},
       appSyncableWatermarks: {},
@@ -1650,9 +1650,8 @@ describe("a route of an app, below the address of the set of all users", () => {
       db.on(/^(?!.*"(browser_keys|jobs|grants)")/s, []);
       const res = await door.send({ method: "POST", subPath: "/sync/exchange", body });
       expect(res.statusCode, `${name}: ${res.body}`).toBe(200);
-      const opens = name === "a computer";
-      expect("shared" in (JSON.parse(res.body) as object), name).toBe(opens);
-      expect(db.calls(SET_READ).length > 0, name).toBe(opens);
+      expect("shared" in (JSON.parse(res.body) as object), name).toBe(false);
+      expect(db.calls(SET_READ), name).toEqual([]);
     }
   });
 

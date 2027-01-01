@@ -1,6 +1,7 @@
 /**
  * The computer's half of a sync of shared entries (STA-463). It sends the
- * waiting changes, and lays the cloud's answer over the copy.
+ * waiting changes, and lays the cloud's answer over the copy. Nothing calls this
+ * module until the browser keeps a copy (STA-675).
  *
  * A waiting change ends only by an answer that names it. The app may write while
  * a request is under way, so an answer ends no change that came after it.

@@ -168,7 +168,7 @@ describe("a request", () => {
 });
 
 describe("an answer", () => {
-  it("opens the tables that it names, also while more entries are on their way (APP-DATA-986)", () => {
+  it("opens the tables that it names, also while more entries are on their way", () => {
     const access = (table: string) => sharedCopyAccess(db, ANNA, table);
     expect(access("todos")).toBe("not-loaded");
     const { more } = take(
@@ -179,7 +179,7 @@ describe("an answer", () => {
     expect(access("results")).toBe("not-loaded");
   });
 
-  it("ends the change that it keeps, and changes no time of the entry (APP-DATA-981)", async () => {
+  it("ends the change that it keeps, and changes no time of the entry", async () => {
     take(answerWith({ news: [cloudEntry("1", "Milk")] }));
     await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
     const { updated_at: read } = storedRow(db, "todos", "1")!;
@@ -241,7 +241,7 @@ describe("an answer", () => {
     expect(storedRow(db, "todos", "1")).toMatchObject({ title: "Salt", done: 1, size: 7 });
   });
 
-  it("shows the true entry after a refusal, and lists the change (APP-DATA-984)", async () => {
+  it("shows the true entry after a refusal, and lists the change", async () => {
     take(answerWith({ news: [cloudEntry("1", "Milk")] }));
     await anna.updateRow("todos", { id: "1" }, { title: "Bread", done: true });
     const entry = cloudEntry("1", "Milk", { done: true, at: cloudTime(9000) });
@@ -256,7 +256,7 @@ describe("an answer", () => {
     ]);
   });
 
-  it("takes the true values after a refusal, also when a changed program altered no time (APP-DATA-983)", async () => {
+  it("takes the true values after a refusal, also when a changed program altered no time", async () => {
     const entry = cloudEntry("1", "42 points", {}, "results");
     take(answerWith({ news: [entry] }));
     const waiting = JSON.stringify({ added: false, fields: { title: cloudTime(5) } });
@@ -274,7 +274,7 @@ describe("an answer", () => {
     expect(refusals()).toMatchObject([{ changes: { title: "7 points" } }]);
   });
 
-  it("says each time whether the person may delete any entry (APP-DATA-993)", async () => {
+  it("says each time whether the person may delete any entry", async () => {
     const remove = () => anna.deleteRow("results", { id: "1" });
     const { sets } = answerWith({ news: [cloudEntry("1", "42 points", {}, "results")] }) as {
       sets: [];
@@ -308,7 +308,7 @@ describe("an answer", () => {
     expect(refusals()).toEqual([]);
   });
 
-  it("gives changes with a clock far ahead the cloud's time once, in their order (APP-DATA-988)", async () => {
+  it("gives changes with a clock far ahead the cloud's time once, in their order", async () => {
     take(answerWith({ news: [cloudEntry("1", "Milk"), cloudEntry("2", "Salt")] }));
     wall += DAY;
     await anna.updateRow("todos", { id: "1" }, { title: "Bread", size: 1 });
@@ -446,7 +446,7 @@ describe("an answer", () => {
     expect(refusals()).toHaveLength(1);
   });
 
-  it("takes the entries of a table without its mark, with what waits there (APP-LIFE-1003)", async () => {
+  it("takes the entries of a table without its mark, with what waits there", async () => {
     const news = [cloudEntry("1", "Milk"), cloudEntry("1", "3 points", {}, "results")];
     take(answerWith({ news }));
     await anna.insertRow("results", { id: "2", title: "5 points" });
@@ -541,7 +541,7 @@ describe("an update of the app that adds a field", () => {
 });
 
 describe("a refusal of the app", () => {
-  it("takes the copy away once, and a later answer brings a new one (ACCESS-995)", async () => {
+  it("takes the copy away once, and a later answer brings a new one", async () => {
     take(answerWith({ news: [cloudEntry("1", "Milk")] }));
     await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
     const { sent } = request();

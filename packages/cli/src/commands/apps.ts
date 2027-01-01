@@ -23,11 +23,7 @@ import {
 import { patchConfig, readConfigSeeded } from "@starkeep/operator/config";
 import { stopById } from "@starkeep/operator/daemons";
 import { acquireLock } from "@starkeep/operator/locks";
-import {
-  deleteKeptAppData,
-  uninstallLocalApp,
-  waitingSharedChanges,
-} from "@starkeep/operator/local-apps";
+import { deleteKeptAppData, uninstallLocalApp } from "@starkeep/operator/local-apps";
 import { serviceStatus } from "@starkeep/operator/service-control";
 import { flag, type Command, type ParsedArgs } from "../command";
 import { CliError, usageError } from "../errors";
@@ -265,19 +261,6 @@ async function confirmDeletion(
       `Nothing changed: the typed id did not match, so ${appId} ${installedHere || inCloud ? "stays installed with its data" : "keeps its data"}.`,
     );
   }
-}
-
-/** Say which changes to shared entries the deletion on this computer loses. */
-async function sayWhatWaits(io: Io, appId: string): Promise<void> {
-  const waiting = await waitingSharedChanges(appId);
-  if (waiting === 0) return;
-  const message =
-    waiting === null
-      ? `The data server cannot count ${appId}'s changes that have not reached the cloud. The deletion loses them.`
-      : waiting === 1
-        ? `1 change to ${appId}'s shared entries has not reached the cloud. The deletion loses it.`
-        : `${waiting} changes to ${appId}'s shared entries have not reached the cloud. The deletion loses them.`;
-  io.event({ type: "progress", message });
 }
 
 /** Remove `appId`'s cloud surfaces, or the whole app, and with `deleteData` its cloud data. */
@@ -892,7 +875,6 @@ export const uninstallCommand: Command = {
     for (const appId of args.positionals) {
       if (targets.local && registry && !deleteData && !registry.some((r) => r.appId === appId))
         throw new CliError(`${appId} is not installed on this computer.`);
-      if (targets.local && deleteData) await sayWhatWaits(io, appId);
       if (typeBack) {
         const here = targets.local && (!registry || registry.some((r) => r.appId === appId));
         await confirmDeletion(io, appId, targets, here);

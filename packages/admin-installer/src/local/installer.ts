@@ -30,17 +30,11 @@ import {
   appSyncableNamespaceTables,
   appSyncableTableName,
   createAppSyncableTables,
-  createSharedCopyTables,
   createReservedFileRecordsTable,
   deleteAppSyncableNamespace,
   getAppSyncableNamespace,
-  countSharedCopies,
-  dropSharedCopies,
-  sharedCopyTableName,
-  sharedTablesJson,
   upsertAppSyncableNamespace,
 } from "@starkeep/storage-sqlite";
-import { sharedTableInfo } from "@starkeep/common-data-api";
 
 export interface InstallLocalResult {
   appId: string;
@@ -127,12 +121,11 @@ export function installLocal(
   // manifest adds and changes in no other way, so a manifest that its tables
   // cannot follow stops here, before the first change.
   const stored = storedTables(
-    [registeredTables(db, appId), sharedTablesJson(db, appId)],
-    ({ name, changeBy }) => {
-      const table = changeBy === undefined ? appSyncableTableName : sharedCopyTableName;
+    [registeredTables(db, appId)],
+    ({ name }) => {
       const columns = db
         .prepare("SELECT name, type FROM pragma_table_info(?)")
-        .all(table(appId, name)) as { name: string; type: string }[];
+        .all(appSyncableTableName(appId, name)) as { name: string; type: string }[];
       return new Map(columns.map((c) => [c.name, c.type]));
     },
     sqliteColumnType,
@@ -193,7 +186,6 @@ export function installLocal(
   );
 
   const syncable = manifest.infraRequirements.appSpecificSyncable;
-  const sharedTables = manifest.infraRequirements.appSharedData?.tables ?? [];
   runStep(
     db,
     appId,
@@ -205,7 +197,6 @@ export function installLocal(
       if (syncable.files) {
         createReservedFileRecordsTable(db, appId);
       }
-      createSharedCopyTables(db, appId, sharedTables);
     },
     alwaysRun,
   );
@@ -232,7 +223,6 @@ export function installLocal(
           appId,
           appSyncableNamespaceTables(db, appId, syncable),
           syncable.files,
-          sharedTables.map(sharedTableInfo),
         );
         deleteRetainedAppData(db, appId);
       });
@@ -302,9 +292,8 @@ export function uninstallLocal(db: RawDatabase, appId: string): void {
     inTransaction(db, () => {
       const ns = getAppSyncableNamespace(db, appId);
       // Every install writes a namespace row, empty for an app that declares
-      // no syncable data. An empty one keeps nothing worth listing, unless a
-      // person has a copy of the app's shared entries here.
-      if (ns && (ns.tables.length > 0 || countSharedCopies(db, appId).kept)) {
+      // no syncable data. An empty one keeps nothing worth listing.
+      if (ns && ns.tables.length > 0) {
         upsertRetainedAppData(db, {
           appId,
           name: existing.name,
@@ -354,9 +343,9 @@ export interface DeleteAppDataLocalOptions {
 }
 
 /**
- * Delete the data an uninstall kept: the app's syncable tables, its copy of
- * shared entries with the changes that wait, its `apps/<appId>/` files and its
- * sync state on this node. The cloud copy and every other node's copy stay. It writes no tombstones, so nothing it does
+ * Delete the data an uninstall kept: the app's syncable tables, its
+ * `apps/<appId>/` files and its sync state on this node. The cloud copy and
+ * every other node's copy stay. It writes no tombstones, so nothing it does
  * reaches a peer.
  *
  * The caller stops and drains the app's sync engine first. A drain that
@@ -379,7 +368,6 @@ export async function deleteAppDataLocal(
     appId,
     retained.tables.map((t) => t.name),
   );
-  dropSharedCopies(db, appId);
   if (retained.filesEnabled) {
     await options.deleteFilesPrefix(`apps/${appId}/`);
   }

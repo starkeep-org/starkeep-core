@@ -140,7 +140,7 @@ describe("what leaves the cloud", () => {
     expect(rows).toEqual([{ id: "1", title: "secret" }]);
   });
 
-  it("is nothing about a table without the mark, not even that it exists (ACCESS-1000)", async () => {
+  it("is nothing about a table without the mark, not even that it exists", async () => {
     await pg.exec(`INSERT INTO ${stored("notes")}
       (user_id, id, title, updated_at, node_id, created_by) VALUES ('${SET}', '1', 'secret', '${at()}', 'c', 'anna')`);
     const forged = JSON.stringify({ v: 1, tables: { notes: { f: "", n: [] } } });
@@ -197,7 +197,7 @@ describe("what leaves the cloud", () => {
     });
   });
 
-  it("ends no copy and judges nothing while the registry lacks the app, as during a reinstall (ACCESS-998)", async () => {
+  it("ends no copy and judges nothing while the registry lacks the app, as during a reinstall", async () => {
     await add("todos", "1", "Milk");
     const drop = () => pg.query("DELETE FROM platform.app_syncable_namespaces");
     const member = [{ id: SET, kind: "everyone" }];
@@ -267,7 +267,7 @@ describe("what leaves the cloud", () => {
 });
 
 describe("a change", () => {
-  it('of another person\'s entry is refused under "author", and the others go on (APP-DATA-983)', async () => {
+  it('of another person\'s entry is refused under "author", and the others go on', async () => {
     await add("results", "1", "42 points");
     await add("todos", "1", "Milk");
     const { answers } = await sync([
@@ -292,7 +292,7 @@ describe("a change", () => {
     expect(await rowOf("results", "2")).toMatchObject({ created_by: "ben" });
   });
 
-  it("of an admin deletes another person's entry, and changes no other field of it (APP-DATA-993)", async () => {
+  it("of an admin deletes another person's entry, and changes no other field of it", async () => {
     await add("results", "1", "42 points");
     const mixed = change("results", "1", { title: "0", deleted_at: at() });
     const { answers } = await sync([mixed], { writer: ADMIN });
@@ -421,7 +421,7 @@ describe("a change", () => {
     expect(first!["node_id"]).toBe("cloud-1");
   });
 
-  it("with a time too far ahead changes nothing and gets the cloud's time (APP-DATA-988)", async () => {
+  it("with a time too far ahead changes nothing and gets the cloud's time", async () => {
     await add("todos", "1", "Milk");
     await sync([change("todos", "1", { done: true }, at(now + 4 * MINUTE))]);
     const held = await rowOf("todos", "1");
@@ -443,7 +443,7 @@ describe("a change", () => {
     expect(answers[0]).toMatchObject({ result: "kept" });
   });
 
-  it("goes on waiting while the database fails for it alone (ACCESS-998)", async () => {
+  it("goes on waiting while the database fails for it alone", async () => {
     await add("todos", "1", "Milk");
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     before = (sql) => {
@@ -566,7 +566,7 @@ describe("the news", () => {
     }
   });
 
-  it("fails as a whole when the database fails, and leaves no transaction open (ACCESS-998)", async () => {
+  it("fails as a whole when the database fails, and leaves no transaction open", async () => {
     before = (sql) => {
       if (/from "app_data"/.test(sql)) throw new Error("the connection dropped");
     };

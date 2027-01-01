@@ -1,6 +1,7 @@
 /**
  * The cloud's half of a sync of shared entries. It judges the changes that a
- * computer sends, and answers what the computer lacks.
+ * computer sends, and answers what the computer lacks. No door of the cloud calls
+ * this module until the browser keeps a copy (STA-675).
  *
  * Nothing here trusts the computer. The person comes from the sign-in, the
  * author from the stored entry, and the tables from the app's installed version.

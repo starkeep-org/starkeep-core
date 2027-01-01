@@ -1,7 +1,6 @@
 /** `pnpm dev`: League for three people, on a stand-in for the cloud. */
 import { serveLocal } from "@starkeep/app-client/local";
 import { ALEX, KIM, SAM, startStandIn } from "./stand-in.js";
-import { STATIC_FILES } from "./static-files.js";
 
 const { cloud, leagueOf } = startStandIn();
 await cloud.serveFiles();
@@ -15,7 +14,11 @@ for (const [name, id, port] of [
   serveLocal({
     app: leagueOf(id),
     port,
-    static: STATIC_FILES,
+    static: {
+      assetsDir: new URL("../assets/", import.meta.url),
+      staticPaths: ["/_static/*"],
+      immutablePaths: [],
+    },
     onListen: ({ url }) => console.log(`${name}: ${url}`),
   });
 }

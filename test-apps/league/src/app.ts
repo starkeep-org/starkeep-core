@@ -13,13 +13,10 @@ import {
   deleteSharedEntry,
   keepSharedFile,
   listPeople,
-  listRefusedChanges,
   listSharedEntries,
   removeSharedFile,
   sharedFileLinks,
-  signedInPerson,
   startSharedFile,
-  type AppCredentials,
   type NewSharedFile,
   type SharedDataCaller,
   type SharedDataResult,
@@ -39,13 +36,6 @@ export interface SignedIn {
   caller: SharedDataCaller;
   /** A renewed session cookie, for the answer. */
   setCookie?: string;
-}
-
-/** The person of a computer is the one who signed it in. A computer without one gets refusals. */
-export async function personHere(creds?: AppCredentials): Promise<SignedIn> {
-  const caller = { userToken: null, creds };
-  const person = await signedInPerson(APP_ID, caller);
-  return { id: (person.ok && person.value) || "", caller };
 }
 
 const ORDER: Record<string, SharedEntryQuery["order"]> = {
@@ -79,8 +69,7 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
     if (!person) return Response.json({ error: "Not signed in" }, { status: 401 });
     const result = await run(person);
     const status = result.ok ? 200 : result.cloudRequired ? 501 : result.status;
-    const onComputer = person.caller.userToken === null;
-    const res = Response.json({ ...result, onComputer }, { status });
+    const res = Response.json(result, { status });
     if (person.setCookie) res.headers.append("Set-Cookie", person.setCookie);
     return res;
   }
@@ -92,22 +81,14 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
       if (!results.ok) return results;
       const todos = await allEntries("todos", caller);
       if (!todos.ok) return todos;
-      const lists = { me: id, results: results.value, todos: todos.value };
-      // A computer holds the entries alone, without the files and the names.
-      if (caller.userToken === null) {
-        const refused = await listRefusedChanges(APP_ID, caller);
-        if (!refused.ok) return refused;
-        const last = refused.value.at(-1);
-        const value = { ...lists, refused: last, people: [], names: {}, links: {} };
-        return { ok: true, value };
-      }
       const authors = [...results.value, ...todos.value].map((entry) => entry.created_by);
       const names = await namesOf(authors, caller);
       // The IDs come from the stored entries and never from the page.
       const files = todos.value.flatMap((todo) => fileOf(todo) ?? []);
       const links = await sharedFileLinks(APP_ID, files, caller);
       if (!links.ok) return links;
-      return { ok: true, value: { ...lists, links: links.value, ...names } };
+      const value = { me: id, results: results.value, todos: todos.value, links: links.value };
+      return { ok: true, value: { ...value, ...names } };
     }),
   );
 
@@ -268,7 +249,6 @@ function page(base: string): Response {
 <h1>League</h1>
 <p id="people"></p>
 <p id="status" role="status"></p>
-<p id="refused"></p>
 <section aria-labelledby="results-title">
 <h2 id="results-title">Results</h2>
 <form id="add-result"><label>Points <input name="points" type="number" step="1" required></label>

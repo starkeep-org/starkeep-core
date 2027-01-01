@@ -2,6 +2,8 @@
  * App shared data lives in the cloud. On a computer, the app client says so,
  * and the app's personal rows work as before.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   addSharedEntry,
@@ -19,33 +21,36 @@ import {
   sharedFileLinks,
   startSharedFile,
 } from "@starkeep/app-client";
-import { startLocalDataServer, type LocalDataServer } from "@starkeep/testkit";
-import { installApp, testAppManifest, type InstalledApp } from "../helpers.js";
+import { startFakeCloud, startLocalDataServer, type LocalDataServer } from "@starkeep/testkit";
+import { createFakeSharedEntries } from "@starkeep/testkit/shared-entries";
+import { eventually, installApp, testAppManifest, type InstalledApp } from "../helpers.js";
 
 const columns = [{ name: "id", type: "text", primaryKey: true, notNull: true }];
 
 let server: LocalDataServer;
 let app: InstalledApp;
 
+const base = testAppManifest();
+const MANIFEST = {
+  ...base,
+  targets: ["local", "cloud"],
+  protocolMinVersion: "1.9.0",
+  infraRequirements: {
+    ...(base.infraRequirements as Record<string, unknown>),
+    appSpecificSyncable: { tables: [{ name: "drafts", columns }] },
+    appSharedData: {
+      tables: [
+        { name: "todos", changeBy: "everyone", columns },
+        { name: "tasks", changeBy: "everyone", columns, in: "groups" },
+      ],
+      files: "everyone",
+    },
+  },
+};
+
 beforeAll(async () => {
   server = await startLocalDataServer();
-  const base = testAppManifest();
-  app = await installApp(server, {
-    ...base,
-    targets: ["local", "cloud"],
-    protocolMinVersion: "1.9.0",
-    infraRequirements: {
-      ...(base.infraRequirements as Record<string, unknown>),
-      appSpecificSyncable: { tables: [{ name: "drafts", columns }] },
-      appSharedData: {
-        tables: [
-          { name: "todos", changeBy: "everyone", columns },
-          { name: "tasks", changeBy: "everyone", columns, in: "groups" },
-        ],
-        files: "everyone",
-      },
-    },
-  });
+  app = await installApp(server, MANIFEST);
 }, 60_000);
 
 afterAll(async () => {
@@ -121,4 +126,37 @@ describe("shared entries on a computer", () => {
     const shared = await app.fetch("/app-data/db/todos");
     expect(shared.status).toBe(400);
   });
+
+  it("stay in the cloud while the app's personal rows sync (ACCESS-1273)", async () => {
+    // A cloud that would hand the entries to a computer that asks.
+    const shared = await createFakeSharedEntries();
+    const appId = MANIFEST.id as string;
+    await shared.install(appId, [{ name: "todos", changeBy: "everyone", offline: true, columns }]);
+    await shared
+      .as(appId, { personId: "kim", mayDeleteAny: false })
+      .add("todos", { id: "Zucchini" });
+    const cloud = await startFakeCloud({ sharedEntries: shared });
+    cloud.installApp(MANIFEST);
+    const signedIn = await startLocalDataServer({ config: { apiGatewayUrl: cloud.url } });
+    try {
+      const here = await installApp(signedIn, MANIFEST);
+      await here.fetch("/app-data/db/drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ row: { id: "own" } }),
+      });
+      await here.fetch("/sync/now", { method: "POST" });
+      const exchanges = () => cloud.exchangeLog.filter((one) => one.appId === appId);
+      await eventually(() => expect(exchanges().some((one) => one.inAppRows > 0)).toBe(true));
+      expect(exchanges().filter((one) => one.inSharedChanges !== null)).toEqual([]);
+      const bytes = ["data.db", "data.db-wal"].map((name) =>
+        readFileSync(join(signedIn.starkeepDir, name), "latin1"),
+      );
+      expect(bytes.join()).not.toContain("Zucchini");
+    } finally {
+      await signedIn.stop();
+      await cloud.close();
+      await shared.close();
+    }
+  }, 60_000);
 });

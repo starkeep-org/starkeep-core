@@ -1,6 +1,7 @@
 /**
  * The copy of an app's shared entries on a computer (STA-463): its tables, its
- * own record, and the changes that the cloud refused.
+ * own record, and the changes that the cloud refused. No app has a copy yet,
+ * because nothing calls this module until the browser keeps one (STA-675).
  *
  * A copy belongs to one person and one set. Its random ID tells an answer for
  * this copy from one that was under way to an earlier copy.

@@ -77,7 +77,8 @@ export function sharedEntryBytes(values: readonly unknown[]): number {
 
 // The part of a sync that carries the shared entries of one app. A computer
 // holds a copy of the entries, sends its waiting changes, and gets the cloud's
-// judgment and the news of the others.
+// judgment and the news of the others. No device sends the part until the browser
+// keeps a copy (STA-675).
 
 /** How many changes one request may hold. */
 export const SHARED_EXCHANGE_MAX_CHANGES = 100;
