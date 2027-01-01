@@ -1463,6 +1463,41 @@ Behaviors owned elsewhere:
 - A member's ended session and a return after two months: ACCESS-240 and ACCESS-245 in [users-and-access.md](users-and-access.md).
 - Offline edits kept across a change of the app's address: APP-LIFE-293 in [app-lifecycle.md](app-lifecycle.md).
 
+```gherkin
+@cloud
+Scenario: [SYNC-1251] A member whose browser cleared an app's copy finds every project again at the next visit, without the changes that waited
+  # Intent: confirmed
+  # Note: SYNC-071 states the same for the member's own rows and records.
+  Given a member's browser held the offline copy of two projects, and one changed task had not reached the cloud
+  And the browser then deleted the app's stored data to free space
+  When the member opens the app with a connection
+  Then the app shows both projects with the tasks that the cloud holds
+  And the changed task shows its value in the cloud, and the count of waiting changes is 0
+  And a change that the member makes next reaches everybody in the project
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-1252] A member in a private window uses an app with projects online as usual
+  # Intent: confirmed
+  Given a member's browser refuses offline storage, as some private windows do
+  When the member opens a todo app with a connection, adds a task to a project and loads the page again
+  Then the app shows the project with the new task
+  And the app offers no work without a connection
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-1253] A member's waiting changes survive a sign-out in a tab that still runs the app's version from before offline projects
+  # Intent: confirmed
+  # Note: The older page knows nothing of shared entries in a copy, so it cannot count them.
+  Given a member has an app open in a tab since before the update that brought projects into the offline copy
+  And the member changed a task in a newer tab without a connection, and closed the newer tab
+  When the member signs out in the older tab, and later signs in and opens the app with a connection
+  Then the people in the project find the changed task
+  And between the sign-out and the sign-in, no page of the app shows the project
+```
+
 ## When sync is interrupted
 
 ```gherkin

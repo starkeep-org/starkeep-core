@@ -1641,6 +1641,164 @@ Scenario: [APP-DATA-955] A cloud operator finds the entries of a deleted group i
   Then the cloud holds no task of "Diary"
 ```
 
+### Shared entries in a browser without a connection
+
+An app that asks for an offline copy also keeps its marked shared tables in the member's browser: the entries of all users, and the entries of the member's own groups. The browser sends the member's changes later, and the cloud judges each one by the rule of the table and the member's right at that moment. The list of groups, the people and the files need a connection for every change. The examples use a todo app whose projects are groups. What a browser may hold and when the entries leave it live in [users-and-access.md](users-and-access.md) (ACCESS-1242 to ACCESS-1250), and two changes to one entry end as APP-DATA-981 states.
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1230] A member reads and changes the tasks of every project in a browser without a connection
+  # Intent: confirmed
+  Given a member opened a todo app online in a browser, and the member can write in the projects "Trip to Boston" and "Garden"
+  And the browser has no connection
+  When the member opens the app, adds a task to "Trip to Boston", ticks a task in "Garden" and deletes a third one
+  Then the app shows both projects with the three changes
+  And after the member closes the browser and opens the app again without a connection, the app still shows them
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1231] A member's changes from a browser without a connection reach the other people in each project
+  # Intent: confirmed
+  # Note: APP-DATA-981 states the result when another person changed the same entry meanwhile.
+  Given a member added a task to "Trip to Boston" and renamed a task in "Garden" in a browser without a connection
+  When the browser connects while the app is open
+  Then the people in "Trip to Boston" find the new task at their next load, with the member as its author
+  And the people in "Garden" find the new name at their next load
+  And nobody finds a change in a project to which that person does not belong
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1232] A member sees another person's change in a browser's offline copy after <moment>
+  # Intent: confirmed
+  # Suboptimal: A page that stays in view shows the change only at the member's next step. Change notices for these entries come later.
+  Given a member has a copy of the project "Trip to Boston" in a browser with a connection
+  And another person in the project ticks the task "Book hotel"
+  When the member <step>
+  Then the app shows the tick within a few seconds, without a reload by the member
+
+  Examples:
+    | moment                  | step                                                   |
+    | opening the app         | opens the app                                          |
+    | returning to the page   | returns to the app's page from another tab or window   |
+    | a change of the member  | adds a task                                            |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1233] An app developer's app learns at once that a browser's copy does not allow a change
+  # Intent: confirmed
+  # Note: The copy checks the right and the rule that the member had at the last contact. The cloud checks both again.
+  Given an app developer's app holds a copy of a group in a browser without a connection
+  And the member <situation>
+  When the app <attempt> in the copy
+  Then the app receives a forbidden answer with the code <code>
+  And the copy shows the entry as before, and nothing waits for the cloud
+
+  Examples:
+    | situation                                                        | attempt                                | code         |
+    | can only read the group                                          | adds, changes or deletes a task        | "read-only"  |
+    | can write in the group, where another person added a comment     | changes or deletes this comment        | "not-author" |
+    | owns the group, where another person added a comment             | changes this comment                   | "not-author" |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1234] An app developer's app learns which changes the cloud refused because the member can only read a project now
+  # Intent: confirmed
+  # Note: APP-DATA-984 states the same for a rule. The entry stays on the list until the app removes it.
+  Given a member renamed a task of another person's project in a browser without a connection
+  And the project's owner set the member to reading alone meanwhile
+  When the browser connects
+  Then the app finds the change in its list of refused changes, with the project, the table, the key, the refused name, the code "read-only" and the time
+  And the app shows the task with the name that the cloud holds
+  And the member's later attempts to change the project in the copy receive the code "read-only"
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1235] A member who can write again before the browser's next contact keeps the changes
+  # Intent: confirmed
+  # Note: The browser never learns of the loss. ACCESS-1242 states what happens when the browser reaches the cloud during the loss.
+  Given a member changed a task of another person's project in a browser without a connection
+  And the project's owner took the member off the project, and then gave the member the right to write again
+  When the browser connects for the first time since
+  Then everybody in the project finds the member's change
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1236] A member who joins a project can read its older tasks in the browser without a connection after one contact
+  # Intent: confirmed
+  Given a member uses a todo app with an offline copy in a browser
+  And another person adds the member to the project "Trip to Boston", which has older tasks
+  When the member opens the app once with a connection, waits until the project shows, and then loses the connection
+  Then the app shows "Trip to Boston" with all of its tasks
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1237] An app developer's app learns that <change> needs a connection
+  # Intent: confirmed
+  Given an app developer's app holds a copy of the member's groups in a browser without a connection
+  When the app tries to <attempt>
+  Then the app receives an answer that says the cloud cannot be reached
+  And the copy shows the groups, their people and their entries as before, and nothing waits for the cloud
+
+  Examples:
+    | change                    | attempt                                                   |
+    | a new group               | create a group                                            |
+    | a change of the people    | add a person, change a person's right or remove a person  |
+    | the deletion of a group   | delete a group                                            |
+    | a file of a group         | add, open or remove a file of a group                     |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1238] An app developer's app lists the member's groups, rights and people's names from a browser's copy
+  # Intent: confirmed
+  # Note: The list is the one of the last contact.
+  Given a member owns one group, can write in a second one and can only read a third one
+  And the browser's copy reached the cloud, and the browser then lost the connection
+  When the app asks for the member's groups, and for the people of each group
+  Then the app receives the three groups, each with its id and the member's right
+  And the app receives the names of the people in each group and of the author of each entry
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1239] An app developer shows the member how many changes to shared entries still wait in the browser
+  # Intent: confirmed
+  # Note: APP-DEV-136 states the same for the member's own rows, and one count covers both.
+  Given a member changed three tasks in two projects in a browser without a connection
+  When the app reads the client's count of waiting changes
+  Then the count is 3
+  And while the cloud answers that it is too busy, the count stays 3
+  And after the cloud has answered each of the three changes, the count is 0
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1240] A member whose browser has no space left learns that a change was not kept
+  # Intent: confirmed
+  Given a member's browser holds a copy of a project with two changes that wait for the cloud
+  And the browser's storage for the app's address is full
+  When the member adds a task
+  Then the app says that the change was not kept, and does not show the task as added
+  And the app still shows the project with the two earlier changes, which reach the cloud at the next contact
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1241] A member with two tabs sees in each tab what happens to a project in the other one
+  # Intent: confirmed
+  Given a member has a todo app open in two tabs of one browser
+  When the member adds a task in the first tab, and a contact with the cloud then brings another person's task
+  Then the second tab shows both tasks without a reload
+  And after the member closes the first tab, the second tab goes on reading, changing and sending tasks
+```
+
 ### Files that all users of an app keep together
 
 An app that sets `files: "everyone"` under `infraRequirements.appSharedData` keeps shared files: files that every user of the app reaches through the app's own server. Starkeep keeps the bytes and gives each file an id, and the app stores the id in one of its shared entries. The app alone decides which of its users opens which file, because Starkeep does not know what an entry means. The app's server asks for a link that takes the bytes, confirms the file once the bytes have arrived, asks for links that open files, and removes files. The examples use a todo app that attaches files to todos. The refusals live in [users-and-access.md](users-and-access.md) (ACCESS-776 to ACCESS-779), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-780 to APP-LIFE-784).

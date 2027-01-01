@@ -2964,7 +2964,8 @@ Scenario: [ACCESS-512] An app developer's offline copy reports a refusal, and no
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > of a member who lost common data, with the key kept > is forbidden on either channel for an app that nobody chose (ACCESS-512)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
   # Note: ACCESS-244 states what happens when a cloud operator disables the member or signs the member out of all devices.
-  Given an app developer's offline-ready app holds a member's change that waits for the cloud
+  # Note: The app's own data goes on syncing, and the status is no refusal when no common record waits (ACCESS-1250).
+  Given an app developer's offline-ready app holds a member's change to a common record that waits for the cloud
   And a cloud operator cleared the member's "Common data" box in admin-web's Users section
   When the copy syncs an hour later
   Then the app receives the status "refused"
@@ -3045,6 +3046,138 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
   When the browser's copy learns the narrowed access, within fifteen minutes or at the next open
   Then the app refuses further labels that the narrowed access forbids
   And the copy keeps the earlier label, and the member still sees it
+```
+
+### Shared entries in a browser's offline copy
+
+A browser's copy may hold the entries that all users of an app keep together, and the entries of the groups to which the member belongs. Other people added many of these entries, so they leave the browser when the member loses the right to them and when the member's sign-in ends. A browser that stays without a connection learns nothing of a lost right, as ACCESS-995 states for a computer. What a member does with the entries lives in [app-data.md](app-data.md) (APP-DATA-1230 to APP-DATA-1241).
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1242] A member whom an owner took off a project finds the project gone from the browser after the next contact, and every other project as before
+  # Intent: confirmed
+  # Note: Nobody can take back what the member has seen. The app says nothing about the changes that went with the project, as for a lost app (ACCESS-994).
+  Given a member's browser holds the projects "Trip to Boston" and "Garden", and a changed task waits for the cloud in each
+  And the owner of "Trip to Boston" took the member off the project
+  When the browser reaches the cloud
+  Then the app shows nothing of "Trip to Boston", also after the browser loses the connection again
+  And the change to "Trip to Boston" reaches nobody
+  And "Garden" shows all its tasks, and its people find the member's change
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1243] An app developer's browser copy never receives an entry of a group that the member may not read
+  # Intent: confirmed
+  # Note: The rule holds for a request that a changed page builds itself and signs with the browser's own key.
+  Given an app developer's app keeps an offline copy for a member in a browser
+  When the copy asks the cloud for the entries of <group>, or sends a change to one
+  Then the answer names no such group, and brings no entry of it
+  And no entry of the group changes
+
+  Examples:
+    | group                                                         |
+    | another person's group to which the member never belonged     |
+    | a group whose owner took the member off the list              |
+    | a group that its owner deleted                                |
+    | a group of another app in which the member can write          |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1244] A member who lost an app finds its shared entries gone from the browser after the next contact
+  # Intent: confirmed
+  # Note: The member's own rows and their waiting changes stay, as ACCESS-269 states.
+  Given a member's browser holds an app's offline copy with the entries of all users, two projects and a task that waits for the cloud
+  And a cloud operator removed the app from the member's apps more than two minutes ago
+  When the browser's copy reaches the cloud
+  Then the browser holds no shared entry of the app, no project and no name of another person
+  And the waiting task reaches nobody
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1245] A member who signs out of an app leaves no entry of another person in the browser
+  # Intent: confirmed
+  # Note: ACCESS-243 states how the app asks about changes that would get lost.
+  Given a member's browser holds the offline copy of a project with tasks of other people
+  And <waiting>
+  When the member signs out of the app, <how>
+  Then the browser holds <left>
+  And after the same member signs in again with a connection, the app shows the project with <after>
+
+  Examples:
+    | waiting                                         | how                                                       | left                                             | after                                                |
+    | no change waits for the cloud                   | with or without a connection                              | nothing of the project                           | all of its tasks                                     |
+    | a changed task waits for the cloud              | with a connection                                         | nothing of the project                           | all of its tasks and the change                      |
+    | a changed task waits, without a connection      | and agrees to lose the change                             | nothing of the project                           | all of its tasks, without the change                 |
+    | a changed task waits, without a connection      | and keeps the change for the next sign-in                 | the changed task alone, which no page of the app shows | all of its tasks and the change, which then reaches everybody |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1246] A second person who signs in to an app in the same browser sees none of the first person's projects
+  # Intent: confirmed
+  # Note: ACCESS-257 states the same for a member's own rows.
+  Given a first person used a todo app with an offline copy in a browser, and can read the project "Trip to Boston"
+  And the first person signed out without a connection and kept a changed task for the next sign-in
+  When a member who does not belong to "Trip to Boston" signs in to the app in the same browser
+  Then the app shows the member's own projects alone, with and without a connection
+  And the first person's change goes out under no other name, and reaches the project after the first person signs in again
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1247] A member whose sign-in ended finds no project in the browser until the next sign-in, and keeps every waiting change
+  # Intent: confirmed
+  # Note: The browser cannot tell a session that ran out from one that a cloud operator ended, so both close the entries. A browser without a connection learns of neither.
+  Given a member's browser holds the offline copy of a project, and a changed task waits for the cloud
+  And a cloud operator signed the member out of all devices, or the member's session for the app ran out
+  When the browser's copy reaches the cloud and learns that nobody is signed in
+  Then the app shows no project, and asks the member to sign in
+  And after the same member signs in again, the app shows the project, and its people find the change
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1248] A member keeps every project and every waiting change in the browser while the cloud cannot answer
+  # Intent: confirmed
+  # Note: ACCESS-998 states the same for a computer.
+  Given a member's browser holds the copies of two projects, and a renamed task waits for the cloud
+  And <failure>
+  When the browser's copy tries to sync
+  Then the app still shows both projects and the new name
+  And after the cloud answers again, the people in the project find the new name
+
+  Examples:
+    | failure                                                       |
+    | the cloud answers that it is too busy                         |
+    | the cloud cannot read the list of the member's groups         |
+    | the cloud cannot read which apps the member may use           |
+    | the connection drops in the middle of the answer              |
+    | a cloud operator is installing the app in the cloud again     |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1249] An app developer's shared table without the mark for offline copies never reaches a browser's copy
+  # Intent: confirmed
+  Given an app developer's app keeps "tasks" and "drafts" in groups, and marks "tasks" alone for offline copies
+  When the app's offline copy syncs in the browser of a member who can read both
+  Then the copy holds the tasks of the member's groups and no entry of "drafts"
+  And a request for "drafts" goes to the cloud, and fails without a connection
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1250] A member without common data keeps an app's own data offline in a browser as everybody else does
+  # Intent: confirmed
+  # Note: ACCESS-512 states what happens to a changed common record of a member who lost common data.
+  Given a member's account may use a todo app and has no common data
+  And the member changed a todo in the app's offline copy without a connection
+  When the browser connects
+  Then the app reports that the copy is ready for offline use, and no refusal
+  And the todo reaches the member's other browsers, and the count of waiting changes is 0
 ```
 
 ## Change notices
@@ -3491,12 +3624,12 @@ Scenario Outline: [ACCESS-634] An app developer's app gets a not-found answer fo
 @cloud @local @mobile
 Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything except the app's own signed-in page in the cloud and the member's computers
   # Intent: confirmed
-  # Suboptimal: Phones, offline copies, jobs and outside clients gain access in later versions.
+  # Suboptimal: Phones, jobs and outside clients gain access in later versions.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a group of an app > answers no door but the app's server, also with the mark (ACCESS-635)"
   # Test: packages/storage-aurora-dsql/__tests__/integration/shared-exchange.test.ts › "what leaves the cloud > is nothing about a group, whatever a changed program asks for (ACCESS-635)"
-  # Note: ACCESS-994 to ACCESS-1000 and ACCESS-1014 state what a member's computer may keep.
+  # Note: ACCESS-994 to ACCESS-1000 and ACCESS-1014 state what a member's computer may keep, and ACCESS-1242 to ACCESS-1249 what a browser's offline copy may keep.
   Given an app developer's app keeps shared entries that a member may read, for all users and in a group that the member owns
   When <caller> asks for the shared entries or the group, or tries to change one
   Then the answer refuses the caller or says that no such address exists
@@ -3505,7 +3638,7 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
   Examples:
     | caller                                                |
     | the member's phone app                                |
-    | an offline copy in the member's browser               |
+    | a browser's offline copy, for a table without the mark |
     | a scheduled job that runs for the member              |
     | an outside client with the member's consent           |
     | a visitor who holds one of the member's public links  |

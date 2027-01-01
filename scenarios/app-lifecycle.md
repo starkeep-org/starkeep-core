@@ -575,6 +575,25 @@ Scenario: [APP-LIFE-192] A cloud operator who cancels a cloud install's consent 
   And the app's web tile still reads Not installed
 ```
 
+```gherkin
+@cloud
+Scenario Outline: [APP-LIFE-1254] A cloud operator reads before a cloud install which shared tables each user's browser may keep
+  # Intent: confirmed
+  # Note: The terminal install prints the same lines. An update that marks one more table asks again, as APP-LIFE-641 says for a rule.
+  Given an app's manifest asks for an offline copy, and declares "labels" for all users, "tasks" in groups, and "drafts" in groups
+  And the manifest marks "labels" and "tasks" alone for offline copies
+  And the app gets <address>
+  When the cloud operator starts the app's cloud install
+  Then the consent says that the browser of each user keeps a copy of "labels", and of "tasks" in that user's groups, so the app works offline
+  And the consent says no such thing about "drafts"
+  And the consent <shared line>
+
+  Examples:
+    | address                       | shared line                                                                                                  |
+    | an address of its own         | says nothing about other apps                                                                                |
+    | the cloud's shared address    | says that other apps on the shared address can read this copy, with the entries that other people added       |
+```
+
 ### The approved manifest is the one installed
 
 ```gherkin
@@ -1940,6 +1959,18 @@ Scenario: [APP-LIFE-1003] A member's computer deletes its copy of a shared table
   When the computer reaches the cloud
   Then the app on the computer shows no todo and says that the todos need the app in the cloud
   And every todo that had reached the cloud is still there
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-1257] A member's browser deletes its copy of a shared table after an update takes the table's mark away
+  # Intent: confirmed
+  # Note: APP-LIFE-1003 states the same for a computer.
+  Given a member's browser holds the offline copy of an app's shared tables "tasks" and "labels"
+  And a cloud operator updated the app to a version whose manifest marks "tasks" alone
+  When the member opens the app with a connection
+  Then the browser holds no entry of "labels", and the app still shows the tasks without a connection
+  And the app reads "labels" from the cloud while the browser has a connection
 ```
 
 ### The upgrade script
@@ -3658,6 +3689,30 @@ Scenario: [APP-LIFE-343] A cloud operator whose platform update cannot check an 
   When the cloud operator updates the platform from this computer
   Then the output says "dice stays on the shared address until `starkeep update dice --cloud` checks its code."
   And "dice" keeps answering at "https://cloud.example.com/apps/dice/"
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-1255] A cloud operator who moves an app with offline projects to the shared address learns first that other apps can read other people's entries there
+  # Intent: confirmed
+  # Note: APP-LIFE-312 states the question for an app without shared tables in the copy.
+  Given an app has its own address, and its offline copy keeps the entries of the member's groups
+  When the cloud operator chooses "Use shared address" for the app
+  Then the dashboard or the command says that other apps on the shared address can read members' offline copies, with the entries that other people added
+  And the app moves only after the cloud operator agrees
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-1256] A member's offline changes to a project reach its people after the app moved to another address
+  # Intent: confirmed
+  # Note: APP-LIFE-293 and APP-LIFE-317 state the 30 days and what happens after them.
+  Given a member changed a task of a project in an app's offline copy without a connection
+  And the cloud operator moved the app to another address ten days ago
+  When the member opens the old address with a connection
+  Then the people in the project find the change
+  And the browser lands on the new address, where the app shows the project
+  And the browser keeps no entry of the project on the old address
 ```
 
 ### The account's apps after a cloud install
