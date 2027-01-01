@@ -72,6 +72,11 @@ sign-out                      pass                        quick
 sign-out-two-syncs            pass                        quick
 sign-out-access               pass                        quick
 sign-out-author               pass                        quick
+common                        pass                        quick
+common-two-syncs              pass                        quick
+common-access                 pass                        quick
+common-author                 pass                        quick
+common-world                  pass                        quick
 deleted                       pass                        quick
 deleted-keys                  pass                        quick
 deleted-fields                pass                        quick
@@ -86,6 +91,7 @@ later-many                    pass                        quick
 later-no-room                 pass                        quick
 deleted-world                 pass                        slow
 settle-sign-out               pass                        quick
+settle-common                 pass                        quick
 settle-deleted                pass                        quick
 settle-later                  pass                        quick
 finding-late-addition         NoDeletedEntryReturns       quick
@@ -97,6 +103,9 @@ mutant-random-id              ReloadsOnce                 quick
 mutant-drop-first             ShowsTheTruth               quick
 mutant-sign-out-drops-waiting NoWaitingLost               quick
 mutant-sign-out-leaves        ClosedCopyIsEmpty           quick
+mutant-common-ignored         NoCopyWithoutCommonData     quick
+mutant-common-drops-waiting   NoWaitingLost               quick
+mutant-common-keeps-id        NoCopyWithoutCommonData     quick
 mutant-late-fills             ClosedCopyIsEmpty           quick
 mutant-later-first            SyncBringsAll               quick
 mutant-later-ends             SyncBringsAll               quick

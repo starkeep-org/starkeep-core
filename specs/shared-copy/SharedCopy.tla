@@ -43,6 +43,7 @@ CONSTANTS
   MaxRestarts,   \* restarts of a computer
   MaxDeletes,    \* deletions of the app's cloud data, each within a reinstall
   MaxSignOuts,   \* ends of a sign-in, by the person or by a refused renewal
+  MaxCommon,     \* how often a person's account loses common data or gets it back
   NewWrites,     \* the numbers of the writes with a field that the cloud knows only after its update
   Mut            \* the rule that a failing model takes out, or "none"
 
@@ -80,7 +81,8 @@ VARIABLES
   job,    \* the sync request that each container answers
   world,  \* [allowed, marked, reg]: who may use the app, which tables have a copy, and whether the registry has the app.
           \* [data, renewed]: the ID of the stored data, and whether this reinstall gave it. [knows]: the cloud's version
-          \* has the later field. [signed]: whether each computer has a sign-in
+          \* has the later field. [signed]: whether each computer has a sign-in. [common]: whether its person's account
+          \* has common data
   copy,   \* each computer's copy
   dclk,   \* each computer's clock
   slot,   \* each sync of each computer
@@ -123,10 +125,12 @@ NoAns == [kind |-> "none"]
 \* what the last answer said, and also stands for a question without an answer.
 \* `bad` says that the shared part failed. `goal` and `gw` hold what the sync met
 \* at its start. `tried` holds the entries whose change the cloud put off in this
-\* sync.
+\* sync. `old` says that the copy closed since the request, because the account
+\* had no common data. No code knows it.
 Idle  == [st |-> "idle", own |-> 0, id |-> 0, mark |-> NoMark, chg |-> <<>>,
           asked |-> {}, rest |-> FALSE, more |-> FALSE, bad |-> FALSE,
-          ans |-> NoAns, goal |-> [k \in Keys |-> 0], gw |-> {}, tried |-> {}]
+          ans |-> NoAns, goal |-> [k \in Keys |-> 0], gw |-> {}, tried |-> {},
+          old |-> FALSE]
 NoTx  == [on |-> FALSE]
 NoJob == [on |-> FALSE]
 NoReq == [on |-> FALSE]
@@ -139,14 +143,14 @@ Init ==
   /\ job = [c \in Cont |-> NoJob]
   /\ world = [allowed |-> [d \in Comp |-> TRUE], marked |-> Tables, reg |-> TRUE,
               data |-> 1, renewed |-> FALSE, knows |-> NewWrites = {},
-              signed |-> [d \in Comp |-> TRUE]]
+              signed |-> [d \in Comp |-> TRUE], common |-> [d \in Comp |-> TRUE]]
   /\ copy = [d \in Comp |-> NewCopy(1, FALSE)]
   /\ dclk = [d \in Comp |-> 0]
   /\ slot = [d \in Comp |-> [s \in Sess |-> Idle]]
   /\ due = [d \in Comp |-> TRUE]
   /\ late = [d \in Comp |-> NoReq]
   /\ cnt = [w |-> 0, browser |-> 0, fails |-> 0, access |-> 0, marks |-> 0,
-            reg |-> 0, updates |-> 0, restarts |-> 0, deletes |-> 0, outs |-> 0]
+            reg |-> 0, updates |-> 0, restarts |-> 0, deletes |-> 0, outs |-> 0, common |-> 0]
   /\ g = [who  |-> [v \in Vals |-> <<0, 0>>],        \* the computer and the key of a value
           res  |-> [v \in Vals |-> "none"],          \* what the cloud decided
           gone |-> {},                               \* replaced by the person, or lost with the app or the table
@@ -157,6 +161,7 @@ Init ==
           extra |-> FALSE,                           \* a sync went on for a later write alone
           put  |-> [d \in Comp |-> FALSE],           \* the last sync ended with a change that the cloud put off
           lost |-> [d \in Comp |-> FALSE],           \* the last answer refused the app
+          shut |-> [d \in Comp |-> FALSE],           \* the cloud's last word was that the account has no common data
           del  |-> {},                               \* the values that left with deleted data
           back |-> FALSE,                            \* one of them came back, and no computer had it as a new entry that waits
           gen  |-> [d \in Comp |-> [t \in Tables |-> 0]], \* the data that the copy's entries really come from
@@ -179,6 +184,12 @@ FlipAccess(d) ==
   /\ cnt.access < MaxAccess
   /\ world' = [world EXCEPT !.allowed[d] = ~@]
   /\ cnt' = [cnt EXCEPT !.access = @ + 1]
+  /\ UNCHANGED <<now, cloud, cclk, tx, job, copy, dclk, slot, due, late, g>>
+
+FlipCommon(d) ==
+  /\ cnt.common < MaxCommon
+  /\ world' = [world EXCEPT !.common[d] = ~@]
+  /\ cnt' = [cnt EXCEPT !.common = @ + 1]
   /\ UNCHANGED <<now, cloud, cclk, tx, job, copy, dclk, slot, due, late, g>>
 
 FlipMark(t) ==
@@ -352,7 +363,7 @@ Request(cp, own, goal, gw, tried) ==
   [st |-> "sent", own |-> own, id |-> cp.id, mark |-> cp.mark, chg |-> chg,
    asked |-> WaitingVals(cp), rest |-> Cardinality(Waiting(cp)) > Len(chg),
    more |-> FALSE, bad |-> FALSE, ans |-> NoAns, goal |-> goal, gw |-> gw,
-   tried |-> tried]
+   tried |-> tried, old |-> FALSE]
 
 \* A request for own rows alone. It keeps what the last answer said.
 Alone(sl, own, more) == [sl EXCEPT !.st = "own", !.own = own, !.more = more,
@@ -448,23 +459,28 @@ Restart(d) ==
 Reply(d, s, ans) ==
   slot' = IF s = 0 THEN slot ELSE [slot EXCEPT ![d][s].st = "done", ![d][s].ans = ans]
 
-\* A container takes a request, and reads whether the person may use the app.
+\* A container takes a request, and reads whether the person may use the app. The
+\* door for computers asks for common data first.
 Arrive(c, d, s) ==
   LET from == IF s = 0 THEN late[d] ELSE slot[d][s]
-      no   == ~world.allowed[d]
+      none == ~world.common[d]
+      no   == ~none /\ ~world.allowed[d]
       stale == Mut = "staleRefusal" /\ cnt.access > 0
       tabs == IF world.reg THEN world.marked ELSE {}
   IN /\ ~tx[c].on /\ ~job[c].on
      /\ IF s = 0 THEN late[d].on ELSE slot[d][s].st = "sent"
      /\ late' = IF s = 0 THEN [late EXCEPT ![d] = NoReq] ELSE late
-     /\ \/ /\ no \/ stale
+     /\ \/ /\ none
+           /\ Reply(d, s, [kind |-> "noCommon"])
+           /\ UNCHANGED job
+        \/ /\ no \/ stale
            /\ Reply(d, s, [kind |-> "refused", true |-> no])
            /\ UNCHANGED job
-        \/ /\ ~no
+        \/ /\ ~no /\ ~none
            /\ ~world.reg /\ from.chg # <<>>
            /\ Reply(d, s, [kind |-> "silent"])
            /\ UNCHANGED job
-        \/ /\ ~no
+        \/ /\ ~no /\ ~none
            /\ world.reg \/ from.chg = <<>>
            /\ job' = [job EXCEPT ![c] =
                 [on |-> TRUE, d |-> d, s |-> s, i |-> 1, mark |-> from.mark, chg |-> from.chg,
@@ -687,13 +703,46 @@ Overtaken(cp, sl) == ~cp.mark.nul /\ cp.mark # sl.mark
 \* request. The person loses what waits in the copy that did.
 LandRefusal(d, s) ==
   LET sl == slot[d][s]
-      mine == sl.ans.true /\ sl.id = copy[d].id
+      \* The same copy has another ID after it closed.
+      mine == sl.ans.true /\ (sl.id = copy[d].id \/ (sl.old /\ ~world.allowed[d]))
   IN /\ sl.ans.kind = "refused" /\ world.signed[d]
      /\ slot' = [slot EXCEPT ![d][s] = Idle]
      /\ due' = [due EXCEPT ![d] = TRUE]
      /\ IF copy[d].no \/ Mut = "refusalIgnored" THEN UNCHANGED copy ELSE Removed(d, TRUE)
-     /\ g' = [g EXCEPT !.lost[d] = TRUE,
+     /\ g' = [g EXCEPT !.lost[d] = TRUE, !.shut[d] = FALSE,
                        !.gone = IF mine THEN @ \cup ValsOf(d, Tables) ELSE @]
+
+\* The account has no common data. A copy in which nothing waits goes, as at the
+\* end of a sign-in. Another one closes, and its next request asks for every entry.
+\* The new ID shuts out an answer to an earlier request.
+CommonGone(d) ==
+  LET cp   == copy[d]
+      goes == Waiting(cp) = {} \/ Mut = "commonDropsWaiting"
+  IN IF Mut = "commonIgnored" THEN UNCHANGED copy /\ g' = [g EXCEPT !.shut[d] = TRUE]
+     ELSE IF goes
+       THEN /\ Removed(d, FALSE)
+            /\ g' = [g EXCEPT !.shut[d] = TRUE, !.lost[d] = FALSE, !.gone = @ \cup cp.refs,
+                              !.gen[d] = [t \in Tables |-> 0]]
+     ELSE /\ copy' = [copy EXCEPT ![d] = [cp EXCEPT !.mark = NoMark, !.open = {},
+                        !.id = IF Mut = "commonKeepsId" THEN @ ELSE FreshId(d)]]
+          /\ g' = [g EXCEPT !.shut[d] = TRUE]
+
+\* No sync of the computer owes anything after that.
+Forgiven(d) == [s \in Sess |-> [slot[d][s] EXCEPT !.goal = [k \in Keys |-> 0], !.gw = {}, !.old = TRUE]]
+
+LandNoCommon(d, s) ==
+  /\ slot[d][s].ans.kind = "noCommon" /\ world.signed[d]
+  /\ CommonGone(d)
+  /\ slot' = [slot EXCEPT ![d] = [Forgiven(d) EXCEPT ![s] = Idle]]
+  /\ due' = [due EXCEPT ![d] = TRUE]
+
+\* The cloud gave the same answer to the sync of another app on the computer.
+OtherAppRefused(d) ==
+  /\ ~world.common[d] /\ world.signed[d] /\ ~g.shut[d]
+  /\ CommonGone(d)
+  /\ slot' = [slot EXCEPT ![d] = Forgiven(d)]
+  /\ due' = [due EXCEPT ![d] = TRUE]
+  /\ UNCHANGED <<now, cloud, cclk, tx, job, world, dclk, late, cnt>>
 
 LandAnswer(d, s) ==
   LET sl  == slot[d][s]
@@ -741,6 +790,7 @@ LandAnswer(d, s) ==
                                    /\ g.who[v][2] \notin tried
       ghosts(next) ==
         [g EXCEPT !.gone = gone, !.lost[d] = IF over THEN @ ELSE FALSE,
+                  !.shut[d] = @ /\ (over \/ sl.old),
                   !.short = @ \/ (next = Idle /\ ((~later /\ lacks) \/ untried)),
                   !.gen[d] = IF over THEN @ ELSE [t \in Tables |-> IF t \in a.tabs THEN a.gen ELSE 0],
                   !.reloads = @ \/ /\ ~over
@@ -799,7 +849,7 @@ LandClosed(d, s) ==
 
 Land(d, s) ==
   /\ slot[d][s].st = "done"
-  /\ \/ LandRefusal(d, s) \/ LandAnswer(d, s) \/ LandNoTable(d, s)
+  /\ \/ LandRefusal(d, s) \/ LandNoCommon(d, s) \/ LandAnswer(d, s) \/ LandNoTable(d, s)
      \/ LandNothing(d, s) \/ LandOvertaken(d, s) \/ LandError(d, s)
      \/ LandClosed(d, s)
   /\ UNCHANGED <<now, cloud, cclk, tx, job, world, dclk, late, cnt>>
@@ -838,6 +888,7 @@ Next ==
   \/ StartReinstall \/ EndReinstall \/ RenewData \/ DropTables \/ UpdateCloud
   \/ \E d \in Comp : EndSignIn(d) \/ SignIn(d)
   \/ \E t \in Tables : FlipMark(t)
+  \/ \E d \in Comp : FlipCommon(d) \/ OtherAppRefused(d)
   \/ \E d \in Comp : FlipAccess(d) \/ UpdateApp(d) \/ Restart(d)
   \/ \E d \in Comp, k \in Keys, f \in Fields : WriteHere(d, k, f)
   \/ \E c \in Cont, k \in Keys, f \in Fields : BrowserBegins(c, k, f)
@@ -936,6 +987,13 @@ ClosedCopyIsEmpty ==
   \A d \in Comp : ~world.signed[d] /\ Waiting(copy[d]) = {} =>
     copy[d].refs = {} /\ \A k \in Keys : ~copy[d].e[k].has
 
+\* After the cloud said that the account has no common data, the copy is closed
+\* until an answer to a later request, and holds nothing unless a change waits.
+NoCopyWithoutCommonData ==
+  \A d \in Comp : g.shut[d] =>
+    /\ copy[d].open = {}
+    /\ Waiting(copy[d]) = {} => copy[d].refs = {} /\ \A k \in Keys : ~copy[d].e[k].has
+
 \* A sync that ends brings everything that the cloud held, and sends everything
 \* that waited, at its start. A change that the cloud could not judge is left out.
 SyncBringsAll == ~g.short
@@ -977,7 +1035,7 @@ EntriesTravel ==
 Settled ==
   \A d \in Comp, k \in Keys :
     LET e == copy[d].e[k] IN
-    IF ~world.signed[d] THEN Waiting(copy[d]) = {} => ~e.has
+    IF ~world.signed[d] \/ ~world.common[d] THEN Waiting(copy[d]) = {} => ~e.has
     ELSE IF world.allowed[d] /\ TableOf(k) \in world.marked
     THEN /\ e.w = {}
          /\ e.has = (cloud[k].at # 0)
