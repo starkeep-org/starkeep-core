@@ -598,6 +598,9 @@ importers:
       '@starkeep/aws-bootstrap':
         specifier: workspace:*
         version: link:../aws-bootstrap
+      '@starkeep/storage-aurora-dsql':
+        specifier: workspace:*
+        version: link:../storage-aurora-dsql
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2

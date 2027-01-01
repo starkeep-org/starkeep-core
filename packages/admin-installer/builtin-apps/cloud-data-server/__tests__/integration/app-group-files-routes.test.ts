@@ -22,6 +22,10 @@ import {
   DELETE_GROUPS_OF_ONE_PERSON,
   GROUPS_TO_EMPTY,
 } from "../../../../src/groups-of-one-person.js";
+import {
+  countFilesOfPersonsGroups,
+  removeFilesOfPersonsGroups,
+} from "../../../../scripts/files-of-deleted-groups.js";
 import { sharedFileKey } from "../../src/app-shared-files.js";
 import { removeFilesOfDeletedGroups } from "../../src/deleted-group-files.js";
 import { setFilesSessionPolicy } from "../../src/view-session.js";
@@ -350,11 +354,13 @@ describe("the files of a person whose account is gone", () => {
 });
 
 describe("the groups of a person whose account is gone", () => {
-  /** What `clear-user-cloud-data.ts` does with the groups and the lists. */
+  /** What `clear-user-cloud-data.ts` does with the groups, the lists and the files. */
+  let marked = 0;
   async function clearAccount(who: Person) {
     const { rows } = await cloud.database.query<{ n: number }>(COUNT_GROUPS_OF_ONE_PERSON, [who]);
     await cloud.database.query(`DELETE FROM platform.app_group_members WHERE user_id = $1`, [who]);
     await cloud.database.query(DELETE_GROUPS_OF_ONE_PERSON, [who, Date.now()]);
+    marked = await removeFilesOfPersonsGroups(client, who);
     await cloud.allow(who, []);
     return rows[0]!.n;
   }
@@ -375,6 +381,86 @@ describe("the groups of a person whose account is gone", () => {
       expect(await open(who, TRIP, inTrip), who).toBe(SKETCH);
       expect(await open(who, TRIP, added), who).toBe("a new picture");
     }
+  });
+
+  /** The groups with files that take room, over both apps. */
+  const withFiles = async () => {
+    const { rows } = await everything();
+    return Object.entries(rows)
+      .flatMap(([app, files]) =>
+        (files as { user_id: string; removed_at: unknown }[])
+          .filter((file) => file.removed_at === null)
+          .map((file) => `${app} ${file.user_id}`),
+      )
+      .sort();
+  };
+
+  it("lose their files to the app's next uploads, although the script may delete none (ACCESS-1190)", async () => {
+    // Nora's deleted group still has a file, because the mark failed at its deletion.
+    const noras = id(8);
+    for (const group of [DIARY, noras]) done(await ask("nora", "POST", "/groups", { id: group }));
+    done(await ask("nora", "POST", "/groups", { id: GARDEN }, GROUPS_ALONE));
+    const inGarden = [await attach("olga", GARDEN), await attach("olga", GARDEN)];
+    const unconfirmed = await start("olga", GARDEN);
+    await upload(unconfirmed);
+    const inTrip = await attach("olga", TRIP);
+    const inDiary = await attach("nora", DIARY);
+    const inOtherApp = await attach("nora", GARDEN, SKETCH, GROUPS_ALONE);
+    await attach("nora", noras);
+    await cloud.database.query(`UPDATE platform.app_groups SET deleted_at_ms = 1 WHERE id = $1`, [
+      noras,
+    ]);
+    const before = new Map(cloud.s3.bucket);
+
+    expect(await countFilesOfPersonsGroups(client, "olga")).toBe(3);
+    expect(await clearAccount("olga")).toBe(1);
+    expect(marked).toBe(3);
+    expect(await withFiles()).toEqual(
+      [
+        `${BOTH} ${TRIP}`,
+        `${BOTH} ${DIARY}`,
+        `${BOTH} ${noras}`,
+        `${GROUPS_ALONE} ${GARDEN}`,
+      ].sort(),
+    );
+    // The storage refuses the script, so every byte is still there.
+    expect(cloud.s3.bucket).toEqual(before);
+    expect(await countFilesOfPersonsGroups(client, "olga")).toBe(0);
+
+    await wait(121);
+    await attach("will", TRIP, "a new picture");
+    const keys = [...cloud.s3.bucket.keys()];
+    expect(keys.filter((key) => key.startsWith(`apps/${BOTH}/${GARDEN}/`))).toEqual([]);
+    for (const file of [...inGarden, unconfirmed.id]) expect(keys.join()).not.toContain(file);
+    expect(await open("will", TRIP, inTrip)).toBe(SKETCH);
+    expect(await open("nora", DIARY, inDiary)).toBe(SKETCH);
+    expect(await open("nora", GARDEN, inOtherApp, GROUPS_ALONE)).toBe(SKETCH);
+    expect(keys.filter((key) => key.includes(noras))).toHaveLength(1);
+  });
+
+  it("lose all files of a large group, and a second run finishes a first one", async () => {
+    await cloud.database.query(
+      `INSERT INTO ${FILES} (user_id, id, mime_type, size_bytes, content_hash, created_by, created_at, kept_at)
+       SELECT $1, 'f' || n, 'image/png', 1, 'h', 'olga', now(), now() FROM generate_series(1, 12500) AS n`,
+      [GARDEN],
+    );
+    // A group that is not deleted loses nothing, even when the list of the preview names it.
+    expect(await countFilesOfPersonsGroups(client, "olga")).toBe(12500);
+    expect(await removeFilesOfPersonsGroups(client, "olga")).toBe(0);
+    let updates = 0;
+    const stopping = {
+      query: async (text: string, values?: unknown[]) => {
+        if (/^update/i.test(text) && ++updates > 2) throw new Error("the connection is gone");
+        return client.query(text, values);
+      },
+    };
+    await cloud.database.query(DELETE_GROUPS_OF_ONE_PERSON, ["olga", Date.now()]);
+    await expect(removeFilesOfPersonsGroups(stopping, "olga")).rejects.toThrow(
+      "connection is gone",
+    );
+    expect(await countFilesOfPersonsGroups(client, "olga")).toBe(10500);
+    expect(await removeFilesOfPersonsGroups(client, "olga")).toBe(10500);
+    expect(await withFiles()).toEqual([]);
   });
 
   it("go for this person alone, whatever right somebody else has", async () => {
