@@ -104,6 +104,8 @@ export class FakeLds {
   /** False: the data server is stopped, so every request is refused. */
   running = true;
   cloud: CloudState = "none";
+  /** True: `/sync/status` fails, as on a data server that stops between two requests. */
+  statusFails = false;
   local: FakeRecord[] = [];
   cloudRecords: FakeRecord[] = [];
   shares: FakeShare[] = [];
@@ -140,6 +142,7 @@ export class FakeLds {
       );
     }
     if (path === "/sync/status" && method === "GET") {
+      if (this.statusFails) return Response.json({ error: "stopping" }, { status: 500 });
       return Response.json(
         this.cloud === "none"
           ? {}

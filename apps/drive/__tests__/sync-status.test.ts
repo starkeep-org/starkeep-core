@@ -39,6 +39,10 @@ describe("syncStatus", () => {
     expect(syncStatus(local, answer)).toBe("local-only");
   });
 
+  it("is unknown without a cloud for a file that this computer does not hold either (DRIVE-1151)", () => {
+    expect(syncStatus(here(false), { kind: "no-cloud" })).toBe("unknown");
+  });
+
   it("is not-in-cloud-yet for a file that another device still has to upload", () => {
     expect(syncStatus(here(false), cloud({ state: "awaiting-upload" }))).toBe("not-in-cloud-yet");
     expect(syncStatus(null, cloud({ state: "awaiting-upload" }))).toBe("not-in-cloud-yet");

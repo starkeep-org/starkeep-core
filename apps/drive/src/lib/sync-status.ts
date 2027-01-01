@@ -21,7 +21,10 @@ export type CloudAnswer =
   | { kind: "no-cloud" };
 
 export function syncStatus(local: DriveRecord | null, cloud: CloudAnswer): SyncStatus {
-  if (cloud.kind === "no-cloud") return "local-only";
+  // A file that left this computer may be in a cloud that the account no longer reaches.
+  if (cloud.kind === "no-cloud") {
+    return (local?.availability?.state ?? "instant") === "instant" ? "local-only" : "unknown";
+  }
   if (cloud.kind === "no-answer") return "unknown";
   if (!cloud.record) return "local-only";
 

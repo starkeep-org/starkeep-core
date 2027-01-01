@@ -841,6 +841,28 @@ describe("against Drive's own routes and a fake data server", () => {
     }
   });
 
+  it("does not say Local only on a file that left this computer before common data went (DRIVE-1151)", async () => {
+    writeCloudConfig();
+    lds.cloud = "no-common-data";
+    fileOnBothSides("holiday.mp4");
+    fileOnBothSides("report.pdf");
+    lds.bytesHere.delete("rec-holiday.mp4");
+    render(<DrivePage />);
+    expect(await syncColumn("holiday.mp4")).toBe("Unknown");
+    expect(await syncColumn("report.pdf")).toBe("Local only");
+  });
+
+  it("does not take a data server that gives no answer for an account without common data", async () => {
+    writeCloudConfig();
+    lds.cloud = "no-common-data";
+    lds.statusFails = true;
+    fileOnBothSides("report.pdf");
+    render(<DrivePage />);
+    expect(await syncColumn("report.pdf")).toBe("Unknown");
+    expect(pageText()).toContain("cloud view unavailable");
+    expect(pageText()).not.toContain("Files on this computer stay here.");
+  });
+
   it("never says Synced on a file whose upload has not finished, and says it once the upload has (DRIVE-077)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

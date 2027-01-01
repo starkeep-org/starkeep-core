@@ -453,6 +453,18 @@ Scenario: [DRIVE-1145] A member whose account has no common data reads in Drive 
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [DRIVE-1151] A member who lost common data reads "Unknown" on a file whose bytes had left the computer
+  # Intent: confirmed
+  Given the member's library holds "holiday.mp4", and the computer freed its space while the account had common data
+  And the library holds "report.pdf" with its bytes on the computer
+  And a cloud operator took the account's common data away
+  When the member opens Drive on the computer
+  Then the row for "holiday.mp4" shows "Unknown" rather than "Local only"
+  And the row for "report.pdf" shows "Local only"
+```
+
+```gherkin
 @local
 Scenario: [DRIVE-029] A member with no cloud sees no warning about the cloud
   # Intent: unclear
