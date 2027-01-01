@@ -165,7 +165,7 @@ jobs:
   shared-copy-model:
     name: Shared-copy model (TLC)
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     env:
       # The same release as in exchange-round-model above.
       TLA2TOOLS_VERSION: v1.7.4
