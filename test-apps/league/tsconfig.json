@@ -1,4 +1,5 @@
 {
   "extends": "../probe/tsconfig.json",
-  "include": ["src/**/*.ts", "__tests__/**/*.ts"]
+  "compilerOptions": { "allowJs": true, "types": ["node", "vite/client"] },
+  "include": ["src/**/*.ts", "page/**/*.ts", "__tests__/**/*.ts"]
 }

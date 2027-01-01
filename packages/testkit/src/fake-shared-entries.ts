@@ -8,7 +8,11 @@
  * cloud's part.
  */
 import { PGlite } from "@electric-sql/pglite";
-import { createAppSpecificFactory, type DeclaredSharedTable } from "@starkeep/common-data-api";
+import {
+  answerRowRequest,
+  createAppSpecificFactory,
+  type DeclaredSharedTable,
+} from "@starkeep/common-data-api";
 import {
   EVERYONE_SET_ID,
   createHLCClock,
@@ -118,6 +122,9 @@ export async function createFakeSharedEntries() {
       };
       type Entries = Awaited<ReturnType<typeof entries>>;
       return {
+        /** Answers one request about a table, as the cloud's address of the table does. */
+        answer: (table: string, request: Parameters<typeof answerRowRequest>[2]) =>
+          oneByOne(async () => answerRowRequest(await entries(), table, request)),
         list: (table: string) =>
           oneByOne(async () => {
             const result = await (await entries()).query(table, {});

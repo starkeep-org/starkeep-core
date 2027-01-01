@@ -1,6 +1,10 @@
 /**
- * League, the fixture app for app shared data: the page, the sign-in, and the
- * routes that pass the page's requests on to `@starkeep/app-client`.
+ * League, the fixture app for app shared data: the sign-in, the data proxy for a
+ * page without a copy, and the routes of League's own server.
+ *
+ * The page reads and changes the browser's copy of the entries and asks the server
+ * only about files. The routes for entries show how a server makes the same calls,
+ * for an app without a copy.
  *
  * The server checks nothing about who may change an entry, because Starkeep
  * does. A todo can name one file. Starkeep leaves the access to files to the app,
@@ -10,11 +14,13 @@ import { Hono } from "hono";
 import {
   addSharedEntry,
   changeSharedEntry,
+  createDataProxyHandler,
   deleteSharedEntry,
   keepSharedFile,
   listPeople,
   listSharedEntries,
   removeSharedFile,
+  sessionAuth,
   sharedFileLinks,
   startSharedFile,
   type NewSharedFile,
@@ -25,7 +31,7 @@ import {
   type SharedFileResult,
 } from "@starkeep/app-client";
 import { createSessionRoutes, createSignInPage } from "@starkeep/app-client/auth";
-import { appBasePath, honoOriginGate } from "@starkeep/app-client/hono";
+import { honoOriginGate } from "@starkeep/app-client/hono";
 import manifest from "../starkeep.manifest.json" with { type: "json" };
 
 export const APP_ID = manifest.id;
@@ -58,6 +64,12 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
     return c.req.method === "POST"
       ? sessionRoutes.POST(c.req.raw, ctx)
       : sessionRoutes.GET(c.req.raw, ctx);
+  });
+
+  const dataProxy = createDataProxyHandler({ appId: APP_ID, endUserAuth: sessionAuth() });
+  app.all("/api/local-data/*", (c) => {
+    const path = c.req.path.slice("/api/local-data/".length).split("/").filter(Boolean);
+    return dataProxy(c.req.raw, { params: Promise.resolve({ path }) });
   });
 
   /** Runs a route for the signed-in person and answers its result as JSON. */
@@ -139,6 +151,21 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
       return changed;
     }),
   );
+  // The link of a file ends after five minutes, so each click gets a new one.
+  app.get("/api/todos/:id/file", async (c) => {
+    let url: string | undefined;
+    const res = await answer(c.req.raw, async ({ caller }) => {
+      const named = await fileOfTodo(c.req.param("id"), caller);
+      if (!named.ok || !named.value) return named;
+      const links = await sharedFileLinks(APP_ID, [named.value], caller);
+      if (links.ok) url = links.value[named.value.id];
+      return links;
+    });
+    if (!res.ok) return res;
+    if (!url) return c.json({ error: "The todo has no file" }, 404);
+    res.headers.set("Location", url);
+    return new Response(null, { status: 302, headers: res.headers });
+  });
   app.delete("/api/todos/:id/file", (c) =>
     answer(c.req.raw, async ({ caller }) => {
       const id = c.req.param("id");
@@ -150,7 +177,6 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
     }),
   );
 
-  app.get("/", () => page(appBasePath()));
   app.notFound((c) => c.json({ error: `League has no route for ${c.req.path}` }, 404));
   return app;
 }
@@ -238,32 +264,4 @@ async function namesOf(
     people: people.map((person) => person.id),
     names: Object.fromEntries(named.map(({ id, name }) => [id, name ?? "No name"])),
   };
-}
-
-function page(base: string): Response {
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>League</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="${base}/_static/league.css"></head>
-<body data-base="${base}">
-<h1>League</h1>
-<p id="people"></p>
-<p id="status" role="status"></p>
-<section aria-labelledby="results-title">
-<h2 id="results-title">Results</h2>
-<form id="add-result"><label>Points <input name="points" type="number" step="1" required></label>
-<button>Add result</button></form>
-<ul id="results"></ul>
-</section>
-<section aria-labelledby="todos-title">
-<h2 id="todos-title">Todos</h2>
-<form id="add-todo"><label>Todo <input name="title" required></label>
-<button>Add todo</button></form>
-<ul id="todos"></ul>
-</section>
-<script src="${base}/_static/league.js"></script>
-</body></html>`;
-  return new Response(html, {
-    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
-  });
 }

@@ -5,7 +5,8 @@
  * The stand-in checks the app's signature and the person's token, as the cloud
  * does. Queries, value checks and the answers of a write come from the
  * platform's own code over SQLite in memory. The rule about who may change an
- * entry is the stand-in's own.
+ * entry is the stand-in's own. {@link FakeSharedDataOptions.entries} puts the cloud's
+ * own code and PGlite in the place of both.
  *
  * It keeps shared files in memory, under the platform's limits, and serves each
  * link with the platform's headers. A link ends after five minutes, and the
@@ -55,7 +56,9 @@ import {
   sharedEntryBytes,
 } from "@starkeep/protocol-primitives";
 import {
+  EntryTooLarge,
   MockObjectStorageAdapter,
+  NotTheAuthor,
   appRowFields,
   classifySkippedWrite,
 } from "@starkeep/storage-adapter";
@@ -67,6 +70,8 @@ import {
   type SyncableTableDeclaration,
 } from "@starkeep/storage-sqlite";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
+
+import type { FakeSharedEntries } from "./fake-shared-entries.js";
 
 /** A shared table, as a manifest's `appSharedData.tables` declares it. */
 export type FakeSharedTable = SyncableTableDeclaration & {
@@ -101,6 +106,12 @@ export interface FakeSharedDataOptions {
   readonly people: readonly FakePerson[];
   /** Whether the manifest declares `files: "everyone"`. */
   readonly files?: boolean;
+  /**
+   * The entries of a fake cloud, which then hold this stand-in's entries too. The
+   * cloud's own code judges each change. A browser's copy of the same fake cloud
+   * shows what an app's server changes here, and the other way round.
+   */
+  readonly entries?: FakeSharedEntries;
 }
 
 interface FakeFile {
@@ -238,6 +249,21 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
     return Response.json(answer.body, { status: answer.status });
   }
 
+  async function answerFrom(
+    entries: FakeSharedEntries,
+    method: string,
+    table: string,
+    url: URL,
+    body: string,
+    { id: personId, admin: mayDeleteAny }: FakePerson,
+  ): Promise<Response> {
+    const request = { method, query: url.searchParams, body: body || "{}" };
+    const answer = await entries.as(appId, { personId, mayDeleteAny }).answer(table, request);
+    return answer
+      ? Response.json(answer.body, { status: answer.status })
+      : refusal(405, "Method not allowed");
+  }
+
   const files = new Map<string, FakeFile>();
   const links = new Map<string, FakeLink>();
   let fileHost = FILE_HOST;
@@ -373,8 +399,13 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
     const table = path.startsWith(`${set}/db/`) ? path.slice(`${set}/db/`.length) : "";
     if (table === "" || table.includes("/")) return refusal(404, "Not found");
     try {
-      return await answerRows(request.method, decodeURIComponent(table), url, body, person);
+      const name = decodeURIComponent(table);
+      return options.entries
+        ? await answerFrom(options.entries, request.method, name, url, body, person)
+        : await answerRows(request.method, name, url, body, person);
     } catch (err) {
+      if (err instanceof NotTheAuthor) return refusal(403, err.message, NOT_AUTHOR);
+      if (err instanceof EntryTooLarge) return refusal(400, err.message, ENTRY_TOO_LARGE);
       return refusal(400, err instanceof Error ? err.message : String(err));
     }
   }

@@ -4,10 +4,11 @@
  * bundle holds every dependency, because the Lambda runtime provides none.
  */
 import { execSync } from "node:child_process";
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { buildPage } from "./build-page.mjs";
 
 const out = process.env.STARKEEP_BUNDLE_OUT;
 if (!out) throw new Error("STARKEEP_BUNDLE_OUT is not set (cli-install-app sets it)");
@@ -34,7 +35,7 @@ await build({
     js: "import { createRequire as __cr } from 'node:module';\nconst require = __cr(import.meta.url);",
   },
 });
-cpSync(join(pkgDir, "assets"), join(staging, "assets"), { recursive: true });
+await buildPage(join(staging, "assets"), "/apps/league/");
 
 mkdirSync(dirname(out), { recursive: true });
 rmSync(out, { force: true });

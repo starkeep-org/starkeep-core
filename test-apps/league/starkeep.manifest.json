@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Platform test fixture: results, todos and files that all users of the app keep together.",
   "tier": "official",
-  "protocolMinVersion": "1.6.0",
+  "protocolMinVersion": "1.11.0",
   "targets": ["cloud"],
   "infraRequirements": {
     "appSharedData": {
@@ -12,6 +12,7 @@
         {
           "name": "results",
           "changeBy": "author",
+          "offline": true,
           "columns": [
             { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
             { "name": "points", "type": "integer", "notNull": true }
@@ -20,6 +21,7 @@
         {
           "name": "todos",
           "changeBy": "everyone",
+          "offline": true,
           "columns": [
             { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
             { "name": "title", "type": "text", "notNull": true },
@@ -31,6 +33,7 @@
       ],
       "files": "everyone"
     },
+    "offline": { "replica": true },
     "compute": {
       "enabled": true,
       "handlers": [
@@ -41,8 +44,8 @@
           "timeoutSeconds": 10,
           "routes": ["GET /", "ANY /{proxy+}"],
           "auth": "session",
-          "publicPaths": ["/_static/*", "/sign-in", "/api/session/*"],
-          "staticAssetPaths": ["/_static/*"],
+          "publicPaths": ["/_immutable/*", "/shell-worker.js", "/sign-in", "/api/session/*"],
+          "staticAssetPaths": ["/_immutable/*", "/shell-worker.js"],
           "bundleAssetsDir": "assets",
           "env": {
             "STARKEEP_API_GATEWAY_URL": "",

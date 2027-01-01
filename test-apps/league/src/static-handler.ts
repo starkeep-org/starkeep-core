@@ -16,6 +16,7 @@ export const handler = await createWebAppHandler({
   basePath: `/apps/${APP_ID}`,
   assetsDir: new URL("./assets/", import.meta.url),
   staticPaths: manifest.infraRequirements.compute.handlers[0]!.staticAssetPaths,
-  immutablePaths: [],
+  immutablePaths: ["/_immutable/*"],
+  shellPaths: ["/"],
   requestUpstream: Promise.resolve({ handler: honoUpstream(app) }),
 });
