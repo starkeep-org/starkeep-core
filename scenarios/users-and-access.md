@@ -2981,9 +2981,12 @@ Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operat
 Scenario: [ACCESS-512] An app developer's offline copy reports a refusal, and no sign-out, for a member who lost common data
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > of a member who lost common data, with the key kept > is forbidden on either channel for an app that nobody chose (ACCESS-512)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > reports a refusal while a common record's change waits for a member who lost common data, and sends the app's rows (ACCESS-512)"
+  # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "a round on both channels of a member without common data > names the refusal while changes to common records wait, and counts them alone (ACCESS-512)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
   # Note: ACCESS-244 states what happens when a cloud operator disables the member or signs the member out of all devices.
-  Given an app developer's offline-ready app holds a member's change that waits for the cloud
+  # Note: The app's own data goes on syncing, and the status is no refusal when no common record waits (ACCESS-1250).
+  Given an app developer's offline-ready app holds a member's change to a common record that waits for the cloud
   And a cloud operator cleared the member's "Common data" box in admin-web's Users section
   When the copy syncs an hour later
   Then the app receives the status "refused"
@@ -3064,6 +3067,25 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
   When the browser's copy learns the narrowed access, within fifteen minutes or at the next open
   Then the app refuses further labels that the narrowed access forbids
   And the copy keeps the earlier label, and the member still sees it
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1250] A member without common data keeps an app's own data offline in a browser as everybody else does
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > keeps the app's own rows in step for a member without common data, and reports no refusal (ACCESS-1250)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > brings common records once the member gets common data (ACCESS-1250)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > asks for no common record for an app whose access names none (ACCESS-1250)"
+  # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "a round on both channels of a member without common data > brings the app's rows to the member's other browser, and leaves none waiting (ACCESS-1250)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > of a member who lost common data, with the key kept > passes on the app's own channel alone for a chosen app (ACCESS-527)"
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "every way from the edge to the gateway > passes the cloud's own refusals on unchanged (ACCESS-1250)"
+  # Coverage: partial. The tests run against a stand-in cloud, not a deployed one.
+  # Note: ACCESS-512 states what happens to a changed common record of a member who lost common data.
+  Given a member's account may use a todo app and has no common data
+  And the member changed a todo in the app's offline copy without a connection
+  When the browser connects
+  Then the app reports that the copy is ready for offline use, and no refusal
+  And the todo reaches the member's other browsers, and the count of waiting changes is 0
 ```
 
 ## Change notices

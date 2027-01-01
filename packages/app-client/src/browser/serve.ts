@@ -51,7 +51,7 @@ import {
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
 import { markWiped, type SyncUpstream } from "./store.js";
-import { changesSent, createBrowserNode, type BrowserNode } from "./node.js";
+import { createBrowserNode, syncBothChannels, type BrowserNode } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
 
 /** What the page sends the worker. */
@@ -309,13 +309,12 @@ function register(current: Open): Promise<"registered" | "signed-out" | "offline
   return registering;
 }
 
-/** One round on both channels: the app's rows, then Drive's records. */
+/** One round on both channels, after the key's registration when it has none. */
 async function syncOnce(): Promise<SyncOutcome> {
   if (!open) return "failed";
   const current = open;
   const { node } = current;
   if (syncing) return syncing;
-  const before = pending(node);
   const round = async (): Promise<SyncOutcome> => {
     try {
       // A key with no id registers first, as on the first round of a copy
@@ -324,12 +323,11 @@ async function syncOnce(): Promise<SyncOutcome> {
         const registered = await register(current);
         if (registered !== "registered") return registered;
       }
-      const app = await node.appEngine!.sync();
-      const drive = await node.driveEngine!.sync();
+      const { sent, complete, driveError } = await syncBothChannels(node, pending(node));
       // Writes made during the round stay counted.
-      if (changesSent(app) && changesSent(drive))
-        setPending(node, Math.max(0, pending(node) - before));
-      return app.complete && drive.complete ? "complete" : "partial";
+      if (sent > 0) setPending(node, Math.max(0, pending(node) - sent));
+      if (driveError !== undefined) return outcomeOf(driveError);
+      return complete ? "complete" : "partial";
     } catch (err) {
       return outcomeOf(err);
     }

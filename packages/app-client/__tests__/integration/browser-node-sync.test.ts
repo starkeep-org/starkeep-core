@@ -19,7 +19,12 @@ import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
 import { answerFromReplica } from "../../src/browser/handler.js";
 import { withTablesOf } from "../../src/browser/manifest.js";
-import { changesSent, createBrowserNode, type BrowserNode } from "../../src/browser/node.js";
+import {
+  changesSent,
+  createBrowserNode,
+  syncBothChannels,
+  type BrowserNode,
+} from "../../src/browser/node.js";
 
 const declaration = {
   tables: [
@@ -366,6 +371,89 @@ describe("two browser nodes of one member", () => {
       cloud.exchangeLog.filter((e) => e.appId === appId).reduce((n, e) => n + e.inAppRows, 0);
     expect(sent("dice")).toBe(1);
     expect(sent("starkeep-drive")).toBe(0);
+  });
+});
+
+describe("a round on both channels of a member without common data", () => {
+  const post = async (n: BrowserNode, path: string, body: unknown) => {
+    const answer = await answerFromReplica(
+      n.view,
+      { method: "POST", path, search: "", body: JSON.stringify(body) },
+      n.commonRecords,
+    );
+    expect(answer?.status).toBe(200);
+  };
+  const label = (n: BrowserNode, recordId: string, value: string) =>
+    post(n, "data/labels", { labels: [{ recordId, key: "faces", value }] });
+
+  /** A node whose copy holds a photo of the cloud, before the member lost common data. */
+  async function withPhoto(): Promise<{ n: BrowserNode; photoId: string }> {
+    const photo = createDataRecord(
+      {
+        type: "image/jpeg",
+        originAppId: "photos",
+        contentHash: "h",
+        objectStorageKey: "",
+        sizeBytes: 0,
+      },
+      createHLCClock({ nodeId: "computer" }),
+    );
+    await cloud.adapter.put(photo);
+    const n = await browser();
+    n.setAccess({
+      grants: [{ typeId: "image/jpeg", access: "readwrite" }],
+      labelKeys: ["faces"],
+    });
+    expect(await syncBothChannels(n, 0)).toEqual({ sent: 0, complete: true });
+    return { n, photoId: photo.id };
+  }
+
+  it("brings the app's rows to the member's other browser, and leaves none waiting (ACCESS-1250)", async () => {
+    cloud.setCommonData(false);
+    const [a, b] = [await browser(), await browser()];
+    await write(a, { id: "a1", points: 1 });
+    expect(await syncBothChannels(a, 1)).toEqual({ sent: 1, complete: true });
+    expect(await syncBothChannels(b, 0)).toEqual({ sent: 0, complete: true });
+    expect(await rows(b)).toEqual([{ id: "a1", points: 1 }]);
+  });
+
+  it("names the refusal while changes to common records wait, and counts them alone (ACCESS-512)", async () => {
+    const { n, photoId } = await withPhoto();
+    cloud.setCommonData(false);
+    await label(n, photoId, "Ann");
+    await post(n, `data/records/${photoId}/metadata`, {
+      typeId: "image/jpeg",
+      metadata: { width: 640 },
+    });
+    await write(n, { id: "a1", points: 1 });
+    const refused = { complete: false, driveError: { cloudCode: "NO_COMMON_DATA" } };
+    expect(await syncBothChannels(n, 3)).toMatchObject({ sent: 1, ...refused });
+    expect(await syncBothChannels(n, 2)).toMatchObject({ sent: 0, ...refused });
+    cloud.setCommonData(true);
+    expect(await syncBothChannels(n, 2)).toEqual({ sent: 2, complete: true });
+    expect((await cloud.adapter.getLabelsByRecordIds([photoId as never])).size).toBe(1);
+  });
+
+  it("still sends a waiting change after the app's access stopped naming common data", async () => {
+    const { n, photoId } = await withPhoto();
+    await label(n, photoId, "Ann");
+    n.setAccess({ grants: [], labelKeys: [] });
+    cloud.setCommonData(false);
+    expect(await syncBothChannels(n, 1)).toMatchObject({
+      sent: 0,
+      driveError: { cloudCode: "NO_COMMON_DATA" },
+    });
+  });
+
+  it("names any other failure of Drive's channel, also with no change to a common record", async () => {
+    const n = await browser(":memory:", (async (input: string, init: RequestInit) =>
+      (init.headers as Record<string, string>)["X-Starkeep-Sync-Channel"]
+        ? new Response(JSON.stringify({ error: "forbidden" }), { status: 403 })
+        : globalThis.fetch(input, init)) as typeof globalThis.fetch);
+    await write(n, { id: "a1", points: 1 });
+    const result = await syncBothChannels(n, 1);
+    expect(result).toMatchObject({ sent: 1, complete: false });
+    expect(String(result.driveError)).toContain("403");
   });
 });
 

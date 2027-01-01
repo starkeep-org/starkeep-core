@@ -428,6 +428,11 @@ describe("the address map and the host rules (STA-95, STA-409)", () => {
 });
 
 describe("every way from the edge to the gateway", () => {
+  // A browser's offline copy reads the code of a refusal from its body.
+  it("passes the cloud's own refusals on unchanged (ACCESS-1250)", () => {
+    expect(distribution.inputs.customErrorResponses ?? []).toEqual([]);
+  });
+
   interface Way extends CacheBehavior {
     functionAssociations?: { eventType: string; functionArn: string }[];
   }

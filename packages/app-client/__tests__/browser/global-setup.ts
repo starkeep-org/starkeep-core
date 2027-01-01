@@ -207,6 +207,17 @@ export default async function setup() {
       });
       return;
     }
+    // Whether the member has common data, as a cloud operator's box says.
+    if (url.pathname === "/__stand-in-cloud/common-data" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const { has } = JSON.parse(body) as { has: boolean };
+        cloud.setCommonData(has);
+        json(200, { has });
+      });
+      return;
+    }
     if (url.pathname === "/__stand-in-cloud/refuse-labels" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => (body += c));
