@@ -1807,6 +1807,18 @@ Scenario: [APP-DEV-118] A member on a computer signed in to a cloud sees each li
   Then the member sees the link as `https://cloud.example.test/public-shares/<token>/file/<name>`, never under the computer's own address
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-DEV-1170] A member shares a file titled "100%" from the example app, and the link opens
+  # Intent: confirmed
+  # Test: example-app/web/__tests__/link-address.test.ts › "linkPath > writes a slash, a backslash and a percent sign as a hyphen, so the link opens (APP-DEV-1170)"
+  # Coverage: partial. The test checks the address. No test opens such a link in a cloud.
+  Given a member's example app lists a file titled "100%" in the cloud
+  When the member shares the file
+  Then the Public links table shows the title "100%" and a link that ends with "/file/100-"
+  And a visitor who opens the link gets the file
+```
+
 Links: public-link rules (SHARED-138, SHARED-148, SHARED-201), deletes since an instant (SHARED-112), the trash window (SHARED-114, SHARED-115).
 
 ## The example app: Activity

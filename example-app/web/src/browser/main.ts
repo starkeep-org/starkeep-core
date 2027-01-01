@@ -11,6 +11,7 @@ import type { SecretEntry } from "@starkeep/app-client";
 import { LABEL_KEYS, SECRETS, type Note } from "@example-app/common";
 import * as api from "./api.js";
 import { activityEntries, onActivity } from "./activity.js";
+import { linkPath } from "./link-address.js";
 import { button, group, renderTable, type Cell, type Column } from "./table.js";
 import { runAndWait } from "./run-wait.js";
 
@@ -1180,7 +1181,7 @@ async function renderShares(): Promise<void> {
         {
           heading: "Link",
           cell: (s) => {
-            const path = `/public-shares/${s.linkToken}/file/${encodeURIComponent(s.title)}`;
+            const path = linkPath(s.linkToken, s.title);
             return base
               ? el("a", { href: `${base}${path}`, target: "_blank" }, `${base}${path}`)
               : path;
