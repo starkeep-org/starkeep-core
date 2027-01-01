@@ -3655,6 +3655,9 @@ Scenario: [ACCESS-995] A member who lost an app goes on reading its shared entri
 @local @cloud
 Scenario Outline: [ACCESS-996] A member whose computer's sign-in ended finds the shared entries closed
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > leaves no entry and no name of another person (ACCESS-996, ACCESS-1201)"
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > comes with the cloud's word about a sign-out of all devices (ACCESS-996)"
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > keeps a new entry that waits, closed, and sends it after the sign-in (ACCESS-996)"
   # Note: The member's personal data stays readable on the computer, as ACCESS-017 says.
   Given a member's computer holds the shared entries of an app, and <waiting>
   When <event>
@@ -3666,6 +3669,18 @@ Scenario Outline: [ACCESS-996] A member whose computer's sign-in ended finds the
     | no change waits for the cloud       | the member signs the computer out                                                      | the entries, once the computer has loaded them again       |
     | no change waits for the cloud       | a cloud operator signed the member out of all devices, and 15 minutes with a connection passed | the entries, once the computer has loaded them again |
     | a new todo waits for the cloud      | the member signs the computer out without a connection                                 | the entries with the new todo, which then reaches everybody |
+```
+
+```gherkin
+@cloud @local
+Scenario: [ACCESS-1201] A member who signs a computer out leaves no name of another person on it
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "the end of a computer's sign-in > leaves no entry and no name of another person (ACCESS-996, ACCESS-1201)"
+  Given a member's computer holds the shared entries of an app with the names of the people who use it
+  And no change waits for the cloud
+  When the member signs the computer out
+  Then the app on the computer shows neither an entry nor a name of another person
+  And the computer's database file holds none of them
 ```
 
 ```gherkin

@@ -149,6 +149,28 @@ export function isRejection(err: unknown): boolean {
   return err instanceof CognitoError && err.status >= 400 && err.status < 500;
 }
 
+/**
+ * The pool's answers that end a sign-in, and no others do. The end deletes data
+ * on the device, and Cognito answers 400 also when it gets too many requests, so
+ * the status alone says too little. After every other answer the device keeps
+ * its session and asks again: no connection, a 5xx, a page of a proxy, an unknown
+ * code, or a pool that nobody finds.
+ */
+const SIGN_IN_REFUSALS: ReadonlySet<string> = new Set([
+  // Revoked, signed out on all devices, expired, or the account is disabled.
+  "NotAuthorizedException",
+  // The account is deleted.
+  "UserNotFoundException",
+  // The person has to set a new password, or to confirm the account, at a sign-in.
+  "PasswordResetRequiredException",
+  "UserNotConfirmedException",
+]);
+
+/** Whether the pool refused to renew a sign-in, so that the sign-in is over. */
+export function endsSignIn(err: unknown): boolean {
+  return isRejection(err) && SIGN_IN_REFUSALS.has((err as CognitoError).code);
+}
+
 export async function refreshSession<A>(
   client: CognitoClient,
   store: SessionStore<A>,
@@ -172,11 +194,9 @@ export async function refreshSession<A>(
       session: { email, refreshToken: tokens.refreshToken, tokens },
     };
   } catch (err) {
-    // Only a 4xx is the pool saying *this credential is no good* — a 5xx, a DNS
-    // failure, a captive portal and a dropped connection all mean "ask again
-    // later", and discarding a working refresh token on any of them is how
-    // being briefly offline turns into being signed out for good.
-    if (isRejection(err)) {
+    // Discarding a working refresh token after any other failure is how being
+    // briefly offline turns into being signed out for good.
+    if (endsSignIn(err)) {
       // The rejection is about this token. A newer sign-in keeps its session.
       if (!(await stillCurrent(store, session))) return { kind: "superseded" };
       await store.clear();

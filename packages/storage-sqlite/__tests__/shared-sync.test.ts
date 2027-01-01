@@ -22,6 +22,7 @@ import {
   countSharedCopies,
   deleteAppSyncableNamespace,
   dropSharedCopies,
+  endClosedCopies,
   getSharedNamespace,
   listSharedRefusals,
   sharedCopyAccess,
@@ -615,6 +616,26 @@ describe("two sets of one app", () => {
     expect(all(TEAM)).toEqual([[], [], null, []]);
     expect(all(ANNA)).toEqual(before);
     expect(waits()).toMatchObject([{ key: { id: "1" }, fields: { title: { value: "Bread" } } }]);
+  });
+
+  it("end at a sign-out, but for the one with a waiting change", async () => {
+    take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
+    expect(waits()).toEqual([]);
+    const before = all(TEAM);
+    expect(endClosedCopies(db)).toEqual([APP]);
+    expect(all(ANNA)).toEqual([[], [], null, []]);
+    expect(all(TEAM)).toEqual(before);
+    // A second sign-out changes nothing.
+    expect(endClosedCopies(db)).toEqual([APP]);
+    expect(all(TEAM)).toEqual(before);
+  });
+
+  it("stay through a sign-out while the app is not installed", () => {
+    take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
+    deleteAppSyncableNamespace(db, APP);
+    const before = all(ANNA);
+    expect(endClosedCopies(db)).toEqual([]);
+    expect(all(ANNA)).toEqual(before);
   });
 
   it("lose one table of one set when its answer names the other table only", () => {

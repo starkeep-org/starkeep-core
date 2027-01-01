@@ -5,8 +5,9 @@
  * cloud's own code judges.
  */
 import { DatabaseSync } from "node:sqlite";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   addSharedEntry,
   changeSharedEntry,
@@ -25,6 +26,8 @@ import {
   type SharedExchangeRequest,
 } from "@starkeep/protocol-primitives";
 import {
+  FAKE_CLOUD_ACCOUNT,
+  adminPasswordSignIn,
   startFakeCloud,
   startLocalDataServer,
   type FakeCloud,
@@ -738,5 +741,156 @@ describe("an app on a computer", () => {
     expect(await sams.list("results")).toMatchObject(
       expect.arrayContaining([expect.objectContaining({ id: "back", title: "6 points" })]),
     );
+  });
+});
+
+describe("the end of a computer's sign-in", () => {
+  let ida: Computer;
+  beforeEach(async () => {
+    shared.names.people = [
+      { id: "ida", name: "Ida", mayUseApp: true },
+      { id: "kim", name: "Kimberly Quist", mayUseApp: true },
+    ];
+    ida = await computerOf("ida");
+    await online("kim").add("todos", { id: "out", title: "Zucchini" });
+    await syncNow(ida);
+    expect(await shows(ida)).toContain("Zucchini");
+  }, 60_000);
+  afterEach(async () => {
+    await online("kim").remove("todos", { id: "out" });
+    await ida.server.stop();
+    await ida.cloud.close();
+  });
+
+  const signOut = () => fetch(`${ida.server.url}/auth/sign-out`, { method: "POST" });
+  const signIn = async () => {
+    const refreshToken = await adminPasswordSignIn(ida.cloud.cognitoEndpoint, FAKE_CLOUD_ACCOUNT);
+    const res = await fetch(`${ida.server.url}/auth/login`, post({ refreshToken }));
+    expect(res.status).toBe(200);
+  };
+  /** Everything in the computer's database file and in the log beside it. */
+  const fileText = () =>
+    ["data.db", "data.db-wal"]
+      .map((name) => join(ida.server.starkeepDir, name))
+      .filter((path) => existsSync(path))
+      .map((path) => readFileSync(path, "latin1"))
+      .join();
+  const expectClosed = async () => {
+    const closed = { ok: false, reason: "sign-in", status: 401 };
+    expect(await listSharedEntries(APP, "todos", callerOf(ida))).toMatchObject(closed);
+    expect(await listPeople(APP, callerOf(ida))).toMatchObject(closed);
+    expect(await listRefusedChanges(APP, callerOf(ida))).toMatchObject(closed);
+  };
+  const expectNothingOfOthers = () => {
+    for (const table of ["copies", "people", "refusals"]) {
+      expect(rowsOf(ida, `platform_app_shared_${table}`), table).toEqual([]);
+    }
+    expect(copyOf(ida)).toEqual([]);
+    expect(fileText()).not.toMatch(/Zucchini|Courgette|Kimberly|Quist|Karla/);
+  };
+  /** Stop the server, and start it again without a sign-in of the harness. */
+  const restart = async (between = () => {}) => {
+    await ida.server.stopKeepData();
+    between();
+    ida.server = await startLocalDataServer({
+      starkeepDir: ida.server.starkeepDir,
+      config: { apiGatewayUrl: ida.cloud.url, pullIntervalMs: 600_000, pushDebounceMs: 50 },
+      signIn: false,
+      env: { STARKEEP_COGNITO_ENDPOINT: ida.cloud.cognitoEndpoint },
+    });
+  };
+  /** As after fifteen minutes, when the computer renews its token. */
+  const signedOutEverywhere = async () => {
+    ida.cloud.pool.signOutEverywhere(FAKE_CLOUD_ACCOUNT.email);
+    await syncNow(ida);
+  };
+
+  it("leaves no entry and no name of another person (ACCESS-996, ACCESS-1201)", async () => {
+    await addDraft(ida, "own");
+    // Also nothing of the values from before a change.
+    await online("kim").change("todos", { id: "out" }, { title: "Courgette" });
+    shared.names.people![1]!.name = "Karla";
+    await syncNow(ida);
+    expect(fileText()).toMatch(/Kimberly|Karla/);
+    await signOut();
+    await expectClosed();
+    expectNothingOfOthers();
+    expect(rowsOf(ida, "league_syncable_drafts")).toMatchObject([{ id: "own" }]);
+
+    await signIn();
+    await eventually(async () => expect(await shows(ida)).toContain("Courgette"));
+    expect(await listPeople(APP, callerOf(ida))).toMatchObject({
+      value: [{ name: "Ida" }, { name: "Karla" }],
+    });
+  });
+
+  it("comes with the cloud's word about a sign-out of all devices (ACCESS-996)", async () => {
+    await signedOutEverywhere();
+    await expectClosed();
+    expectNothingOfOthers();
+    await signIn();
+    await eventually(async () => expect(await shows(ida)).toContain("Zucchini"));
+  });
+
+  it("never comes from a renewal that failed", async () => {
+    for (const reachable of [true, false]) {
+      ida.cloud.pool.reachable = false;
+      await ida.cloud.setReachable(reachable);
+      await syncNow(ida);
+      expect(await shows(ida)).toContain("Zucchini");
+      expect(await listPeople(APP, callerOf(ida))).toMatchObject({ ok: true });
+    }
+    await ida.cloud.setReachable(true);
+    ida.cloud.pool.reachable = true;
+    await syncNow(ida);
+    expect(await shows(ida)).toContain("Zucchini");
+  });
+
+  it("keeps a new entry that waits, closed, and sends it after the sign-in (ACCESS-996)", async () => {
+    await ida.cloud.setReachable(false);
+    await addSharedEntry(APP, "todos", { id: "ida1", title: "Radishes" }, callerOf(ida));
+    await signOut();
+    await expectClosed();
+    await restart();
+    await expectClosed();
+    await ida.cloud.setReachable(true);
+    await signIn();
+    expect(await shows(ida)).toEqual(expect.arrayContaining(["Radishes", "Zucchini"]));
+    await eventually(async () => {
+      const todos = await online("kim").list("todos");
+      expect(todos.map(({ title }) => title)).toContain("Radishes");
+    });
+  });
+
+  it("holds against an answer that is under way", async () => {
+    ida.cloud.latency.exchangeDelayMs = 600;
+    await online("kim").add("todos", { id: "late", title: "Late" });
+    await addSharedEntry(APP, "todos", { id: "ida2", title: "Turnips" }, callerOf(ida));
+    const sync = syncNow(ida).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await signOut();
+    await sync;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(titles(ida)).not.toContain("Late");
+    const [turnips] = copyOf(ida).filter(({ id }) => id === "ida2");
+    expect(turnips!["_starkeep_waiting"]).toBeTruthy();
+    // The cloud has the entry already, and the repetition adds no second one.
+    ida.cloud.latency.exchangeDelayMs = 0;
+    await signIn();
+    await eventually(async () => expect(await shows(ida)).toContain("Late"));
+    const todos = await online("kim").list("todos");
+    expect(todos.filter(({ title }) => title === "Turnips")).toHaveLength(1);
+  });
+
+  it("finishes at the next start when the program ended in between", async () => {
+    // The sign-in file says signed out, and the copy still stands.
+    await restart(() => {
+      const file = join(ida.server.starkeepDir, "device-session.json");
+      const session = JSON.parse(readFileSync(file, "utf8")) as object;
+      writeFileSync(file, JSON.stringify({ ...session, session: null, userId: null }));
+      expect(copyOf(ida)).not.toEqual([]);
+    });
+    await expectClosed();
+    expectNothingOfOthers();
   });
 });

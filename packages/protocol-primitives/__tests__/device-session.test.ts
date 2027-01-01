@@ -191,6 +191,30 @@ describe("refreshing a stored session", () => {
     expect(await store.read()).toBeNull();
   });
 
+  it.each([
+    // What the pool says about the sign-in itself.
+    ["NotAuthorizedException", 400, "rejected"],
+    ["UserNotFoundException", 400, "rejected"],
+    ["PasswordResetRequiredException", 400, "rejected"],
+    ["UserNotConfirmedException", 400, "rejected"],
+    // Cognito answers 400 to too many requests, too.
+    ["TooManyRequestsException", 400, "offline"],
+    ["LimitExceededException", 400, "offline"],
+    ["ResourceNotFoundException", 400, "offline"],
+    ["InvalidParameterException", 400, "offline"],
+    ["UnknownError", 403, "offline"],
+    ["UnknownError", 407, "offline"],
+    ["NotAuthorizedException", 503, "offline"],
+    ["NotAuthorizedException", 0, "offline"],
+  ])("after %s with the status %i, a sign-in is %s", async (code, status, kind) => {
+    const { store, seed } = storeWith({ refreshToken: "r1", email: "a@example.com" });
+    await seed();
+    const session = (await loadStoredSession(store))!;
+    const client = clientThat(() => Promise.reject(new CognitoError(code, "x", status)));
+    expect((await refreshSession(client, store, session)).kind).toBe(kind);
+    expect((await store.read()) === null).toBe(kind === "rejected");
+  });
+
   it("survives a refresh that fails and then succeeds", async () => {
     // What a train journey looks like: offline at launch, live once there is
     // signal, with nothing lost in between and no sign-in in the middle.

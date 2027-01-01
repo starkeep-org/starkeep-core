@@ -60,8 +60,13 @@ export function run(db: RawDatabase, query: CompiledQuery): void {
   db.prepare(query.sql).run(...query.parameters.map(toSqliteParam));
 }
 
-/** Run `work` whole or not at all, also inside a transaction of the caller. */
+/**
+ * Run `work` whole or not at all, also inside a transaction of the caller. SQLite
+ * overwrites what `work` deletes or replaces, so that no text of another person
+ * stays in the free space of the file.
+ */
 export function whole<T>(db: RawDatabase, work: () => T): T {
+  db.exec("PRAGMA secure_delete = ON");
   db.exec("SAVEPOINT copy_change");
   try {
     const result = work();
@@ -227,6 +232,40 @@ export function endSharedCopy(db: RawDatabase, appId: string, setId: string): vo
       const query = qb.deleteFrom(table).where("app_id", "=", appId).where("set_id", "=", setId);
       run(db, query.compile());
     }
+  });
+}
+
+/**
+ * End the copies on a computer where nobody is signed in. A copy with a waiting
+ * change stays, closed, because nobody else has the change, and so does the copy
+ * of an app that is not installed. Comes back with the installed apps that have
+ * had a copy.
+ */
+export function endClosedCopies(db: RawDatabase): string[] {
+  const query = qb.selectFrom(LOCAL_TABLES.appSharedCopies).select(["app_id", "set_id"]).compile();
+  const copies = runAll(db, query)
+    .map((row) => ({ appId: String(row["app_id"]), setId: String(row["set_id"]) }))
+    .filter(({ appId }) => copiedTables(db, appId).length > 0);
+  whole(db, () => {
+    for (const { appId, setId } of copies) {
+      if (!hasWaiting(db, appId, setId)) endSharedCopy(db, appId, setId);
+    }
+  });
+  // The log beside the file holds the old pages until SQLite writes it back.
+  if (copies.length > 0) db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  return [...new Set(copies.map(({ appId }) => appId))];
+}
+
+function hasWaiting(db: RawDatabase, appId: string, setId: string): boolean {
+  return storedCopyTables(db, appId).some((table) => {
+    const query = qb
+      .selectFrom(table)
+      .select(COPY_SET_COLUMN)
+      .where(COPY_SET_COLUMN, "=", setId)
+      .where(COPY_WAITING_COLUMN, "is not", null)
+      .limit(1)
+      .compile();
+    return runAll(db, query).length > 0;
   });
 }
 
