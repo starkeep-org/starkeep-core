@@ -529,6 +529,18 @@ Scenario Outline: [APP-LIFE-1191] A cloud operator reads before a cloud install 
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-1291] A cloud operator reads before a cloud install which entries go when somebody deletes another one
+  # Intent: confirmed
+  # Note: The terminal install prints the same lines. The consent says "deletes", as for every other deletion of an entry, and promises no erasure of the stored values.
+  Given an app's manifest declares "tasks" with the rule "everyone" in groups
+  And "comments" with the rule "author" and "attachments" belong to "tasks", and "attachments" holds files
+  When the cloud operator starts the app's cloud install
+  Then the consent says that a person who deletes an entry of "tasks" also deletes what belongs to it in "comments" and "attachments", with the files, whoever added it
+  And an update that adds or removes such a declaration asks the cloud operator again
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-191] A cloud operator sees the dependency command a cloud web install runs, and its folder
   # Intent: confirmed
   Given an app's folder holds a package.json and a pnpm-lock.yaml
@@ -4864,6 +4876,28 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
     | the app names a protocol version from before app shared data           |
     | its entries belong to anything other than all users or groups          |
     | it has groups, and the app names a protocol version from before groups |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-LIFE-1292] An app developer cannot install an app whose declaration about belonging entries, files or numbers breaks a rule
+  # Intent: confirmed
+  Given an app developer's manifest declares a shared table where <problem>
+  When the app developer installs the app
+  Then the install is refused with an error that names the table
+
+  Examples:
+    | problem                                                                                          |
+    | the entries belong to a table that the manifest lacks, or to the table itself                    |
+    | the entries belong to a table of another kind, such as a group's comments to a task of all users |
+    | the entries belong to a table that belongs to a third one                                        |
+    | the entries belong to a table whose key has several columns                                      |
+    | the field that names the other entry is missing or has another type than the other table's key   |
+    | browsers keep a copy of the comments and none of the tasks                                       |
+    | the table holds files, and the app keeps no files in groups                                      |
+    | the field for the number is no whole number, is part of the key or is required                   |
+    | the field for the number exists already as an ordinary field                                     |
+    | the app names a protocol version from before these declarations                                  |
 ```
 
 ```gherkin
