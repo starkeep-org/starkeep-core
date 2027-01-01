@@ -563,6 +563,29 @@ describe("a sync that the app asks for", () => {
 });
 
 describe("a page at rest", () => {
+  it("asks the cloud once at an opening and once at a return", async () => {
+    const before = await readyPage();
+    // The first sync of a new copy asks one question more.
+    await before.sync();
+    shut(before);
+    await wait(1_500);
+    let asked = 0;
+    const counting: typeof fetch = (input, init) => {
+      if (String(input).includes("/api/session")) asked++;
+      return fetch(input, init);
+    };
+    const opening = Date.now();
+    await readyPage({ fetch: counting });
+    await wait(1_500);
+    expect(asked).toBe(1);
+    expect(await requests(opening)).toMatchObject([{ path: `/apps/${APP}/sync/exchange` }]);
+    const coming = Date.now();
+    window.dispatchEvent(new Event("focus"));
+    await wait(1_500);
+    expect(asked).toBe(1);
+    expect(await requests(coming)).toMatchObject([{ path: `/apps/${APP}/sync/exchange` }]);
+  });
+
   it("sends nothing, and a return to any tab brings what others changed (APP-DATA-1232)", async () => {
     const leader = await readyPage({ roundEveryMs: 200 });
     const other = await readyPage({ roundEveryMs: 200 });
