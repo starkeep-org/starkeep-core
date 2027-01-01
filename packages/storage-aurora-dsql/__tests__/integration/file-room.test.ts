@@ -158,10 +158,33 @@ it("removes all files of one group in batches, and none of another", async () =>
   expect(removed.map((batch) => batch.length)).toEqual([3, 2, 0]);
   expect(removed.flat().sort()).toEqual([...ids].sort());
   const room = new DsqlFileRoom(client(), "league");
+  // Two hours later, the cleanup finds each one, confirmed before or not.
+  await pg.exec(
+    `UPDATE app_data.league___starkeep_shared_files SET removed_at = removed_at - interval '3 hours'`,
+  );
+  expect((await room.leftovers(20)).map(({ id }) => id).sort()).toEqual([...ids].sort());
   expect(await room.owners()).toEqual([garden]);
   expect(await room.totalBytes()).toBe(25);
   expect((await inTrip.keptTypes(ids)).size).toBe(0);
   expect((await new DsqlSharedFiles(client(), "league", garden).keptTypes(ids)).size).toBe(2);
+});
+
+it("names the removed files in the order of their IDs, whatever order the database answers", async () => {
+  const trip = `set-${randomUUID()}`;
+  const ids = Array.from({ length: 6 }, () => randomUUID());
+  for (const id of ids) {
+    await store("league", { ownerId: trip, id, bytes: 5, started: 9, kept: 3, removed: null });
+  }
+  const sql = client();
+  const reversed = {
+    query: async (text: string, values?: unknown[]) => {
+      const { rows } = await sql.query(text, values);
+      return { rows: /^update/.test(text) ? [...rows].reverse() : rows };
+    },
+    end: async () => {},
+  };
+  const removed = await new DsqlSharedFiles(reversed, "league", trip).removeAll(10);
+  expect(removed).toEqual([...ids].sort());
 });
 
 it("reaches one group through its own class", async () => {
