@@ -3161,6 +3161,7 @@ Scenario: [ACCESS-1247] A member who signs out of an app leaves no shared entry 
   # Test: packages/app-client/__tests__/shell/league.spec.ts › "signs out with a connection alone, and keeps a waiting change until then (ACCESS-1278, ACCESS-1247)"
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out while the sign-in service is silent, unless a change waits (ACCESS-1247, ACCESS-1248)"
   # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "lets the person give a waiting change up at a sign-out in an outage of the sign-in service (ACCESS-1247)"
+  # Test: packages/app-client/__tests__/auth-routes.test.ts › "while the user pool takes requests and never answers (ACCESS-1248) > a sign-out ends the session (ACCESS-1247)"
   # Note: ACCESS-243 states the same for the member's own rows, and ACCESS-1278 what happens without a connection. A sign-in service that does not answer stops no sign-out, because the app's server alone ends the session.
   Given a member uses an app with a connection, and a change of a shared entry has not reached the cloud yet
   When the member signs out of the app

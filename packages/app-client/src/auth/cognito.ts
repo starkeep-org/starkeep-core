@@ -63,6 +63,12 @@ export function isPoolRefusal(error: unknown): boolean {
   return !BUSY_CODES.includes(error.code ?? "");
 }
 
+/**
+ * How long one request waits for the pool. A sign-out can need the pool's keys and a new
+ * token, and the browser gives the whole sign-out ten seconds.
+ */
+export const POOL_TIMEOUT_MS = 4_000;
+
 async function callCognito(
   cfg: Pick<PoolConfig, "region">,
   operation: string,
@@ -75,6 +81,7 @@ async function callCognito(
       "X-Amz-Target": `AWSCognitoIdentityProviderService.${operation}`,
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(POOL_TIMEOUT_MS),
   });
 
   const text = await res.text();

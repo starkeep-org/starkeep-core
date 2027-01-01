@@ -11,7 +11,7 @@
  * the result; a verifier that throws turns "this token is bad" into "this
  * service is broken", and on the auth path those must not look alike.
  */
-import type { PoolConfig } from "./cognito.js";
+import { POOL_TIMEOUT_MS, type PoolConfig } from "./cognito.js";
 
 export interface VerifiedClaims {
   sub: string;
@@ -48,7 +48,7 @@ export function issuerFor(cfg: PoolConfig): string {
 }
 
 async function fetchKeySet(cfg: PoolConfig): Promise<KeySet> {
-  const res = await fetch(jwksUrl(cfg));
+  const res = await fetch(jwksUrl(cfg), { signal: AbortSignal.timeout(POOL_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`JWKS fetch failed: ${res.status}`);
   const body = (await res.json()) as { keys?: Jwk[] };
   const keys = new Map<string, CryptoKey>();

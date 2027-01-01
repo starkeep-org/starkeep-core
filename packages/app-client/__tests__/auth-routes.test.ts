@@ -411,6 +411,41 @@ describe("while the user pool's keys cannot be read (ACCESS-1248)", () => {
   });
 });
 
+describe("while the user pool takes requests and never answers (ACCESS-1248)", () => {
+  // Each request ends with its own time limit alone, which the test makes short.
+  beforeEach(() => {
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const limit = new AbortController();
+      setTimeout(() => limit.abort(new DOMException("", "TimeoutError")), 5);
+      return limit.signal;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+          }),
+      ),
+    );
+  });
+  afterEach(() => void vi.restoreAllMocks());
+  const cookie = () => `${TOKEN_COOKIE}=${idToken}; ${SESSION_COOKIE}=refresh-abc`;
+
+  it("the probe says that nobody knows", async () => {
+    expect((await routes.GET(req({ method: "GET", cookie: cookie() }), ctx())).status).toBe(503);
+  });
+
+  it("a sign-out ends the session (ACCESS-1247)", async () => {
+    const res = await routes.POST(
+      req({ cookie: cookie(), body: { userId: "user-1" } }),
+      ctx("sign-out"),
+    );
+    expect(res.status).toBe(200);
+    expect(cookiesOf(res).every((c) => c.includes("Max-Age=0"))).toBe(true);
+  });
+});
+
 describe("a sign-out while the user pool's keys cannot be read", () => {
   beforeEach(() => {
     vi.stubGlobal(
