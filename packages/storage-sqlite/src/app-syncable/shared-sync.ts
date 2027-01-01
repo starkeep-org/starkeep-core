@@ -346,9 +346,9 @@ function takeSet(
     const table = tables.get(entry.table);
     if (table) take.news(table, entry);
   }
-  // A page shows the entries of all users as they arrive, and a group once it is whole.
-  const arrives = member.kind === "group" && part.more && copy.loaded.length === 0;
-  const names = arrives ? [] : [...tables.keys()];
+  // A page shows the entries of all users as they arrive, and a table of a group once it is whole.
+  const arrives = member.kind === "group" && part.more;
+  const names = [...tables.keys()].filter((name) => !arrives || copy.loaded.includes(name));
   updateSharedCopy(db, appId, setId, {
     // An update of the app since the request asks for every entry again.
     mark: copy.mark === sent.mark ? part.mark : copy.mark,

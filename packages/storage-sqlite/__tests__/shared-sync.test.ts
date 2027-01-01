@@ -875,10 +875,10 @@ describe("a table that an update of the app has just marked", () => {
     in: "groups" as const,
   });
   /** An answer with one entry in each of these tables of one group. */
-  const takeGroup = (id: string, tables: string[]) => {
+  const takeGroup = (id: string, tables: string[], more = false) => {
     const { sent } = buildSharedRequest(db, ANNA)!;
     const news = tables.map((table) => cloudEntry("1", "Milk", {}, table));
-    const answer = answerWith({ news, tables });
+    const answer = answerWith({ news, tables, more });
     const [part] = (answer as { sets: object[] }).sets;
     const person = { can: "owner", owner: "anna", people: [] } as const;
     const groups = GROUPS.map((group) => ({ id: group, kind: "group" as const, ...person }));
@@ -918,6 +918,18 @@ describe("a table that an update of the app has just marked", () => {
     await expect(inAllGroups("notes")).rejects.toThrow("not-loaded");
     expect(await withNote(GROUPS[0])).toEqual(["Milk"]);
     takeGroup(GROUPS[1], ["todos", "notes"]);
+    expect(await inAllGroups("notes")).toHaveLength(2);
+  });
+
+  it("needs the cloud while some of its entries in a group are still on their way", async () => {
+    installShared(db, [ofGroups("todos")]);
+    for (const id of [GROUPS[0], ...GROUPS]) takeGroup(id, ["todos"]);
+    installShared(db, [ofGroups("todos"), ofGroups("notes")]);
+    takeGroup(GROUPS[1], ["todos", "notes"]);
+    takeGroup(GROUPS[0], ["todos", "notes"], true);
+    await expect(inAllGroups("notes")).rejects.toThrow("not-loaded");
+    expect(await inAllGroups("todos")).toHaveLength(2);
+    takeGroup(GROUPS[0], ["todos", "notes"]);
     expect(await inAllGroups("notes")).toHaveLength(2);
   });
 });
