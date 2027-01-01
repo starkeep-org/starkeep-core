@@ -127,7 +127,8 @@ export async function createFakeSharedEntries() {
           oneByOne(async () => answerRowRequest(await entries(), table, request)),
         list: (table: string) =>
           oneByOne(async () => {
-            const result = await (await entries()).query(table, {});
+            // The largest page. Several browsers fill one stand-in with more than a default page.
+            const result = await (await entries()).query(table, { limit: "500" });
             return result.mode === "rows" ? result.rows : [];
           }),
         add: (...args: Parameters<Entries["insertRow"]>) =>
