@@ -1486,18 +1486,6 @@ Scenario: [SYNC-1252] A member in a private window uses an app with projects onl
   And the app offers no work without a connection
 ```
 
-```gherkin
-@cloud
-Scenario: [SYNC-1253] A member's waiting changes survive a sign-out in a tab that still runs the app's version from before offline projects
-  # Intent: confirmed
-  # Note: The older page knows nothing of shared entries in a copy, so it cannot count them.
-  Given a member has an app open in a tab since before the update that brought projects into the offline copy
-  And the member changed a task in a newer tab without a connection, and closed the newer tab
-  When the member signs out in the older tab, and later signs in and opens the app with a connection
-  Then the people in the project find the changed task
-  And between the sign-out and the sign-in, no page of the app shows the project
-```
-
 ## When sync is interrupted
 
 ```gherkin

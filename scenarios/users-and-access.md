@@ -3104,7 +3104,8 @@ Scenario Outline: [ACCESS-1245] A member who signs out of an app leaves no entry
   And <waiting>
   When the member signs out of the app, <how>
   Then the browser holds <left>
-  And once the browser has a connection, the app asks for a sign-in before it loads anything
+  And no tab of the app shows the project, also one that was open before
+  And once the browser has a connection, every tab asks for a sign-in before it loads anything, and the sign-in asks for the password
   And after the same member signs in again with a connection, the app shows the project with <after>
 
   Examples:
@@ -3123,7 +3124,7 @@ Scenario: [ACCESS-1246] A second person who signs in to an app in the same brows
   Given a first person used a todo app with an offline copy in a browser, and can read the project "Trip to Boston"
   And the first person signed out without a connection and kept a changed task for the next sign-in
   When a member who does not belong to "Trip to Boston" signs in to the app in the same browser
-  Then the app shows the member's own projects alone, with and without a connection
+  Then the app shows the member's own projects alone, with and without a connection, also in a tab that the first person left open
   And the first person's change goes out under no other name, and reaches the project after the first person signs in again
 ```
 
