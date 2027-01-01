@@ -1369,6 +1369,36 @@ describe("the copy on a signed-in computer", () => {
     expect(await seen("kim", "todos")).toEqual(["1 Milk (sam)"]);
   });
 
+  it("stays with a waiting change while the account has no common data, also without the app (ACCESS-1205)", async () => {
+    await add("kim", "todos", { id: "1", title: "Milk" });
+    const sam = computerOf("sam");
+    await sam.sync();
+    await rename("Bread")(sam);
+    sam.network.request = async (body) => {
+      const token = await deviceToken("sam", { "cognito:groups": [] });
+      const response = await fetch(`${CLOUD}/apps/${APP}/sync/exchange`, {
+        method: "POST",
+        headers: { "X-Starkeep-User-Token": token },
+        body: JSON.stringify(body),
+      });
+      expect(await response.clone().json()).toMatchObject({ code: "NO_COMMON_DATA" });
+      return response;
+    };
+    // First with the choice "All apps", then with the app chosen by name, then without the app.
+    for (const apps of [null, [APP], ["planner"]]) {
+      if (apps) await allow("sam", apps);
+      await expect(sam.sync(), String(apps)).rejects.toThrow("403");
+      expect(await sam.shows(), String(apps)).toEqual(["1 Bread (kim)"]);
+      expect(sam.waits(), String(apps)).toBe(1);
+    }
+    expect(await seen("kim", "todos")).toEqual(["1 Milk (kim)"]);
+
+    await allow("sam", [APP]);
+    sam.network.request = async () => null;
+    await sam.sync();
+    expect(await seen("kim", "todos")).toEqual(["1 Bread (kim)"]);
+  });
+
   it("stays when the person has the app again, also while the cloud remembers the loss (ACCESS-1014)", async () => {
     const [here, elsewhere] = [computerOf("sam"), computerOf("sam")];
     await add("kim", "todos", { id: "1", title: "Buy milk" });
