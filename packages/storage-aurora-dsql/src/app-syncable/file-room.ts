@@ -3,7 +3,7 @@
  * (STA-625). One limit counts over all of them, and one cleanup serves them all,
  * because no request may ever come again for a single group.
  *
- * These are the only statements that read the files of several owners at once.
+ * In the cloud data server, only these statements read the files of several owners at once.
  * They answer sizes, IDs and owners, and never what a file is or who stored it.
  * A change of a row always goes through the {@link DsqlSharedFiles} of its owner.
  */

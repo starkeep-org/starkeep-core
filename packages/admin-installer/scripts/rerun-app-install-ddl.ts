@@ -123,7 +123,7 @@ async function main(): Promise<void> {
   console.log("\nattaching temp install-ddl policy…");
   await attachTempInstallDdlPolicy(cfg.stackPrefix, appId, managerCreds);
   try {
-    // IAM propagation to the DSQL data-plane authorizer is tens of seconds.
+    // Give the policy time to take effect before the sign-in to the database.
     await new Promise((r) => setTimeout(r, 12_000));
     const ddlCreds = await roleChain(
       [`arn:aws:iam::${cfg.accountId}:role/${cfg.stackPrefix}-install-ddl-role`],

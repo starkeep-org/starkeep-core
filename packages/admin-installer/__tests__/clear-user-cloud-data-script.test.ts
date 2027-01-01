@@ -75,7 +75,8 @@ vi.mock("@aws-sdk/client-s3", async (original) => {
         const apps = cloud.keys.flatMap((key) => /^apps\/[^/]+\//.exec(key)?.[0] ?? []);
         return { CommonPrefixes: [...new Set(apps)].map((Prefix) => ({ Prefix })) };
       }
-      // S3 lists at most 1,000 keys at once.
+      // S3 lists at most 1,000 keys at once (`MaxKeys` of `ListObjectsV2Request` in
+      // `@aws-sdk/client-s3`).
       const from = Number(command.input.ContinuationToken ?? 0);
       const found = cloud.keys.filter((k) => k.startsWith(command.input.Prefix!));
       return {
