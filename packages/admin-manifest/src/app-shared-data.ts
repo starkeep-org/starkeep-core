@@ -86,7 +86,8 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
           `under this name`,
       );
     }
-    // The database driver sets each value on a plain object, which ignores this name.
+    // The database driver sets each value on a plain object, which ignores this name
+    // (`parseRow` in `pg/lib/result.js`).
     if (table.columns.some((column) => column.name === "__proto__")) {
       problems.push(
         `${where}: rename the column "__proto__". No answer of the cloud can carry its values`,

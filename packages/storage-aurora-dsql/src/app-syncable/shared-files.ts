@@ -159,8 +159,7 @@ export class DsqlSharedFiles {
 
   /**
    * Mark up to `limit` files as removed, confirmed ones too, and answer their IDs in
-   * order.
-   * Only for a group that is deleted for good.
+   * order. Only for a group that is deleted for good.
    */
   async removeAll(limit: number): Promise<string[]> {
     const found = await this.run(

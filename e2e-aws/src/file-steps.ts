@@ -2,7 +2,7 @@
  * Files in groups, end to end on real AWS (STA-625):
  *
  * ```bash
- * STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 \
+ * STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=<prefix> \
  *   pnpm --filter @starkeep/e2e-aws file-steps
  * ```
  *
@@ -57,7 +57,10 @@ import { tryGroupSessions } from "./shared-files-session/run.js";
 const APP = "huddle";
 const FILES = cloudAppTable(APP, SHARED_FILES_TABLE);
 const MANY_FILES = 1_200;
-/** The longest deletion of a group. A request ends after 29 seconds. */
+/**
+ * The longest deletion of a group: half of the 30 seconds after which API Gateway ends
+ * a request (`docs/authoring-an-app.md`, "Limits on what your Lambda can return").
+ */
 const SLOWEST_DELETION_MS = 15_000;
 
 type Refusable = { ok: true; value: unknown } | { ok: false; cloudRequired: boolean };

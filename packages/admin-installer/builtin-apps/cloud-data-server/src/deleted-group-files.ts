@@ -17,7 +17,10 @@ import {
   type StoredFile,
 } from "@starkeep/storage-aurora-dsql";
 
-/** One transaction of the database changes at most 3,000 rows. */
+/**
+ * One transaction of Aurora DSQL changes at most 3,000 rows (`docs/system-design.md`,
+ * "Sync semantics for common data").
+ */
 const MARKED_AT_ONCE = 1000;
 /** The most marked files of one group, so that the request ends in time. */
 const MAX_BATCHES = 10;
