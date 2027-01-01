@@ -320,6 +320,40 @@ describe("a sync", () => {
     expect(again.answers[0]).toMatchObject({ result: "kept", entry: { row: { number: 2 } } });
   });
 
+  it.each([
+    ["the same right", ANNA],
+    ["the right to read alone by now", { ...ANNA, mayWrite: false }],
+  ])("counts a repeated deletion as kept, with %s", async (_right, later) => {
+    for (const step of [...TWO, comment("c3", "t1")]) await online(step);
+    now += 1000;
+    const deletion = asChange(gone("t1"));
+    expect((await sync(ANNA, [deletion])).answers[0]!.result).toBe("kept");
+    const before = [await rowsOf("tasks"), await rowsOf("comments")];
+    expect(before.map((rows) => rows.filter((row) => row["deleted_at"] !== null).length)).toEqual([
+      1, 2,
+    ]);
+
+    // The answer got lost, so the browser sends the deletion again.
+    now += 1000;
+    const { answers } = await sync(later, [deletion]);
+    expect(answers[0]).toMatchObject({ result: "kept", entry: { row: { id: "t1" } } });
+    expect(answers[0]!.entry!.row["deleted_at"]).not.toBeNull();
+    expect([await rowsOf("tasks"), await rowsOf("comments")]).toEqual(before);
+  });
+
+  it("leaves a task alone that came back before its deletion arrives again", async () => {
+    for (const step of TWO) await online(step);
+    now += 1000;
+    const deletion = asChange(gone("t1"));
+    await sync(ANNA, [deletion]);
+    now += 1000;
+    for (const step of [task("t1", BEN), comment("c3", "t1")]) await online(step);
+    const before = await everything();
+    expect((await sync(ANNA, [deletion])).answers[0]!.result).toBe("kept");
+    expect(await everything()).toEqual(before);
+    expect(before).toContain("comments c3 live by ben, number -, task t1, c3");
+  });
+
   it("deletes the comments of a task that arrives already deleted", async () => {
     const both = asChange(task("t1", BEN));
     const deleted = { ...both.fields, deleted_at: { value: at(), at: at() } };
