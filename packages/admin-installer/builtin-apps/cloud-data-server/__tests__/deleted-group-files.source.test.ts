@@ -96,5 +96,14 @@ describe("the removal of all files of a group", () => {
   it("has one caller, which reads the record of the group", () => {
     const callers = FILES.filter((file) => /\.removeAll\(/.test(code(file)));
     expect(callers).toEqual([`${CDS}/deleted-group-files.ts`]);
+    // Nothing else may pass this method a list of its own.
+    const removers = FILES.filter((file) => /\bremoveFilesOfDeletedGroups\(/.test(code(file)));
+    expect(removers.sort()).toEqual(
+      [
+        "packages/admin-installer/scripts/files-of-deleted-groups.ts",
+        `${CDS}/app-shared-files.ts`,
+        `${CDS}/deleted-group-files.ts`,
+      ].sort(),
+    );
   });
 });

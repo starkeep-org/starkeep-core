@@ -630,6 +630,7 @@ app what stays:
   deletes the data of your app.
 - The files leave the storage, up to 200 of them at once. The others are no longer
   reachable either, and leave the storage with later uploads and removals in your app.
+  When nobody uses your app again, they stay until its data is deleted.
 - The storage of a real deployment keeps an older version of each deleted file, and
   no rule ends this. The same holds for a file that a person removes alone.
 

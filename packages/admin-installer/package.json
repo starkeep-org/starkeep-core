@@ -87,6 +87,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.4",
     "@starkeep/aws-bootstrap": "workspace:*",
+    "@starkeep/storage-aurora-dsql": "workspace:*",
     "@types/node": "^24.19.2",
     "@types/pg": "^8.0.0",
     "aws-sdk-client-mock": "^4.1.0",

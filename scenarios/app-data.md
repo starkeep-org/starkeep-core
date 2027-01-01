@@ -1817,7 +1817,7 @@ Scenario: [APP-DATA-1187] A member attaches files again after the deletion of a 
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-group-files-routes.test.ts › "the files of a deleted group > leave the room of the app for the files of other groups (APP-DATA-1187)"
   # Note: The cloud keeps a record of the project with the date of the deletion. The tasks stay in the database, no longer reachable, until the app's data is deleted.
-  # Note: The files leave the storage, up to 200 at once and the others with later uploads and removals in the app.
+  # Note: The files leave the storage, up to 200 at once and the others with later uploads and removals in the app. When nobody uses the app again, the others stay until the app's data is deleted.
   # Note: The storage of a real deployment keeps an older version of each deleted file without an end, as for a file that somebody removes alone.
   Given the files of the member's project "Trip" take almost all the room that the app has for files
   And another member cannot attach a picture to a task of the project "Garden", because the room is full

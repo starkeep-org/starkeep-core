@@ -44,11 +44,14 @@ export interface TwoRoles {
  * the app. `deleted-group-files.source.test.ts` holds this fact. Code that brings a
  * group back would have to change this method first.
  *
- * A failure ends in the log. The next upload without enough room tries again.
+ * A failure ends in the log, and the next upload without enough room tries again. A
+ * caller that has to finish gives `onFailure`, which may throw.
  */
 export async function removeFilesOfDeletedGroups(
   { appId, candidate }: { readonly appId: string; readonly candidate?: string },
   { client, openPlatform }: TwoRoles,
+  onFailure: (err: unknown) => void = (err) =>
+    console.warn("[shared-files] removing the files of deleted groups failed:", err),
 ): Promise<StoredFile[]> {
   const marked: StoredFile[] = [];
   try {
@@ -79,7 +82,7 @@ export async function removeFilesOfDeletedGroups(
       }
     }
   } catch (err) {
-    console.warn("[shared-files] removing the files of deleted groups failed:", err);
+    onFailure(err);
   }
   return marked;
 }
