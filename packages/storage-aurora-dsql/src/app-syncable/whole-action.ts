@@ -172,28 +172,26 @@ async function readParts(
   { appId, table: { name, pkColumns }, key }: EntryToStore,
   tables: readonly AppSyncableTableInfo[],
 ): Promise<Part[]> {
+  const id = key[pkColumns[0]!];
   const parts: Part[] = [];
   for (const table of tables) {
     const fields = (table.belongsTo ?? []).filter((l) => l.table === name).map((l) => l.field);
-    const found = new Map<string, Part>();
-    for (const field of fields) {
-      const room = PARTS_AT_ONCE + 1 - parts.length - found.size;
-      if (room <= 0) break;
-      const { rows } = await run(
-        qb
-          .selectFrom(sharedTableName(appId, table))
-          .selectAll()
-          .where(field, "=", key[pkColumns[0]!])
-          .where("deleted_at", "is", null)
-          .limit(room)
-          .compile(),
-      );
-      // One entry can name the other one in two fields.
-      for (const row of rows) {
-        found.set(JSON.stringify(table.pkColumns.map((c) => row[c])), { table, row });
+    for (const [i, field] of fields.entries()) {
+      const room = PARTS_AT_ONCE + 1 - parts.length;
+      if (room <= 0) return parts;
+      let query = qb
+        .selectFrom(sharedTableName(appId, table))
+        .selectAll()
+        .where(field, "=", id)
+        .where("deleted_at", "is", null);
+      // One entry can name the other one in two fields. It counts once, or the
+      // limit would cut off an entry that no query has found.
+      for (const earlier of fields.slice(0, i)) {
+        query = query.where((eb) => eb.or([eb(earlier, "is", null), eb(earlier, "!=", id)]));
       }
+      const { rows } = await run(query.limit(room).compile());
+      parts.push(...rows.map((row) => ({ table, row })));
     }
-    parts.push(...found.values());
   }
   return parts;
 }

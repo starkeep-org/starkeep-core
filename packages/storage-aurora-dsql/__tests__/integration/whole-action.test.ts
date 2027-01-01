@@ -221,6 +221,38 @@ describe("the entries that belong to a deleted one", () => {
     expect(left).toMatchObject([{ from_id: "t2", place: 2, to_id: "t3" }]);
   });
 
+  it("go all although many of them name the deleted one in both fields", async () => {
+    await add(ANNA, "tasks", { id: "t1" });
+    const both = 400;
+    await pg.query(
+      `INSERT INTO ${stored("links")}
+         (user_id, from_id, place, to_id, updated_at, node_id, created_by)
+       SELECT $1, CASE WHEN i <= $2::int THEN 't1' ELSE 't2' END, i, 't1',
+         '0000000f4240:0000:old', 'old', 'ben'
+       FROM generate_series(1, 450) i`,
+      [SET, both],
+    );
+    await remove(ANNA, "tasks", { id: "t1" });
+    expect(await live("links", "place")).toEqual([]);
+  });
+
+  it("go in their own set alone, also when another one holds the same keys", async () => {
+    await add(ANNA, "tasks", { id: "t1" });
+    await manyComments(2);
+    await pg.query(
+      `INSERT INTO ${stored("comments")}
+         (user_id, id, task_id, body, updated_at, node_id, created_by)
+       SELECT 'set-2', id, task_id, body, updated_at, node_id, created_by
+       FROM ${stored("comments")}`,
+    );
+    await remove(ANNA, "tasks", { id: "t1" });
+    const left = (await rowsOf("comments")).filter((r) => r["deleted_at"] === null);
+    expect(left.map((r) => [r["user_id"], r["id"]])).toEqual([
+      ["set-2", "c1"],
+      ["set-2", "c2"],
+    ]);
+  });
+
   it("stay with a deletion that the person may not make", async () => {
     await add(ANNA, "tasks", { id: "t1" });
     await add(BEN, "comments", { id: "c1", task_id: "t1" });
