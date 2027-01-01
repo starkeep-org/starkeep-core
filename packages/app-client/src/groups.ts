@@ -60,6 +60,7 @@ export interface FirstEntry {
 /**
  * Create a group with an ID of `newGroupId`. The signed-in person becomes its
  * owner. After a lost answer, send the same request again: you get the same group.
+ * After a refusal, and with other first entries, take a new ID.
  *
  * Nobody ever sees the group without its first entries, of which it takes up to
  * 20. Name every column of a row, as for `putSharedEntry`.

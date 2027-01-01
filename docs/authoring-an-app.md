@@ -684,7 +684,9 @@ Follow these rules:
 - Make the ID on the page when the page shows a new group before your server
   answers. `newGroupId` and the check `isGroupId` also stand in
   `@starkeep/app-client/browser`. After a lost answer, call `createGroup` again
-  with the same ID. You get the same group.
+  with the same ID and the same first entries. You get the same group. After a
+  refusal, and with other first entries, take a new ID, because the cloud can have
+  stored some entries of the earlier call.
 - Pass the ID of a group from your own address as it is. A text that is no group's
   ID gets the answer `no-group`, and the client sends no request.
 - Expect `no-group` at any time, because the owner can take a right away while the
