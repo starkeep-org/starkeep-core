@@ -984,7 +984,7 @@ Scenario: [APP-DATA-068] A join never pairs one member's rows with another membe
 
 ## App shared data
 
-Some apps keep data that all their users read and change together, and the install says so. An app declares such tables under `infraRequirements.appSharedData` in its manifest and gives each table one rule. Under "author", the member who added an entry changes and deletes it, and a cloud operator who uses the app may delete it. Under "everyone", every user of the app changes and deletes each entry. The entries live in the cloud alone, and a page shows other members' changes when it loads them. The examples use an app called "league" that declares a `results` table with the rule "author" and a `todos` table with the rule "everyone". The refusals around these tables live in [users-and-access.md](users-and-access.md) (ACCESS-634 to ACCESS-636, ACCESS-643, ACCESS-1273), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-638 to APP-LIFE-642). The entries of a table belong to all users of the app unless the manifest puts the table into groups (section "Groups in app shared data"). Files are a separate part of app shared data (section "Files that all users of an app keep together").
+Some apps keep data that all their users read and change together, and the install says so. An app declares such tables under `infraRequirements.appSharedData` in its manifest and gives each table one rule. Under "author", the member who added an entry changes and deletes it, and a cloud operator who uses the app may delete it. Under "everyone", every user of the app changes and deletes each entry. The entries live in the cloud, and each browser may keep a copy of the tables that the app marks for it (section "Shared entries offline in the browser"). A page without a copy shows other members' changes when it loads them. The examples use an app called "league" that declares a `results` table with the rule "author" and a `todos` table with the rule "everyone". The refusals around these tables live in [users-and-access.md](users-and-access.md) (ACCESS-634 to ACCESS-636, ACCESS-643, ACCESS-1273), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-638 to APP-LIFE-642). The entries of a table belong to all users of the app unless the manifest puts the table into groups (section "Groups in app shared data"). Files are a separate part of app shared data (section "Files that all users of an app keep together").
 
 ### Reading and adding shared entries
 
@@ -1164,6 +1164,114 @@ Scenario: [APP-DATA-637] An app developer's app on a computer learns that shared
   When the app asks for a shared entry through the app client
   Then the app receives an error that says shared entries need the app in the cloud
   And the app still reads and writes the member's personal rows
+```
+
+### Shared entries offline in the browser
+
+An app developer marks a table with `"offline": true`, and each member's browser then keeps a copy of it. These scenarios speak of tables that all users of an app keep together. [sync.md](sync.md), section "An app offline in the browser", owns the browser's storage and the opening (SYNC-1251, SYNC-1252, SYNC-1277), and [users-and-access.md](users-and-access.md), section "A browser's offline copy", owns what leaves the browser (ACCESS-1244 to ACCESS-1249).
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1230] A member reads and changes shared todos in the browser without a connection
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "shared entries without a connection > open, change and wait in the browser, and reach the cloud later (APP-DATA-1230, APP-DATA-1239)"
+  # Test: packages/app-client/__tests__/shell/league.spec.ts › "opens and takes changes without a connection, and names what the cloud refused (APP-DATA-1230, APP-DATA-1276)"
+  Given a member opened the shared todo list once in a browser with a connection
+  And the browser has no connection now
+  When the member opens the app again, renames a todo of another member and adds one
+  Then the app shows both changes at once, beside all other todos and the names of their authors
+  And the app still shows them after the member closed the browser and opened the app again without a connection
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1231] A member and another member who change shared todos without a connection see one result after both browsers connect
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-shared-copy.test.ts › "the copies of two people > come to one result after both changed an entry without a connection (APP-DATA-1231)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copies of two people's browsers > come to one result with the cloud after changes without a connection (APP-DATA-1231)"
+  # Note: APP-DATA-631 states the outcome when both change the same field. The later change wins there, as with a connection.
+  Given the member and another member each have the todo list in their own browsers, and neither browser has a connection
+  When the member renames a todo, and the other member moves the same todo to another place and adds a second one
+  And both browsers connect again
+  Then both members see the new name, the new place and the second todo
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1232] A member sees what other members changed when the member returns to the page
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "a page at rest > sends nothing, and a return to any tab brings what others changed (APP-DATA-1232)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "a page at rest > brings what others changed when any tab asks for it"
+  # Note: A page at rest asks the cloud for nothing, so an open page learns of a change at the return, and not before.
+  Given a member has the shared todo list open in a browser tab and looks at another window
+  And another member adds the todo "Buy stamps"
+  When the member returns to the tab
+  Then the tab shows "Buy stamps" without a reload
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1233] A member without a connection cannot change or delete a result that another member added
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copies of two people's browsers > refuse a change of another person's result at once, and nothing waits (APP-DATA-1233)"
+  Given a member's browser holds the results, whose rule is "author", and has no connection
+  And another member added the result "42 points"
+  When the member <attempt>
+  Then the app says at once that only the author may do this
+  And the member still sees "42 points", and no change waits
+
+  Examples:
+    | attempt                          |
+    | changes the result to "7 points" |
+    | deletes the result               |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1239] An app developer's page shows how many entries wait for the cloud
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "shared entries without a connection > open, change and wait in the browser, and reach the cloud later (APP-DATA-1230, APP-DATA-1239)"
+  Given a member's browser has no connection, and the member changed one shared todo twice and added another one
+  When the app's page asks for the number of waiting changes
+  Then the answer is 2
+  And after the browser connects and syncs, the answer is 0
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1240] A member whose disk is full learns that a shared todo was not kept
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "shared entries without a connection > count as kept only after the browser stored them (APP-DATA-1240)"
+  Given a member's computer has no room left for the browser
+  When the member adds a shared todo
+  Then the app says that the browser could not keep the todo
+  And the todos that the browser kept before stay, and the count of waiting changes leaves the refused todo out
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1241] A member's two tabs show one member's change of a shared todo without a reload
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "shared entries without a connection > show a change in every tab without a reload (APP-DATA-1241)"
+  Given a member has the shared todo list open in two tabs of one browser
+  When the member adds a todo in one tab
+  Then the other tab shows the todo without a reload
+  And both tabs show another member's change once one of them received it
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1276] A member learns that a change was not kept because somebody had deleted the todo
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "shared entries without a connection > tell the person that a change came after a deletion (APP-DATA-1276)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copies of two people's browsers > name a change that the cloud refused, and show the cloud's entry again (APP-DATA-1276)"
+  # Test: packages/app-client/__tests__/shell/league.spec.ts › "opens and takes changes without a connection, and names what the cloud refused (APP-DATA-1230, APP-DATA-1276)"
+  # Note: The app words the message. Starkeep gives the app the todo, the values that it did not keep and the reason.
+  Given a member's browser has no connection, and the member renames a shared todo
+  And another member deletes the todo in the cloud
+  When the member's browser connects again
+  Then the todo leaves the list
+  And the app says that the change was not kept, until the member removes the message
 ```
 
 ### Groups in app shared data

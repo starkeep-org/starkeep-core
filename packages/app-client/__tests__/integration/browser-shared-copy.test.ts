@@ -117,7 +117,7 @@ const sync = (n: BrowserNode) => syncBothChannels(n, 0);
 const inCloud = (person: string) => entries.as(app, { personId: person, mayDeleteAny: false });
 
 describe("the copies of two people", () => {
-  it("come to one result after both changed an entry without a connection", async () => {
+  it("come to one result after both changed an entry without a connection (APP-DATA-1231)", async () => {
     await inCloud("sam").add("games", { id: "g1", title: "Final", place: "Park" });
     const [sam, kim] = [await browserOf("sam"), await browserOf("kim")];
     await sync(sam);

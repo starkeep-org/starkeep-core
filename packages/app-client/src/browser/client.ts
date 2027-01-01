@@ -615,7 +615,10 @@ function onlineOf(options: OpenOfflineDataOptions) {
   return async (path: string, init?: RequestInit) =>
     REFUSED_PATH.test(path)
       ? Response.json({ refused: [] })
-      : fetchImpl(`${proxyBase}/${path.replace(/^\/+/, "")}`, { credentials: "same-origin", ...init });
+      : fetchImpl(`${proxyBase}/${path.replace(/^\/+/, "")}`, {
+          credentials: "same-origin",
+          ...init,
+        });
 }
 
 /** The client of a page that shows no copy: every call goes to the data proxy. */

@@ -311,6 +311,18 @@ Scenario Outline: [APP-LIFE-297] A cloud operator sees that an offline-ready app
 ```
 
 ```gherkin
+@cloud
+Scenario: [APP-LIFE-1254] A cloud operator reads at the install which shared entries each browser keeps, and who else can read them
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "offlineConsent (APP-LIFE-297) > names each table of all users that browsers keep, and who else can read it (APP-LIFE-1254)"
+  # Note: A move to the shared address asks with the same words. The install from the terminal says what the dialog says.
+  Given an app's manifest marks the shared tables "results" and "todos" for offline copies
+  When a cloud operator installs the app on the address that several apps share
+  Then the consent names both tables and says that each browser of a user keeps a copy of them
+  And the consent says that other apps on the shared address can read the copy, with the entries that other people added
+```
+
+```gherkin
 @local
 Scenario: [APP-LIFE-016] A local operator sees that an app with no file grants accesses no files, before a local install
   # Intent: confirmed
@@ -3471,6 +3483,30 @@ Scenario: [APP-LIFE-317] A member who opens a moved app's old address more than 
   Then the browser lands on the same page at the new address
   And the browser keeps no copy of the member's data on the old address
   And the cloud holds none of the changes that waited there
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-1256] A member's waiting change of a shared entry reaches the cloud after the app moved to another address
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy when the app moved, after the waiting changes reached the cloud (APP-LIFE-1256)"
+  # Note: APP-LIFE-313 to APP-LIFE-317 state the page and the days of a move.
+  Given a member changed a shared entry without a connection, and a cloud operator moved the app to another address meanwhile
+  When the member opens the app's old address with a connection
+  Then the change reaches the cloud
+  And the browser keeps no copy of the app on the old address
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-1257] A member's browser drops the entries of a table that an update takes out of the offline copy
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of a table that an update no longer marks (APP-LIFE-1257)"
+  Given a member's browser holds an app's shared games
+  And an update of the app takes the mark for offline copies away from the games
+  When the member opens the updated app with a connection
+  Then the browser's storage holds no game
+  And the member reads the games with a connection alone
 ```
 
 ```gherkin

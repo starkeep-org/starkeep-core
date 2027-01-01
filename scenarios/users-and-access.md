@@ -3057,6 +3057,67 @@ Scenario: [ACCESS-252] A member's offline-ready app answers common records from 
 
 ```gherkin
 @cloud
+Scenario: [ACCESS-1244] A member who may no longer use an app keeps no shared entry of it in the browser
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry when the person may no longer use the app (ACCESS-1244)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copies of two people's browsers > lose every entry when the person may no longer use the app (ACCESS-1244)"
+  # Note: Without a connection, nothing can reach the browser, so the copy stays readable until the next contact.
+  Given a member's browser holds the shared entries of an app, with a change that waits
+  And a cloud operator takes the app away from the member
+  When the member's browser next reaches the cloud
+  Then the browser holds no shared entry of the app, and the waiting change is gone
+  And the cloud took no change
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1245] A member whose session ended leaves no other member's entry in the browser
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of other people once nobody is signed in (ACCESS-1245)"
+  Given a member's session ended, and the browser holds the shared entries of an app
+  And one entry has a change of the member that the cloud does not have
+  When the app reaches the cloud
+  Then the app shows no shared entry, and the browser keeps the entry with the waiting change alone
+  And the change reaches the cloud after the member signs in again
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1246] A member who signs in after another person in one browser sees nothing of this person's copy
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of the first person's copy when a second person opens the app (ACCESS-1246)"
+  Given another person left an app open in a tab of a browser, and the browser holds the shared entries that this person could read
+  When the member signs in to the app in the same browser
+  Then the member sees the entries that the member's own account may read
+  And the tab of the other person shows no shared entry any more
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1247] A member who signs out of an app leaves no shared entry in the browser
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out, after the waiting changes reached the cloud (ACCESS-1247)"
+  # Note: ACCESS-243 states the same for the member's own rows, and what happens without a connection.
+  Given a member uses an app with a connection, and a change of a shared entry has not reached the cloud yet
+  When the member signs out of the app
+  Then the change reaches the cloud
+  And the browser holds no entry of the app, and no open tab shows one
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1249] A member's browser never receives an entry of a table that the app keeps out of the offline copy
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > never was an entry of a table without the mark (ACCESS-1249)"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/shared-exchange.test.ts › "what leaves the cloud > is nothing about a table without the mark, not even that it exists"
+  Given an app marks its games for offline copies and leaves its messages without the mark
+  When a member's browser makes its copy
+  Then the browser's storage holds the games and no message
+  And the member reads the messages with a connection alone
+```
+
+```gherkin
+@cloud
 Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that the app's narrowed access forbids, and keeps the changes made before
   # Intent: confirmed
   # Suboptimal: The cloud refuses the browser's whole push to Drive's channel while it carries the earlier label, so the member's later common-record changes from that browser wait until the app's access widens again or the member signs out and discards the waiting changes. The offline data client reports the refusal as its `refused` status, not as a sign-out, so the app does not ask the member to sign in again. Revisit with a way to set such changes aside.
@@ -3552,12 +3613,12 @@ Scenario Outline: [ACCESS-634] An app developer's app gets a not-found answer fo
 @cloud @local @mobile
 Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything except the app's own signed-in page in the cloud
   # Intent: confirmed
-  # Suboptimal: Phones, offline copies, jobs and outside clients gain access in later versions.
+  # Suboptimal: Phones, jobs and outside clients gain access in later versions.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a group of an app > answers no door but the app's server, also with the mark (ACCESS-635)"
   # Test: packages/storage-aurora-dsql/__tests__/integration/shared-exchange.test.ts › "what leaves the cloud > is nothing about a group, whatever a changed program asks for (ACCESS-635)"
-  # Note: ACCESS-1273 states what the sync of a member's computer carries.
+  # Note: ACCESS-1273 states what the sync of a member's computer carries. The page may keep a copy in the browser of the tables that the app marks (ACCESS-1249).
   Given an app developer's app keeps shared entries that a member may read, for all users and in a group that the member owns
   When <caller> asks for the shared entries or the group, or tries to change one
   Then the answer refuses the caller or says that no such address exists
@@ -3567,7 +3628,6 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
     | caller                                                |
     | the member's computer, signed in to the account       |
     | the member's phone app                                |
-    | an offline copy in the member's browser               |
     | a scheduled job that runs for the member              |
     | an outside client with the member's consent           |
     | a visitor who holds one of the member's public links  |
@@ -3690,7 +3750,7 @@ Scenario: [ACCESS-779] A cloud operator who deletes a member's account leaves th
 Scenario: [ACCESS-1273] A member's computer syncs the member's own rows of an app and receives no entry of other people
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/shared-data-cloud-required.test.ts › "shared entries on a computer > stay in the cloud while the app's personal rows sync (ACCESS-1273)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers shared entries in a sync to a browser's copy alone (ACCESS-994, ACCESS-1273)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers shared entries in a sync to a browser's copy alone (ACCESS-635, ACCESS-1273)"
   # Note: The owner decided on 2027-01-01 that app shared data stays off a computer's connection to the cloud. APP-DATA-637 states what the app on the computer learns.
   Given an app keeps the member's own drafts and a list of todos that all its users share
   And the app runs on the member's computer, which is signed in to the account
