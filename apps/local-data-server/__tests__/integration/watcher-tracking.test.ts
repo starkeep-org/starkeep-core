@@ -18,6 +18,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { appendFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import {
   chmod,
@@ -79,6 +80,8 @@ import { uncaughtDuring } from "../helpers.js";
 const disk = vi.hoisted(() => ({
   silent: false,
   listeners: new Map<string, (event: string, filename: string) => void>(),
+  /** The computer's side of each silent listener, where a test raises its error. */
+  watchers: new Map<string, { emit: (event: "error", error: Error) => boolean }>(),
   listenersStarted: 0,
   calls: 0,
   listings: [] as string[],
@@ -101,7 +104,9 @@ vi.mock("node:fs", async (original) => {
       real.accessSync(dir);
       disk.listeners.set(dir, listener);
       disk.listenersStarted++;
-      return { close: () => disk.listeners.delete(dir) };
+      const watcher = new EventEmitter();
+      disk.watchers.set(dir, watcher);
+      return Object.assign(watcher, { close: () => disk.listeners.delete(dir) });
     },
     createReadStream: (path: string, ...rest: []) => {
       if (inWatchedFolder(path)) {
@@ -2187,6 +2192,37 @@ describe("files that the computer did not report", () => {
       expect(disk.listings.length).toBeGreaterThanOrEqual(5);
       expect(disk.listenersStarted).toBe(1);
     } finally {
+      await n.cleanup();
+    }
+  });
+
+  it("keeps running when the computer stops reporting a folder, and hears it again after 10 minutes", async () => {
+    const n = await node();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await n.restart();
+      disk.listenersStarted = 0;
+
+      const first = disk.watchers.get(n.dir)!;
+      first.emit("error", new Error("the computer gave up"));
+      first.emit("error", new Error("the computer gave up"));
+      expect(disk.listeners.has(n.dir)).toBe(false);
+      expect(log.mock.calls.flat().join("\n")).toContain("the computer gave up");
+      expect(log).toHaveBeenCalledTimes(1);
+
+      const unreported = join(n.dir, "unreported.txt");
+      await writeFile(unreported, "unreported");
+      await awake(11 * MINUTE);
+      expect(await recordAt(n, unreported)).not.toBeNull();
+      expect(disk.listenersStarted).toBe(1);
+
+      const reported = join(n.dir, "reported.txt");
+      await writeFile(reported, "reported");
+      disk.listeners.get(n.dir)!("rename", "reported.txt");
+      await settle();
+      expect(await recordAt(n, reported)).not.toBeNull();
+    } finally {
+      log.mockRestore();
       await n.cleanup();
     }
   });

@@ -1052,7 +1052,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
 
   function startFsWatcher(active: ActiveWatch): void {
     try {
-      active.fsWatcher = watch(
+      const watcher = watch(
         active.config.directoryPath,
         { recursive: active.config.recursive },
         (eventType, filename) => {
@@ -1062,6 +1062,19 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
           active.queue = active.queue.then(() => ingestFile(active, filePath)).catch(() => {});
         },
       );
+      active.fsWatcher = watcher;
+      // An error without a listener would end the server. Node closes the handle
+      // on an error (`FSWatcher` in `internal/fs/watchers`), so the next
+      // comparison starts a new watcher.
+      watcher.on("error", (err) => {
+        if (active.fsWatcher !== watcher) return;
+        active.fsWatcher = null;
+        watcher.close();
+        console.error(
+          `FS watcher failed for ${active.config.directoryPath}, and starts again within minutes:`,
+          err.message,
+        );
+      });
     } catch (err) {
       console.error(
         `FS watcher failed for ${active.config.directoryPath}:`,
