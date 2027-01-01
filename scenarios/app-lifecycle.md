@@ -4819,17 +4819,6 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
 
 ```gherkin
 @local @cloud
-Scenario: [APP-LIFE-1272] An app developer cannot mark a shared table for a copy outside the cloud yet
-  # Intent: confirmed
-  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses the reserved mark for copies, and takes false for no mark (APP-LIFE-1272)"
-  # Note: STA-675 gives the mark a meaning in the browser.
-  Given an app developer's manifest declares the shared table "results" with "offline": true
-  When the app developer installs the app
-  Then the install is refused with an error that names "results" and says to leave out "offline"
-```
-
-```gherkin
-@local @cloud
 Scenario Outline: [APP-LIFE-782] An app developer cannot install an app whose shared files break a rule
   # Intent: confirmed
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses shared files that break a rule, naming the field (APP-LIFE-782)"
