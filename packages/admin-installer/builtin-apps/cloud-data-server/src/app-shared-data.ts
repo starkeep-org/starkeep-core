@@ -32,6 +32,7 @@ import {
   ENTRY_TOO_LARGE,
   EVERYONE_SET_ID,
   NOT_AUTHOR,
+  PARENT_DELETED,
   READ_ONLY,
   ASKED_PEOPLE_WRONG,
   askedPeople,
@@ -45,6 +46,7 @@ import {
   DsqlSharedEntryApplier,
   EntryTooLarge,
   NotTheAuthor,
+  ParentDeleted,
   ReadOnly,
   UnknownChangeRule,
   isRetryableDsqlConflict,
@@ -429,6 +431,7 @@ export const CONFLICT_MESSAGE = "Too many changes met at the same moment. Try ag
 export function refusalOf(err: unknown, client: DatabaseClient): APIGatewayResponse | null {
   if (err instanceof ReadOnly) return clientErr(err.message, 403, READ_ONLY);
   if (err instanceof NotTheAuthor) return clientErr(err.message, 403, NOT_AUTHOR);
+  if (err instanceof ParentDeleted) return clientErr(err.message, 409, PARENT_DELETED);
   if (err instanceof EntryTooLarge) return clientErr(err.message, 400, ENTRY_TOO_LARGE);
   if (err instanceof UnknownChangeRule) return clientErr(err.message, 503);
   if (isRetryableDsqlConflict(err)) {

@@ -216,6 +216,23 @@ export function recordFieldHlcs(change: {
 }
 
 /**
+ * The value `fieldHlcs` of a write at `updatedAt`, for a store that sets one more
+ * field with the same write.
+ */
+export function fieldHlcsWith(
+  fieldHlcs: unknown,
+  field: string,
+  updatedAt: string,
+  table: string,
+): string | null {
+  const hlcs = read(fieldHlcs, updatedAt, table);
+  // Without a record, every field changed at `updatedAt`.
+  if (hlcs === null) return null;
+  const fields = Object.fromEntries([...hlcs.fields, [field, updatedAt]]);
+  return JSON.stringify({ at: updatedAt, rest: hlcs.rest, fields });
+}
+
+/**
  * The HLC of each field of a row, for a store that lays one version over
  * another. A field that nobody has set, or that the row leaves out, has the
  * lowest one, `""`.

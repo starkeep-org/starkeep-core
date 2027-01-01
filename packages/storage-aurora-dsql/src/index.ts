@@ -37,6 +37,7 @@ export {
   DsqlSharedEntryApplier,
   EntryTooLarge,
   NotTheAuthor,
+  ParentDeleted,
   ReadOnly,
   UnknownChangeRule,
   sharedTableName,

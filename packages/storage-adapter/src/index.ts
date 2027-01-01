@@ -245,6 +245,7 @@ export {
   mergeAppRows,
   recordFieldHlcs,
   fieldHlcsOf,
+  fieldHlcsWith,
   hlcOfEachField,
   travellingVersion,
   validFieldHlcs,
@@ -263,6 +264,7 @@ export {
 export {
   EntryTooLarge,
   NotTheAuthor,
+  ParentDeleted,
   ReadOnly,
   UnknownChangeRule,
   judgeSharedWrite,

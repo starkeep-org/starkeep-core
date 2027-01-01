@@ -168,7 +168,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     const writer = this.openCopy(entry.appId, entry.table);
     const table = copiedTables(this.db, entry.appId).find(({ name }) => name === entry.table)!;
     const key = sharedEntryKey(entry, table);
-    const values = sharedEntryValues(entry, key);
+    const values = sharedEntryValues(entry, key, table);
     // SQLite takes `Title` for `title`, and the cloud does not.
     const unknown = Object.keys(values).find((n) => !table.columns.some((c) => c.name === n));
     if (unknown !== undefined) throw new Error(`"${unknown}" is not a column of "${table.name}"`);

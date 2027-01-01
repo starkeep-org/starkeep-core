@@ -1696,6 +1696,7 @@ One action of a member can concern several entries. An app therefore declares in
 @cloud
 Scenario: [APP-DATA-1280] A member who deletes a task also deletes the comments of other people on it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > takes the comments of other people along (APP-DATA-1280)"
   # Note: The rule "author" still keeps the member from changing or deleting such a comment alone (APP-DATA-942).
   Given another person wrote a comment on a task of a project
   And a member who can write in the project does not own it
@@ -1726,6 +1727,8 @@ Scenario: [APP-DATA-1282] Tasks that two people add without a connection get dif
 @cloud
 Scenario Outline: [APP-DATA-1283] An app developer's app gets a refusal for a comment on a deleted task
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > refuses a person who %s (APP-DATA-1283)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > gives the app's server the reason (APP-DATA-1283)"
   Given the app acts for a person who can write in a group
   And another person deleted a task of the group, on which the person had written a comment
   When the app <attempt>
@@ -1775,6 +1778,7 @@ Scenario: [APP-DATA-1286] A member without a connection no longer sees the comme
 @cloud
 Scenario Outline: [APP-DATA-1287] An app developer's app finds every entry that does not belong to a deleted task as before
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > leaves %s as it was (APP-DATA-1287)"
   Given a group holds a task with comments and <other entry>
   When the app deletes the task for a person who can write in the group
   Then the comments of the task are gone
@@ -1792,6 +1796,11 @@ Scenario Outline: [APP-DATA-1287] An app developer's app finds every entry that 
 @cloud
 Scenario Outline: [APP-DATA-1288] An app developer's app leaves the numbers of tasks to Starkeep
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the numbers of tasks (APP-DATA-1288) > count on, whatever number the app sends"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the numbers of tasks (APP-DATA-1288) > never come twice after a deletion, and return with their task"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the numbers of tasks (APP-DATA-1288) > stay the same when the app sends a task twice"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the numbers of tasks (APP-DATA-1288) > start at 1 in another group"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the numbers of tasks (APP-DATA-1288) > go to a task from before the declaration with its next change"
   Given a group holds tasks with the numbers 1 to 3
   When the app <action>
   Then <result>
@@ -1811,6 +1820,7 @@ Scenario Outline: [APP-DATA-1288] An app developer's app leaves the numbers of t
 @cloud
 Scenario: [APP-DATA-1289] An app developer's app that brings a deleted task back gets the task without its comments
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > stays without the comments when the task comes back (APP-DATA-1289)"
   Given a person deleted a task with comments of several people
   When the app stores the task again under the same id
   Then everybody in the group finds the task, and none of the earlier comments
