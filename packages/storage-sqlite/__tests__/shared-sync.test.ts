@@ -17,8 +17,9 @@ import { createAppSpecificFactory } from "@starkeep/common-data-api";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  SqliteSharedEntryApplier,
   buildSharedRequest,
+  takeSharedAnswer,
+  SqliteSharedEntryApplier,
   countSharedCopies,
   deleteAppSyncableNamespace,
   dropSharedCopies,
@@ -27,10 +28,9 @@ import {
   listSharedRefusals,
   sharedCopyAccess,
   sharedCopyTableName,
-  takeSharedAnswer,
   takeSharedRefusal,
 } from "../src/index.js";
-import { readSharedCopy } from "../src/app-syncable/shared-copy.js";
+import { readSharedCopy, startSharedCopy } from "../src/app-syncable/shared-copy.js";
 import {
   APP,
   SET,
@@ -40,6 +40,8 @@ import {
   ownerOf,
   sharedTable,
   storedRow,
+  requestOfSet,
+  takeForSet,
 } from "./helpers/shared-copy.js";
 
 const TABLES = [sharedTable("results", "author", true), sharedTable("todos", "everyone", true)];
@@ -94,9 +96,9 @@ const answerWith = (
     },
   ],
 });
-const request = () => buildSharedRequest(db, ANNA)!;
+const request = () => requestOfSet(db, ANNA)!;
 const take = (answer: SharedExchangeAnswer, sent = request().sent) =>
-  takeSharedAnswer(db, ANNA, sent, answer, clock);
+  takeForSet(db, ANNA, sent, answer, clock);
 const answerTo = (rest: Omit<SharedAnswer, "table" | "key">, id = "1", table = "todos") =>
   answerWith({ answers: [{ table, key: { id }, ...rest }] });
 const waits = () => request().sent.changes;
@@ -162,12 +164,12 @@ describe("a request", () => {
 
   it("goes for the owner of the copy alone, and for an app with a mark", () => {
     request();
-    expect(buildSharedRequest(db, ownerOf("ben"))).toBeNull();
+    expect(requestOfSet(db, ownerOf("ben"))).toBeNull();
     installShared(db, [sharedTable("todos", "everyone")]);
-    expect(buildSharedRequest(db, ANNA)).toBeNull();
+    expect(requestOfSet(db, ANNA)).toBeNull();
     // An update that took the last mark away took the copy, too.
     expect(readSharedCopy(db, APP, SET)).toBeNull();
-    expect(buildSharedRequest(db, ownerOf("anna", "other"))).toBeNull();
+    expect(requestOfSet(db, ownerOf("anna", "other"))).toBeNull();
   });
 });
 
@@ -410,7 +412,7 @@ describe("an answer", () => {
     expect(everything()).toEqual(before);
     take(kept, { ...sent, copyId: "an earlier copy" });
     expect(everything()).toEqual(before);
-    takeSharedAnswer(db, ownerOf("ben"), sent, kept, clock);
+    takeForSet(db, ownerOf("ben"), sent, kept, clock);
     expect(everything()).toEqual(before);
     // Another set, a result and a change that nobody here knows.
     take({ ...answerWith(), sets: [{ ...answerWith()["sets" as never][0], id: "set-9" }] }, sent);
@@ -459,7 +461,7 @@ describe("an answer", () => {
       left = stop;
       count = 0;
       try {
-        takeSharedAnswer(stopping, ANNA, sent, answer, clock);
+        takeForSet(stopping, ANNA, sent, answer, clock);
         break;
       } catch {
         expect(everything(), `stopped before change ${stop + 1}`).toEqual(before);
@@ -500,7 +502,7 @@ describe("an answer", () => {
     const kept = answerTo({ result: "kept", entry: cloudEntry("1", "Bread") });
     const nothing = { changed: false, moved: false, more: false, unanswered: true };
     expect(take(kept, sent)).toEqual(nothing);
-    expect(buildSharedRequest(db, ANNA)).toBeNull();
+    expect(requestOfSet(db, ANNA)).toBeNull();
     expect(everything()).toEqual(before);
     // The app comes back, and both changes go to the cloud.
     installShared(db, TABLES);
@@ -653,8 +655,8 @@ describe("two sets of one app", () => {
       id: setId,
     })) as never,
   });
-  const takeTeam = (answer: SharedExchangeAnswer, sent = buildSharedRequest(db, TEAM)!.sent) =>
-    takeSharedAnswer(db, TEAM, sent, answer, clock);
+  const takeTeam = (answer: SharedExchangeAnswer, sent = requestOfSet(db, TEAM)!.sent) =>
+    takeForSet(db, TEAM, sent, answer, clock);
   /** Everything of a set: its entries, its record and its refused changes. */
   const all = (owner: typeof ANNA) => [
     ...["todos", "results"].map((table) =>
@@ -671,6 +673,7 @@ describe("two sets of one app", () => {
 
   // Both sets hold an entry of the same key, a waiting change and a refused one.
   beforeEach(async () => {
+    startSharedCopy(db, TEAM);
     take(answerWith({ news: [cloudEntry("1", "Milk"), cloudEntry("1", "9", {}, "results")] }));
     takeTeam(
       about(TEAM.setId, BOTH, {
@@ -693,6 +696,47 @@ describe("two sets of one app", () => {
     expect(all(TEAM)[3]).toHaveLength(1);
   });
 
+  it("go up in one request, the longest waiting change first, under one limit", async () => {
+    const { request: both, sent } = buildSharedRequest(db, ANNA)!;
+    expect(both.sets.map(({ id, changes }) => [id, changes.length])).toEqual([
+      [SET, 1],
+      [TEAM.setId, 1],
+    ]);
+    expect([...sent.keys()]).toEqual([SET, TEAM.setId]);
+    for (let n = 0; n < 70; n += 1) await team().insertRow("todos", { id: `t${n}`, title: "x" });
+    for (let n = 0; n < 70; n += 1) await anna.insertRow("todos", { id: `a${n}`, title: "x" });
+    const full = buildSharedRequest(db, ANNA)!;
+    expect(full.request.sets.map(({ changes }) => changes.length)).toEqual([29, 71]);
+    expect([...full.sent.values()].map(({ rest }) => rest)).toEqual([true, true]);
+  });
+
+  it("take one answer whole or not at all, and keep a put-off change of each apart", () => {
+    const { sent } = buildSharedRequest(db, ANNA)!;
+    const later = { table: "todos", key: { id: "1" }, result: "later" } as const;
+    const part = (id: string, more: Partial<Parameters<typeof answerWith>[0]> = {}) =>
+      (about(id, BOTH, { answers: [later], ...more }) as { sets: never[] }).sets[0]!;
+    const answer = { ...about(SET, BOTH), sets: [part(SET), part(TEAM.setId)] } as never;
+    expect(takeSharedAnswer(db, ANNA, sent, answer, clock)).toMatchObject({ more: true });
+    const [{ tried }] = [...sent.values()] as [{ tried: Set<string> }];
+    expect(tried.size).toBe(2);
+    // The next request of the sync sends the put-off changes last.
+    expect(buildSharedRequest(db, ANNA, { tried })!.sent.get(SET)!.changes).toHaveLength(1);
+
+    const before = [all(ANNA), all(TEAM)];
+    const broken = [part(SET, { mark: "m9" }), { ...(part(TEAM.setId) as object), news: [null] }];
+    const half = { ...about(SET, BOTH), sets: broken } as never;
+    expect(() =>
+      takeSharedAnswer(db, ANNA, buildSharedRequest(db, ANNA)!.sent, half, clock),
+    ).toThrow();
+    expect([all(ANNA), all(TEAM)]).toEqual(before);
+  });
+
+  it("go up for their own person alone", () => {
+    db.exec("UPDATE platform_app_shared_copies SET person_id = 'ben' WHERE set_id = 'set-team'");
+    expect(buildSharedRequest(db, ANNA)!.request.sets.map(({ id }) => id)).toEqual([SET]);
+    expect(buildSharedRequest(db, { appId: APP, personId: "carla" })).toBeNull();
+  });
+
   it("lose one of them alone when an answer names the other one only", () => {
     const before = all(ANNA);
     expect(takeTeam(about(TEAM.setId, [SET]))).toEqual({
@@ -708,7 +752,7 @@ describe("two sets of one app", () => {
   it("end at a sign-out, but for the one with a waiting change", async () => {
     take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }));
     expect(waits()).toEqual([]);
-    const waiting = () => buildSharedRequest(db, TEAM)!.sent.changes;
+    const waiting = () => requestOfSet(db, TEAM)!.sent.changes;
     const changes = waiting();
     expect(endClosedCopies(db)).toEqual([APP]);
     expect(all(ANNA)).toEqual([[], [], null, []]);
@@ -749,9 +793,9 @@ describe("two sets of one app", () => {
   });
 
   it("stay as they are when an answer comes that the lost set's earlier copy asked for", () => {
-    const { sent } = buildSharedRequest(db, TEAM)!;
+    const { sent } = requestOfSet(db, TEAM)!;
     takeTeam(about(TEAM.setId, [SET]));
-    buildSharedRequest(db, TEAM);
+    requestOfSet(db, TEAM);
     const before = [all(ANNA), all(TEAM)];
     takeTeam(about(TEAM.setId, BOTH, { news: [cloudEntry("2", "Late")] }), sent);
     takeTeam(about(TEAM.setId, [SET]), sent);

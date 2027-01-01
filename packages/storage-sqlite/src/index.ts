@@ -53,7 +53,9 @@ export {
   takeSharedAnswer,
   takeSharedRefusal,
   type SentSharedRequest,
+  type SentSharedSets,
   type SharedAnswerOutcome,
+  type SharedCopyPerson,
 } from "./app-syncable/shared-sync.js";
 export {
   createAppSyncableTables,

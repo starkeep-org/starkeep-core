@@ -211,6 +211,17 @@ export function readSharedCopy(db: RawDatabase, appId: string, setId: string): S
   };
 }
 
+/** The sets of which a copy of the app exists, in one order for every call. */
+export function sharedCopySets(db: RawDatabase, appId: string): string[] {
+  const query = qb
+    .selectFrom(LOCAL_TABLES.appSharedCopies)
+    .select("set_id")
+    .where("app_id", "=", appId)
+    .orderBy("set_id")
+    .compile();
+  return runAll(db, query).map((row) => String(row["set_id"]));
+}
+
 /** Start an empty copy. The caller has made sure that no other one exists. */
 export function startSharedCopy(
   db: RawDatabase,
