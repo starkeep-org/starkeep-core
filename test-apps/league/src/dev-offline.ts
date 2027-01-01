@@ -62,6 +62,7 @@ async function start(): Promise<void> {
   await refuseInstalled();
   const shared = await createFakeSharedEntries();
   undo.push(() => shared.close());
+  shared.names.people = COMPUTERS.map(({ id, name }) => ({ id, name, mayUseApp: true }));
   const { tables } = appManifestSchema.parse(manifest).infraRequirements.appSharedData!;
   await shared.install(APP_ID, tables);
   const as = (personId: string) => shared.as(APP_ID, { personId, mayDeleteAny: false });

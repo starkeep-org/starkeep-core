@@ -495,7 +495,7 @@ describe("an answer", () => {
     expect(countSharedCopies(db, APP)).toEqual({ kept: false, tables: [], waiting: 0 });
     installShared(db, TABLES);
     const next = request();
-    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [] }]);
+    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [], people: { ids: [] } }]);
     expect(take(late, sent)).toEqual(nothing);
     expect(storedRow(db, "todos", "2")).toBeUndefined();
   });
@@ -657,7 +657,7 @@ describe("a refusal of the app", () => {
     take(answerTo({ result: "kept", entry: cloudEntry("1", "Bread") }), sent);
     expect(storedRow(db, "todos", "1")).toBeUndefined();
     const next = request();
-    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [] }]);
+    expect(next.request.sets).toEqual([{ id: SET, mark: null, changes: [], people: { ids: [] } }]);
     expect(take(answerWith({ news: [cloudEntry("1", "Milk")] })).changed).toBe(true);
     expect(sharedCopyAccess(db, ANNA, "todos")).toBe("open");
   });

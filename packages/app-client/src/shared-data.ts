@@ -18,8 +18,9 @@
  * the table with `"offline": true`, also without a connection. The person is the
  * one who signed the computer in, so `userToken` is null. A change reaches the
  * other people with the next sync. The cloud checks it again then, and
- * {@link listRefusedChanges} names each change that it did not take. The names of
- * people, and a table without the mark, report `cloudRequired`.
+ * {@link listRefusedChanges} names each change that it did not take.
+ * {@link listPeople} answers the names of the last sync. A table without the mark
+ * reports `cloudRequired`.
  */
 
 import {
@@ -339,7 +340,8 @@ export async function deleteSharedEntry(
 /**
  * The people with a name who may use the app. With `ids`, exactly these people,
  * also ones who no longer use the app: pass the `created_by` of the entries on
- * the page. The answer names each of them once.
+ * the page. The answer names each of them once. On a computer, the call reports
+ * `cloudRequired` until the names have arrived.
  *
  * In a group, `ids` also gives the names of everybody on its list. Without `ids`,
  * the call lists the people of the app, from whom a group's owner picks.

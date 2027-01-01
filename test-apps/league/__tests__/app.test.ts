@@ -238,6 +238,7 @@ describe("League", () => {
       "/app-data/sets/set-everyone/refused": {
         refused: [{ ...refusal, code: "missing" }, refusal],
       },
+      "/app-data/sets/set-everyone/people": [{ id: SAM, name: "Sam" }],
     };
     const rows = { rows: [{ id: "x", created_by: SAM }], truncated: false, page_token: null };
     const asked = vi.fn(async (url: string | URL | Request) =>
@@ -247,8 +248,9 @@ describe("League", () => {
     const league = createApp(() => personHere(creds));
     const seen = (await (await league.request("/api/entries")).json()) as { value: unknown };
     expect(seen).toMatchObject({ onComputer: true, value: { me: SAM, refused: refusal } });
-    // Files and names need the cloud, so a computer asks for neither.
-    expect(asked.mock.calls.map(([url]) => String(url)).join()).not.toMatch(/people|files/);
+    expect(seen).toMatchObject({ value: { people: [SAM], names: { [SAM]: "Sam" } } });
+    // Files need the cloud, so a computer asks for none.
+    expect(asked.mock.calls.map(([url]) => String(url)).join()).not.toMatch(/files/);
 
     const signIn = { error: "Sign this computer in", code: "sign-in" };
     vi.stubGlobal("fetch", async () => Response.json(signIn, { status: 401 }));

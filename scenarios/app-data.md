@@ -1344,6 +1344,7 @@ Scenario: [APP-DATA-990] An app developer's app on a computer never finds person
 @local
 Scenario: [APP-DATA-991] A member without a connection reads who added each shared entry
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > shows the names of the people without a connection (APP-DATA-991)"
   # Note: The names are the ones that a cloud operator typed. A name that changed in the cloud changes on the computer after the next contact.
   Given a member's computer loaded the shared entries of an app, and the people who added them have names in the cloud
   And the computer has no connection

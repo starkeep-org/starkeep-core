@@ -550,7 +550,7 @@ describe("an app on a computer", () => {
     await syncNow(kim);
     await syncNow(sam);
     expect(JSON.stringify(await (await at("/app-data/db/drafts")).json())).not.toContain("secret");
-    // A table without the mark, and the people, need the cloud.
+    // A table without the mark needs the cloud, and so do the names of an older cloud.
     const required = { ok: false, cloudRequired: true };
     expect(await listSharedEntries(APP, "polls", caller)).toEqual(required);
     expect(await addSharedEntry(APP, "polls", { id: "1" }, caller)).toEqual(required);
@@ -625,11 +625,56 @@ describe("an app on a computer", () => {
     }
   }, 60_000);
 
+  it("shows the names of the people without a connection (APP-DATA-991)", async () => {
+    const caller = callerOf(sam);
+    const people = [
+      { id: "kim", name: "Kim", mayUseApp: true },
+      { id: "sam", name: "Sam", mayUseApp: true },
+      { id: "old", name: "Olga", mayUseApp: false },
+      { id: "anon", name: null, mayUseApp: true },
+    ];
+    await online("old").add("todos", { id: "n1", title: "Nuts" });
+    await online("anon").add("todos", { id: "n2", title: "Nectar" });
+    shared.names.people = people;
+    await syncNow(sam);
+    await sam.cloud.setReachable(false);
+    const users = [
+      { id: "kim", name: "Kim" },
+      { id: "sam", name: "Sam" },
+    ];
+    expect(await listPeople(APP, caller)).toEqual({ ok: true, value: users });
+    expect(await listPeople(APP, caller, { ids: ["old", "kim", "anon", "nobody"] })).toEqual({
+      ok: true,
+      value: [
+        { id: "old", name: "Olga" },
+        { id: "kim", name: "Kim" },
+        { id: "anon", name: null },
+        { id: "nobody", name: null },
+      ],
+    });
+    const wrong = await ask(sam, "/app-data/sets/set-everyone/people?ids=a%2Fb");
+    expect(wrong.status).toBe(400);
+
+    // The list is young, so only an entry of somebody new makes the computer ask.
+    await sam.cloud.setReachable(true);
+    people[0]!.name = "Kimberly";
+    await syncNow(sam);
+    expect(await listPeople(APP, caller)).toEqual({ ok: true, value: users });
+    people.push({ id: "zoe", name: "Zoe", mayUseApp: true });
+    await online("zoe").add("todos", { id: "n3", title: "Noodles" });
+    await syncNow(sam);
+    expect(await listPeople(APP, caller)).toMatchObject({
+      value: [{ name: "Kimberly" }, { name: "Sam" }, { name: "Zoe" }],
+    });
+  });
+
   it("says that the account may not use the app (ACCESS-994)", async () => {
     kim.cloud.setAccountApps([]);
     await syncNow(kim);
     const page = await listSharedEntries(APP, "todos", callerOf(kim));
     expect(page).toMatchObject({ ok: false, reason: "not-allowed", status: 403 });
+    expect(await listPeople(APP, callerOf(kim))).toMatchObject({ reason: "not-allowed" });
+    expect(rowsOf(kim, "platform_app_shared_people")).toEqual([]);
     expect(await listRefusedChanges(APP, callerOf(kim))).toEqual({ ok: true, value: [] });
     kim.cloud.setAccountApps("all");
   });

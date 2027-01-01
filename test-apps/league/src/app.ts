@@ -92,22 +92,21 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
       if (!results.ok) return results;
       const todos = await allEntries("todos", caller);
       if (!todos.ok) return todos;
-      const lists = { me: id, results: results.value, todos: todos.value };
-      // A computer holds the entries alone, without the files and the names.
+      const authors = [...results.value, ...todos.value].map((entry) => entry.created_by);
+      const names = await namesOf(authors, caller);
+      const lists = { me: id, results: results.value, todos: todos.value, ...names };
+      // A computer holds no files.
       if (caller.userToken === null) {
         const refused = await listRefusedChanges(APP_ID, caller);
         if (!refused.ok) return refused;
         const last = refused.value.at(-1);
-        const value = { ...lists, refused: last, people: [], names: {}, links: {} };
-        return { ok: true, value };
+        return { ok: true, value: { ...lists, refused: last, links: {} } };
       }
-      const authors = [...results.value, ...todos.value].map((entry) => entry.created_by);
-      const names = await namesOf(authors, caller);
       // The IDs come from the stored entries and never from the page.
       const files = todos.value.flatMap((todo) => fileOf(todo) ?? []);
       const links = await sharedFileLinks(APP_ID, files, caller);
       if (!links.ok) return links;
-      return { ok: true, value: { ...lists, links: links.value, ...names } };
+      return { ok: true, value: { ...lists, links: links.value } };
     }),
   );
 
@@ -241,7 +240,7 @@ async function allEntries(
 
 /**
  * The IDs of the people who use the app, and a name for each ID on the page.
- * The entries still show when the cloud cannot read the names.
+ * The entries still show without the names.
  */
 async function namesOf(
   authors: string[],
