@@ -1180,7 +1180,8 @@ export interface AppDataCountsDsql {
   files: { count: number; totalBytes: number } | null;
   /**
    * The files that all users of the app keep together, without uploads that the
-   * app never confirmed. Null when no version of the app kept such files.
+   * app never confirmed. Null when no version of the app kept such files, and when
+   * only groups have files.
    */
   sharedFiles: { count: number; totalBytes: number } | null;
   /** The same for the files in all groups together. Null when no group has a file. */
