@@ -1351,6 +1351,8 @@ async function openCopy(
       shown = true;
       askToPersist();
       if (leader) begin();
+      // The tab that holds the copy brings what others changed, as on a return.
+      else channel.postMessage({ kind: "returned" } satisfies Relay);
     },
     async end() {
       if (ending || closed) return;

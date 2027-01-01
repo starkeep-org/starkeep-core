@@ -1202,6 +1202,7 @@ Scenario: [APP-DATA-1232] A member sees what other members changed when the memb
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "a page at rest > sends nothing, and a return to any tab brings what others changed (APP-DATA-1232)"
   # Test: packages/app-client/__tests__/browser/shared.test.ts › "a page at rest > brings what others changed when any tab asks for it"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "an opening in a second tab > brings what others changed (APP-DATA-1232)"
   # Note: A page at rest asks the cloud for nothing, so an open page learns of a change at the return, and not before.
   Given a member has the shared todo list open in a browser tab and looks at another window
   And another member adds the todo "Buy stamps"
