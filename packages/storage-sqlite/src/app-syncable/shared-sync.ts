@@ -9,6 +9,7 @@ import {
   AUTHOR_COLUMN,
   COPY_SET_COLUMN,
   COPY_WAITING_COLUMN,
+  EVERYONE_SET_ID,
   FIELD_HLCS_COLUMN,
   FIRST_DATA_ID,
   INVALID_SHARED_CHANGE,
@@ -19,6 +20,7 @@ import {
   isTooFarAhead,
   serializeHLC,
   utf8Encode,
+  type AppGroup,
   type HLCClock,
   type SharedAnswer,
   type SharedChange,
@@ -49,6 +51,7 @@ import {
 import { noteAuthors, peopleToAsk, takePeople } from "./shared-people.js";
 import {
   addSharedRefusal,
+  copiedSets,
   copiedTables,
   emptyLog,
   endDeletedEntries,
@@ -60,6 +63,7 @@ import {
   runAll,
   sharedCopyTableName,
   startSharedCopy,
+  storeCopiedGroups,
   updateSharedCopy,
   whole,
   type SharedCopyOwner,
@@ -133,7 +137,25 @@ function waitingChanges(
   tables: readonly AppSyncableTableInfo[],
   tried: ReadonlySet<string>,
 ): Pick<SentSharedRequest, "changes" | "rest"> {
-  const waiting = tables.flatMap((table) => {
+  return firstOf(waitingOfSet(db, { appId, setId }, tables, tried));
+}
+
+interface Waiting {
+  readonly setId: string;
+  readonly change: SharedChange;
+  /** When the entry changed last. */
+  readonly last: string;
+  /** Whether the cloud put the change off in this sync. */
+  readonly tried: boolean;
+}
+
+function waitingOfSet(
+  db: RawDatabase,
+  { appId, setId }: Omit<SharedCopyOwner, "personId">,
+  tables: readonly AppSyncableTableInfo[],
+  tried: ReadonlySet<string>,
+): Waiting[] {
+  return tables.flatMap((table) => {
     const query = qb
       .selectFrom(sharedCopyTableName(appId, table.name))
       .selectAll()
@@ -151,9 +173,17 @@ function waitingChanges(
         ),
       };
       const last = [...fields.values()].sort().at(-1)!;
-      return { change, last, tried: tried.has(keyText(table, change.key)) };
+      return { setId, change, last, tried: tried.has(triedText(setId, table, change.key)) };
     });
   });
+}
+
+/** The changes that go first, over all sets that the list names. */
+function firstOf(waiting: Waiting[]): {
+  readonly changes: readonly SharedChange[];
+  readonly rest: boolean;
+  readonly setIds: readonly string[];
+} {
   waiting.sort((a, b) => {
     if (a.tried !== b.tried) return a.tried ? 1 : -1;
     return a.last < b.last ? -1 : a.last > b.last ? 1 : 0;
@@ -165,7 +195,11 @@ function waitingChanges(
     if (bytes > MAX_CHANGE_BYTES && changes.length > 0) break;
     changes.push(change);
   }
-  return { changes, rest: changes.length < waiting.length };
+  return {
+    changes,
+    rest: changes.length < waiting.length,
+    setIds: waiting.slice(0, changes.length).map(({ setId }) => setId),
+  };
 }
 
 export interface SharedAnswerOutcome {
@@ -207,9 +241,24 @@ export function takeSharedAnswer(
   clock: HLCClock,
   now = Date.now(),
 ): SharedAnswerOutcome {
-  const { appId, setId, personId } = owner;
   if ("error" in answer) return NOTHING;
-  const outcome = whole(db, (): SharedAnswerOutcome => {
+  const outcome = layAnswer(db, owner, sent, answer, clock, now);
+  // It does nothing unless something left, now or before an attempt that failed.
+  emptyLog(db);
+  return outcome;
+}
+
+/** {@link takeSharedAnswer} without the log, which no transaction can empty. */
+function layAnswer(
+  db: RawDatabase,
+  owner: SharedCopyOwner,
+  sent: SentSharedRequest,
+  answer: Exclude<SharedExchangeAnswer, { error: string }>,
+  clock: HLCClock,
+  now: number,
+): SharedAnswerOutcome {
+  const { appId, setId, personId } = owner;
+  return whole(db, (): SharedAnswerOutcome => {
     const copy = readSharedCopy(db, appId, setId);
     if (copy?.copyId !== sent.copyId || copy.personId !== personId) return NOTHING;
     if (getAppSyncableNamespace(db, appId) === null) return NOTHING;
@@ -228,7 +277,7 @@ export function takeSharedAnswer(
     if (part === undefined) return NOTHING;
 
     const tables = new Map(
-      copiedTables(db, appId)
+      copiedTables(db, appId, setId)
         .filter(({ name }) => part.tables.includes(name))
         .map((table) => [table.name, table]),
     );
@@ -275,7 +324,76 @@ export function takeSharedAnswer(
       more: part.more || sent.rest || take.putOff || (newAuthor && !sent.people),
     };
   });
-  // It does nothing unless something left, now or before an attempt that failed.
+}
+
+// ---- All sets of a person in one request -------------------------------------------
+
+/** What a request about several sets sent: the part of each set. */
+export type SentSharedSets = ReadonlyMap<string, SentSharedRequest>;
+
+type PersonOfApp = Omit<SharedCopyOwner, "setId">;
+
+/**
+ * The part of a sync request about every set of the person. The changes of all
+ * sets share the limits of one request, and the ones that wait longest go first.
+ */
+export function buildSharedSetsRequest(
+  db: RawDatabase,
+  { appId, personId }: PersonOfApp,
+  { now = Date.now(), tried = new Set() }: { now?: number; tried?: Set<string> } = {},
+): { readonly request: SharedExchangeRequest; readonly sent: SentSharedSets } | null {
+  if (getAppSyncableNamespace(db, appId) === null) return null;
+  if (copiedTables(db, appId).length === 0) return null;
+  const everyone = copiedTables(db, appId, EVERYONE_SET_ID).length > 0;
+  if (everyone && readSharedCopy(db, appId, EVERYONE_SET_ID) === null) {
+    startSharedCopy(db, { appId, setId: EVERYONE_SET_ID, personId });
+  }
+  const setIds = copiedSets(db, appId, personId);
+  const first = firstOf(
+    setIds.flatMap((setId) =>
+      waitingOfSet(db, { appId, setId }, copiedTables(db, appId, setId), tried),
+    ),
+  );
+  const sent = new Map<string, SentSharedRequest>();
+  const sets = setIds.map((setId) => {
+    const copy = readSharedCopy(db, appId, setId)!;
+    const changes = first.changes.filter((_, i) => first.setIds[i] === setId);
+    const people = peopleToAsk(db, { appId, setId }, copy, now);
+    const { mark, copyId } = copy;
+    sent.set(setId, { copyId, mark, changes, rest: first.rest, people: people !== null, tried });
+    return { id: setId, mark, changes, ...(people ? { people } : {}) };
+  });
+  return { request: { sets, groups: true }, sent };
+}
+
+/** Lay an answer about every set over the copies, whole or not at all. */
+export function takeSharedSetsAnswer(
+  db: RawDatabase,
+  { appId, personId }: PersonOfApp,
+  sent: SentSharedSets,
+  answer: SharedExchangeAnswer,
+  clock: HLCClock,
+  now = Date.now(),
+): SharedAnswerOutcome {
+  if ("error" in answer) return NOTHING;
+  const outcome = whole(db, () => {
+    const outcomes = [...sent].map(([setId, part]) =>
+      layAnswer(db, { appId, setId, personId }, part, answer, clock, now),
+    );
+    const groups = answer.member.flatMap(({ id, group }): AppGroup[] =>
+      group ? [{ id, ...group }] : [],
+    );
+    const other = storeCopiedGroups(db, { appId, personId }, groups);
+    // A set that the request did not name has no part, so the same sync asks again.
+    const fresh = groups.filter(({ id }) => readSharedCopy(db, appId, id) === null);
+    for (const { id } of fresh) startSharedCopy(db, { appId, setId: id, personId });
+    return {
+      changed: other || outcomes.some(({ changed }) => changed),
+      moved: fresh.length > 0 || outcomes.some(({ moved }) => moved),
+      more: fresh.length > 0 || outcomes.some(({ more }) => more),
+      ...(outcomes.some(({ unanswered }) => unanswered) ? { unanswered: true as const } : {}),
+    };
+  });
   emptyLog(db);
   return outcome;
 }
@@ -291,6 +409,10 @@ export function takeSharedRefusal(db: RawDatabase, owner: SharedCopyOwner): bool
 
 const keyText = (table: AppSyncableTableInfo, key: Readonly<Record<string, unknown>>) =>
   JSON.stringify([table.name, ...table.pkColumns.map((column) => key[column])]);
+
+/** The name of an entry among those that the cloud put off. Two sets can hold one key. */
+const triedText = (setId: string, ...entry: Parameters<typeof keyText>) =>
+  `${setId} ${keyText(...entry)}`;
 
 class AnswerTaker {
   changed = false;
@@ -327,8 +449,9 @@ class AnswerTaker {
     // `later`, and a result that this version does not know, leave the change waiting.
     if (answer.result !== "kept" && answer.result !== "refused") {
       this.putOff = true;
-      this.triedMore ||= !this.sent.tried.has(text);
-      this.sent.tried.add(text);
+      const name = triedText(this.owner.setId, table, change.key);
+      this.triedMore ||= !this.sent.tried.has(name);
+      this.sent.tried.add(name);
       return;
     }
 

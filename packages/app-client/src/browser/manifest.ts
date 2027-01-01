@@ -3,7 +3,11 @@
  * type is structural, so a page passes its bundled manifest object without
  * the manifest package and its validator.
  */
+import type { DeclaredSharedTable } from "@starkeep/common-data-api";
 import type { AppSyncableDeclaration, SyncableTableDeclaration } from "@starkeep/storage-sqlite";
+
+export type OfflineSharedTable = DeclaredSharedTable &
+  Pick<SyncableTableDeclaration, "columns" | "indexes">;
 
 export interface OfflineManifest {
   id: string;
@@ -11,6 +15,8 @@ export interface OfflineManifest {
   infraRequirements?: {
     /** The app's tables. */
     appSpecificSyncable?: AppSyncableDeclaration;
+    /** The app's shared tables. A browser keeps those with `offline`. */
+    appSharedData?: { tables?: readonly OfflineSharedTable[] };
     /** Asks for an offline copy of the member's data in each browser. */
     offline?: { replica?: boolean };
   };
@@ -24,15 +30,18 @@ export interface OfflineManifest {
 export function offlineApp(manifest: OfflineManifest): {
   appId: string;
   declaration: AppSyncableDeclaration;
+  sharedTables: readonly OfflineSharedTable[];
 } {
   const infra = manifest.infraRequirements;
   if (infra?.offline?.replica !== true) {
     throw new Error(`${manifest.id}'s manifest does not set infraRequirements.offline.replica.`);
   }
-  if (!infra.appSpecificSyncable) {
-    throw new Error(`${manifest.id}'s manifest declares no appSpecificSyncable tables.`);
+  const sharedTables = (infra.appSharedData?.tables ?? []).filter((t) => t.offline === true);
+  if (!infra.appSpecificSyncable && sharedTables.length === 0) {
+    throw new Error(`${manifest.id}'s manifest declares no tables that a browser keeps.`);
   }
-  return { appId: manifest.id, declaration: infra.appSpecificSyncable };
+  const declaration = infra.appSpecificSyncable ?? { tables: [] };
+  return { appId: manifest.id, declaration, sharedTables };
 }
 
 /** The names of a table's key fields, in one order. */
@@ -82,6 +91,9 @@ export function offlineManifest(manifest: OfflineManifest): OfflineManifest {
     infraRequirements: {
       ...(manifest.infraRequirements?.appSpecificSyncable
         ? { appSpecificSyncable: manifest.infraRequirements.appSpecificSyncable }
+        : {}),
+      ...(manifest.infraRequirements?.appSharedData
+        ? { appSharedData: manifest.infraRequirements.appSharedData }
         : {}),
       offline: { replica: manifest.infraRequirements?.offline?.replica === true },
     },

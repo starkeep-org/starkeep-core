@@ -39,6 +39,7 @@ export {
   removeSharedRefusal,
   sharedCopyTableName,
   copiedTables,
+  readCopiedGroups,
   copyFor,
   sharedCopyAccess,
   type SharedCopyAccess,
@@ -47,9 +48,16 @@ export {
   type SharedRefusal,
 } from "./app-syncable/shared-copy.js";
 export { listSharedPeople } from "./app-syncable/shared-people.js";
-export { SharedCopyClosedError, SqliteSharedEntryApplier } from "./app-syncable/apply-shared.js";
+export {
+  SharedCopyClosedError,
+  SqliteSharedEntryApplier,
+  readCopiedEntriesOfGroups,
+} from "./app-syncable/apply-shared.js";
 export {
   buildSharedRequest,
+  buildSharedSetsRequest,
+  takeSharedSetsAnswer,
+  type SentSharedSets,
   takeSharedAnswer,
   takeSharedRefusal,
   type SentSharedRequest,

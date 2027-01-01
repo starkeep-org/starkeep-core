@@ -16,6 +16,7 @@
  */
 import {
   createHLCClock,
+  deserializeHLC,
   DEFAULT_STAND_IN_STANDARDS,
   generateId,
   grantsOfAppAccess,
@@ -25,7 +26,14 @@ import {
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
 import {
+  appSyncableNamespaceTables,
+  createAppSyncableTables,
+  createReservedFileRecordsTable,
+  createSharedCopyTables,
   registerAppSyncableNamespace,
+  sharedCopyTableName,
+  sqliteCompiler,
+  upsertAppSyncableNamespace,
   SqliteAppSyncableApplier,
   SqliteAppSyncableNamespaceStore,
   SqliteDatabaseAdapter,
@@ -35,12 +43,14 @@ import {
 import {
   adapterRecordStore,
   createAppSpecificFactory,
+  sharedTableInfo,
   type AppSpecificOperations,
   type CommonRecordRouteContext,
 } from "@starkeep/common-data-api";
 import {
   createChannelSyncStateStore,
   createHttpSyncTransport,
+  createSharedEntriesTransport,
   createSqliteSyncStateStore,
   createSqliteUploadQueueStore,
   createSyncEngine,
@@ -48,6 +58,8 @@ import {
   type SyncResult,
 } from "@starkeep/sync-engine";
 import type { ObjectStorageAdapter } from "@starkeep/storage-adapter";
+import type { OfflineSharedTable } from "./manifest.js";
+import { createSharedCopyOfBrowser, type SharedCopyOfBrowser } from "./shared-copy.js";
 import { readFact, writeFact } from "./sql.js";
 
 /** Drive's app id, whose channel carries the common records. */
@@ -99,6 +111,10 @@ export interface BrowserNodeOptions {
   nodeId?: string;
   appId: string;
   declaration: AppSyncableDeclaration;
+  /** The shared tables that the manifest marks with `offline`. */
+  sharedTables?: readonly OfflineSharedTable[];
+  /** A sync changed a shared entry, a right or a name. */
+  onSharedChange?: () => void;
   userId: string;
   /**
    * The origin the page loaded from, such as `https://dice.cloud.example.com`.
@@ -120,7 +136,11 @@ export interface BrowserNode {
   readonly nodeId: string;
   readonly adapter: SqliteDatabaseAdapter;
   /** The row API over the replica, as the data servers serve it. */
-  readonly view: AppSpecificOperations;
+  readonly view: AppSpecificOperations | null;
+  /** The app's shared entries, or null for an app that marks no shared table. */
+  readonly shared: SharedCopyOfBrowser | null;
+  /** One sync of the app's own channel, with the shared entries. Null without a cloud. */
+  readonly syncApp: (() => Promise<SyncResult>) | null;
   /**
    * Give the open replica the tables and fields of `declaration` that it lacks,
    * as when a tab with a newer version of the app opens beside this copy's tab.
@@ -133,6 +153,8 @@ export interface BrowserNode {
    * answers them, or null while the node knows no access for the app.
    */
   readonly commonRecords: CommonRecordRouteContext | null;
+  /** Whether the app's last known access names common data. True while nothing is known. */
+  readonly usesCommonData: boolean;
   /** Check later writes against `access`, and keep it for the next open. */
   setAccess(access: AppAccess): void;
   /** The app's own channel, or null without a cloud. */
@@ -169,7 +191,21 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   });
   await adapter.init();
   const raw = adapter.getRawDatabase();
-  registerAppSyncableNamespace(raw, o.appId, o.declaration);
+  const sharedTables = o.sharedTables ?? [];
+  const register = (declaration: AppSyncableDeclaration) => {
+    if (sharedTables.length === 0) {
+      return registerAppSyncableNamespace(raw, o.appId, declaration);
+    }
+    // One write of the registry, because a registry without the shared tables in
+    // between makes every copy load again.
+    createAppSyncableTables(raw, o.appId, declaration.tables);
+    if (declaration.files) createReservedFileRecordsTable(raw, o.appId);
+    createSharedCopyTables(raw, o.appId, sharedTables);
+    const own = appSyncableNamespaceTables(raw, o.appId, declaration);
+    const infos = sharedTables.map(sharedTableInfo);
+    upsertAppSyncableNamespace(raw, o.appId, own, declaration.files === true, infos);
+  };
+  register(o.declaration);
   const all = new SqliteAppSyncableNamespaceStore(raw);
   const only = {
     get: (id: string) => (id === o.appId ? all.get(id) : null),
@@ -197,6 +233,30 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   const initialState = await newestTime();
   const clock = createHLCClock({ nodeId, ...(initialState ? { initialState } : {}) });
 
+  // The times of shared entries come from other people, so they have a clock of their own.
+  const newestShared = sharedTables.flatMap(({ name }) => {
+    const query = sqliteCompiler
+      .selectFrom(sharedCopyTableName(o.appId, name))
+      .select((eb) => eb.fn.max("updated_at").as("newest"))
+      .compile();
+    const { newest } = raw.prepare(query.sql).get() as { newest: string | null };
+    return newest === null ? [] : [newest];
+  });
+  const sharedState = newestShared.length > 0 ? newestShared.sort().at(-1)! : null;
+  const shared =
+    sharedTables.length === 0
+      ? null
+      : createSharedCopyOfBrowser({
+          db: raw,
+          appId: o.appId,
+          personId: o.userId,
+          clock: createHLCClock({
+            nodeId,
+            ...(sharedState ? { initialState: deserializeHLC(sharedState) } : {}),
+          }),
+          onChange: () => o.onSharedChange?.(),
+        });
+
   const transport = (channel: string) =>
     createHttpSyncTransport({
       baseUrl: `${o.cloudOrigin}/apps/${o.appId}`,
@@ -209,12 +269,14 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
         : {}),
     });
 
+  const plain = o.cloudOrigin ? transport(o.appId) : null;
+  const withShared = plain && shared ? createSharedEntriesTransport(plain, shared.part) : null;
   const appEngine = o.cloudOrigin
     ? createSyncEngine({
         localDatabaseAdapter: adapter,
         localObjectStorage: NO_FILES,
         remoteObjectStorage: NO_FILES,
-        transport: transport(o.appId),
+        transport: withShared ?? plain!,
         clock,
         syncState: createChannelSyncStateStore(raw, driveState, o.appId),
         syncCommonRecords: false,
@@ -246,6 +308,7 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
     userId: () => o.userId,
   });
   const openView = () => {
+    if (only.get(o.appId)?.tables.length === 0) return null;
     const opened = appSpecific({ subjectType: "app", subjectId: o.appId });
     if (!opened) throw new Error(`${o.appId} declares no app-specific tables`);
     return opened;
@@ -253,15 +316,20 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   let view = openView();
 
   let commonRecords: CommonRecordRouteContext | null = null;
+  let usesCommonData = true;
+  const learn = (access: AppAccess) => {
+    usesCommonData = access.grants.length > 0;
+    commonRecords = commonRecordContext(adapter, clock, nodeId, o.appId, access);
+  };
   const setAccess = (access: AppAccess) => {
     writeFact(raw, ACCESS_FACT, JSON.stringify(access));
-    commonRecords = commonRecordContext(adapter, clock, nodeId, o.appId, access);
+    learn(access);
   };
   if (o.access) setAccess(o.access);
   else {
     const cached = readFact(raw, ACCESS_FACT);
     const access = cached ? parseAppAccess(JSON.parse(cached)) : null;
-    if (access) commonRecords = commonRecordContext(adapter, clock, nodeId, o.appId, access);
+    if (access) learn(access);
   }
 
   return {
@@ -270,8 +338,15 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
     get view() {
       return view;
     },
+    shared,
+    syncApp: appEngine
+      ? () =>
+          withShared
+            ? withShared.sync(() => appEngine.sync(), { aborted: false })
+            : appEngine.sync()
+      : null,
     async addTables(declaration) {
-      registerAppSyncableNamespace(raw, o.appId, declaration);
+      register(declaration);
       // A view knows the tables of the moment when it opened.
       view = openView();
       // The replica can hold rows of a table that the declaration at its open
@@ -281,6 +356,9 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
     },
     get commonRecords() {
       return commonRecords;
+    },
+    get usesCommonData() {
+      return usesCommonData;
     },
     setAccess,
     appEngine,

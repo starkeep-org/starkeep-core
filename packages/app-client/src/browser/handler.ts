@@ -51,12 +51,13 @@ function parseBody(text: string): Record<string, unknown> {
  * access, and those routes then go to the data proxy too.
  */
 export async function answerFromReplica(
-  view: AppSpecificOperations,
+  view: AppSpecificOperations | null,
   req: OfflineRequest,
   commonRecords: CommonRecordRouteContext | null = null,
 ): Promise<OfflineAnswer | null> {
   const db = req.path.match(/^app-data\/db\/([^/]+)$/);
   if (!db) return commonRecords ? answerCommonRecords(commonRecords, req) : null;
+  if (view === null) return null;
   const table = decodeURIComponent(db[1]!);
   const method = req.method.toUpperCase();
   try {

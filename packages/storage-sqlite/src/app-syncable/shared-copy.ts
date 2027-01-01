@@ -8,8 +8,10 @@
 import {
   COPY_SET_COLUMN,
   COPY_WAITING_COLUMN,
+  EVERYONE_SET_ID,
   LOCAL_TABLES,
   sharedTableStoredAs,
+  type AppGroup,
 } from "@starkeep/protocol-primitives";
 import {
   sharedTableToCreate,
@@ -156,7 +158,10 @@ export function createSharedCopyTables(
   appId: string,
   tables: readonly (DeclaredSharedTable & Pick<SyncableTableDeclaration, "indexes">)[],
 ): void {
-  const marked = tables.filter((table) => table.offline === true).map(sharedTableToCreate);
+  // All sets share one table, those of groups too, so the name says nothing about groups.
+  const marked = tables
+    .filter((table) => table.offline === true)
+    .map((table) => sharedTableToCreate({ ...table, in: undefined }));
   createAppSyncableTables(
     db,
     appId,
@@ -172,9 +177,78 @@ export function createSharedCopyTables(
 }
 
 /** The shared tables of which the installed version of the app wants a copy here. */
-export function copiedTables(db: RawDatabase, appId: string): AppSyncableTableInfo[] {
+export function copiedTables(
+  db: RawDatabase,
+  appId: string,
+  /** The set of all users holds no table of groups. */
+  setId?: string,
+): AppSyncableTableInfo[] {
   const tables = getSharedNamespace(db, appId)?.tables ?? [];
-  return tables.filter((table) => table.offline === true);
+  return tables.filter(
+    (table) => table.offline === true && (setId !== EVERYONE_SET_ID || table.in !== "groups"),
+  );
+}
+
+// ---- The groups of the person ------------------------------------------------------
+
+/** One value for each app, because each answer of the cloud brings the whole list. */
+const GROUPS_TABLE = "platform_app_shared_groups";
+
+/** The person's groups by the cloud's last answer, or null before the first one. */
+export function readCopiedGroups(
+  db: RawDatabase,
+  { appId, personId }: Pick<SharedCopyOwner, "appId" | "personId">,
+): readonly AppGroup[] | null {
+  ensureGroups(db);
+  const query = qb
+    .selectFrom(GROUPS_TABLE)
+    .select("groups_json")
+    .where("app_id", "=", appId)
+    .where("person_id", "=", personId)
+    .compile();
+  const row = runAll(db, query)[0];
+  return row ? (JSON.parse(String(row["groups_json"])) as AppGroup[]) : null;
+}
+
+/** Store the list. True means that it differs from before. */
+export function storeCopiedGroups(
+  db: RawDatabase,
+  owner: Pick<SharedCopyOwner, "appId" | "personId">,
+  groups: readonly AppGroup[],
+): boolean {
+  const next = JSON.stringify(groups);
+  if (JSON.stringify(readCopiedGroups(db, owner)) === next) return false;
+  const columns = { person_id: owner.personId, groups_json: next };
+  const query = qb
+    .insertInto(GROUPS_TABLE)
+    .values({ app_id: owner.appId, ...columns })
+    .onConflict((oc) => oc.column("app_id").doUpdateSet(columns))
+    .compile();
+  run(db, query);
+  return true;
+}
+
+function ensureGroups(db: RawDatabase): void {
+  const query = qb.schema
+    .createTable(GROUPS_TABLE)
+    .ifNotExists()
+    .addColumn("app_id", "text", (c) => c.primaryKey())
+    .addColumn("person_id", "text", (c) => c.notNull())
+    .addColumn("groups_json", "text", (c) => c.notNull())
+    .compile();
+  db.exec(query.sql);
+}
+
+/** The IDs of the sets of which the person has a copy here. */
+export function copiedSets(db: RawDatabase, appId: string, personId: string): string[] {
+  const query = qb
+    .selectFrom(LOCAL_TABLES.appSharedCopies)
+    .select("set_id")
+    .where("app_id", "=", appId)
+    .where("person_id", "=", personId)
+    .orderBy("set_id")
+    .compile();
+  return runAll(db, query).map((row) => String(row["set_id"]));
 }
 
 /** Every table of the copies that exists, also of an earlier version of the app. */
@@ -445,7 +519,8 @@ export function sharedCopyAccess(
   owner: MaybeOwner,
   table: string,
 ): SharedCopyAccess {
-  if (!copiedTables(db, owner.appId).some(({ name }) => name === table)) return "cloud-required";
+  if (!copiedTables(db, owner.appId, owner.setId).some(({ name }) => name === table))
+    return "cloud-required";
   const copy = copyFor(db, owner);
   if (typeof copy === "string") return copy;
   return copy.loaded.includes(table) ? "open" : "not-loaded";

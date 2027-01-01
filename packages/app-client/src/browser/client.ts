@@ -169,6 +169,10 @@ export interface OfflineData {
   close(): void;
   /** Called when the status or the pending count changes. */
   onChange(listener: () => void): () => void;
+  /** Settles when the copy answers, or when this page knows that no copy opens. */
+  readonly ready: Promise<void>;
+  /** Called when a sync or a tab of the app changed a shared entry, a right or a name. */
+  onEntries(listener: () => void): () => void;
 }
 
 const ROUND_EVERY_MS = 60_000;
@@ -191,6 +195,9 @@ type Relay =
   | { kind: "pending"; pending: number }
   | { kind: "status"; status: OfflineStatus }
   | { kind: "visible" }
+  /** A person came back to a tab that does not lead, so the leader runs a round. */
+  | { kind: "round" }
+  | { kind: "entries" }
   /**
    * A tab that just opened asks the leader for its pending count and status,
    * and names the tables that its version of the app declares. An app built
@@ -210,7 +217,7 @@ type Relay =
  * any other path, such as a file upload, goes to the data proxy with its body
  * unread.
  */
-const COPY_PATHS = /^\/*(app-data\/db\/[^/?#]+|data\/(records|labels))([/?#]|$)/;
+const COPY_PATHS = /^\/*(app-data\/db\/[^/?#]+|app-data\/sets|data\/(records|labels))([/?#]|$)/;
 
 function toResponse(answer: OfflineAnswer): Response {
   return new Response(JSON.stringify(answer.body), {
@@ -433,7 +440,10 @@ export async function drainRememberedCopy(
 }
 
 export async function openOfflineData(options: OpenOfflineDataOptions): Promise<OfflineData> {
-  const { appId, declaration } = offlineApp(options.manifest);
+  const { appId, declaration, sharedTables } = offlineApp(options.manifest);
+  // An app that keeps shared entries alone is at rest without a request: a round
+  // runs on open, after a write, on a return to the page and with the network.
+  const sharedAlone = sharedTables.length > 0 && declaration.tables.length === 0;
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   const proxyBase = `${options.basePath}/${options.proxyPath.replace(/^\/+|\/+$/g, "")}`;
   const online = (path: string, init?: RequestInit) =>
@@ -441,6 +451,10 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach((l) => l());
+  const entryListeners = new Set<() => void>();
+  const entriesChanged = () => entryListeners.forEach((l) => l());
+  let settleReady = () => {};
+  const ready = new Promise<void>((resolve) => (settleReady = resolve));
   let status: OfflineStatus = "online-only";
   let pending = 0;
   let persisted = false;
@@ -484,6 +498,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    ready: Promise.resolve(),
+    onEntries: () => () => {},
   };
 
   const probe = await probeSession(options.basePath, fetchImpl);
@@ -640,7 +656,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   /** Ask the leader's worker to hold the notice connection, or to close it. */
   function wantNotices(on: boolean): void {
-    if (!leader || !worker || on === noticesOn) return;
+    if (sharedAlone || !leader || !worker || on === noticesOn) return;
     noticesOn = on;
     if (!on) covered = false;
     worker.postMessage({ type: "notices", on } satisfies WorkerCommand);
@@ -692,6 +708,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
         } else if (data.type === "pending") {
           setPending(data.pending);
           channel.postMessage({ kind: "pending", pending: data.pending } satisfies Relay);
+        } else if (data.type === "entries-changed") {
+          entriesChanged();
+          channel.postMessage({ kind: "entries" } satisfies Relay);
         } else if ("id" in data) {
           waiting.get(data.id)?.(data);
           waiting.delete(data.id);
@@ -703,6 +722,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       appId,
       userId,
       declaration: openedWith,
+      ...(sharedTables.length > 0 ? { sharedTables } : {}),
       access,
       upstream,
       ...(options.memory ? { memory: true } : {}),
@@ -729,6 +749,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
             : "online-only",
         );
       }
+      settleReady();
       return;
     }
     if (tables !== openedWith) {
@@ -737,6 +758,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     }
     leader = true;
     setStatus("offline-ready");
+    settleReady();
+    // A tab that opened with this one learns that its calls have an answer now.
+    channel.postMessage({ kind: "pending", pending } satisfies Relay);
     void round();
     wantNotices(copyShown());
     tick = setInterval(() => {
@@ -745,7 +769,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       wantNotices(shown);
       // The cloud sends no second notice for a change that a failed round
       // missed, and none for a change this copy has not sent.
-      if (shown && (!covered || !settled || pending > 0)) void round();
+      if (shown && ((!covered && !sharedAlone) || !settled || pending > 0)) void round();
     }, roundEveryMs);
   }
 
@@ -788,11 +812,16 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       setPending(msg.pending);
       // A follower that hears the leader knows the copy is open.
       if (!leader && status === "online-only") setStatus("offline-ready");
+      settleReady();
     } else if (msg.kind === "status" && !leader) {
       setStatus(msg.status);
     } else if (msg.kind === "wiped") {
       wiped = true;
       setStatus("online-only");
+    } else if (msg.kind === "entries") {
+      entriesChanged();
+    } else if (msg.kind === "round") {
+      if (leader) void noticeRound();
     } else if (msg.kind === "visible") {
       lastVisible = Date.now();
       wantNotices(true);
@@ -857,9 +886,21 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       lastVisible = Date.now();
       wantNotices(true);
       channel.postMessage({ kind: "visible" } satisfies Relay);
+      onReturn();
     }
   };
-  if (typeof window !== "undefined") window.addEventListener("online", onOnline);
+  /** When the last return asked for a round, because a browser reports one return twice. */
+  let returnedAt = 0;
+  function onReturn(): void {
+    if (!sharedAlone || Date.now() - returnedAt < 1_000) return;
+    returnedAt = Date.now();
+    if (leader) void noticeRound();
+    else channel.postMessage({ kind: "round" } satisfies Relay);
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", onOnline);
+    window.addEventListener("focus", onReturn);
+  }
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
   // A visible follower tells the leader so twice a round, so a leader whose
   // own tab is hidden keeps its rounds going. A tab that opens in front fires
@@ -942,7 +983,10 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       if (roundTimer) clearTimeout(roundTimer);
       if (tick) clearInterval(tick);
       clearInterval(beat);
-      if (typeof window !== "undefined") window.removeEventListener("online", onOnline);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", onOnline);
+        window.removeEventListener("focus", onReturn);
+      }
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisibility);
       }
@@ -956,6 +1000,11 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    ready,
+    onEntries(listener) {
+      entryListeners.add(listener);
+      return () => entryListeners.delete(listener);
     },
   };
 }

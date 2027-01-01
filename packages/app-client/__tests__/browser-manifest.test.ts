@@ -31,7 +31,7 @@ describe("offlineApp", () => {
   it("refuses a manifest with the flag and no tables", () => {
     expect(() =>
       offlineApp({ id: "dice", infraRequirements: { offline: { replica: true } } }),
-    ).toThrow("dice's manifest declares no appSpecificSyncable tables.");
+    ).toThrow("dice's manifest declares no tables that a browser keeps.");
   });
 
   it("answers the app's id and tables for a manifest with the flag", () => {
@@ -40,7 +40,7 @@ describe("offlineApp", () => {
         id: "dice",
         infraRequirements: { appSpecificSyncable: tables, offline: { replica: true } },
       }),
-    ).toEqual({ appId: "dice", declaration: tables });
+    ).toEqual({ appId: "dice", declaration: tables, sharedTables: [] });
   });
 });
 

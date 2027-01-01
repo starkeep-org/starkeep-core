@@ -385,7 +385,12 @@ import {
 } from "./library-views.js";
 import { answerLibraryViewRoute, libraryViewRouteOf } from "./library-view-routes.js";
 import { setFilesSessionPolicy, setSessionPolicy, viewSessionPolicy } from "./view-session.js";
-import { answerSharedPart, sharedDataOf, sharedPartCounts } from "./app-shared-data.js";
+import {
+  answerSharedPart,
+  answerSharedSetsPart,
+  sharedDataOf,
+  sharedPartCounts,
+} from "./app-shared-data.js";
 import { answerSharedDataRequest } from "./group-routes.js";
 import {
   admit,
@@ -399,6 +404,7 @@ import {
   type Decider,
   type LibraryId,
   type OwnScope,
+  type Reaches,
   type RequestScope,
   SHARED_ROWS,
   type GroupScope,
@@ -7758,6 +7764,24 @@ async function handleEvent(
         const roomBytes = roomBeside(response.appSyncableRows ?? []);
         shared = await answerSharedPart(sharedRequest, roomBytes, {
           decide: () => askAsPlatform(accountId, toClose, (open) => decide(caller, open)),
+          clock: (set) => makeSetClock(client, set),
+          client,
+          openPlatform: () => platformClient(accountId, toClose),
+        });
+      }
+      // A browser's copy keeps groups too. The cookie, the key, the app and the
+      // person have been checked by `verifyBrowserKey`.
+      if (sharedRequest !== undefined && keyHolder === "browser" && proven && !isDriveChannel) {
+        const caller = (kind: "set" | "groups"): Caller => ({
+          ...proven.caller,
+          asks: "app",
+          app: appId,
+          reaches: { kind, id: EVERYONE_SET_ID } as Reaches,
+        });
+        const { client } = await getAppSyncableSource();
+        const roomBytes = roomBeside(response.appSyncableRows ?? []);
+        shared = await answerSharedSetsPart(sharedRequest, roomBytes, {
+          decide: (kind) => askAsPlatform(accountId, toClose, (open) => decide(caller(kind), open)),
           clock: (set) => makeSetClock(client, set),
           client,
           openPlatform: () => platformClient(accountId, toClose),

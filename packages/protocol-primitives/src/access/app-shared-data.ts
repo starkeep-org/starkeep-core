@@ -216,6 +216,11 @@ export interface SharedExchangeRequest {
     /** Asks for the names, and for those of these authors, who may use the app no longer. */
     readonly people?: { readonly ids: readonly string[] };
   }[];
+  /**
+   * Set by a copy that keeps groups. The answer then lists the groups of the
+   * person with their rights, and brings the entries of those that `sets` names.
+   */
+  readonly groups?: true;
 }
 
 /** The field `shared` of the answer. After an `error`, the computer changes nothing. */
@@ -228,6 +233,8 @@ export type SharedExchangeAnswer =
         readonly kind: string;
         /** Whether the person may delete another person's entry, as an admin may. */
         readonly mayDeleteAny?: boolean;
+        /** For the kind "group": the group as the person sees it. It comes with each answer, because a right changes without an entry. */
+        readonly group?: Omit<AppGroup, "id">;
       }[];
       readonly sets: readonly {
         readonly id: string;

@@ -34,9 +34,9 @@ import {
   SHARED_NOT_LOADED,
   SHARED_SIGN_IN,
 } from "@starkeep/protocol-primitives";
-import { loadAppCredentials, type AppCredentials } from "./credentials";
+import type { AppCredentials } from "./credentials";
 import { isGroupId } from "./group-id";
-import { signedFetch, USER_TOKEN_HEADER } from "./sign";
+import { signedAsk } from "./signed-ask";
 
 /** The signed-in person a call acts for. */
 export interface SharedDataCaller {
@@ -44,6 +44,11 @@ export interface SharedDataCaller {
   creds?: AppCredentials;
   /** The ID of the group that the call is about. Leave it out for the entries of all users. */
   group?: string;
+  /**
+   * In the app's page: the `fetch` of `openOfflineData`. The calls then work on
+   * the browser's copy, and no token or credential is in the page.
+   */
+  copy?: { fetch(path: string, init?: RequestInit): Promise<Response> };
 }
 
 /**
@@ -157,17 +162,16 @@ export async function ask(
   write?: Write,
   { appServer = false }: { appServer?: boolean } = {},
 ): Promise<{ status: number; body: unknown }> {
-  const creds = caller.creds ?? (await loadAppCredentials(appId));
-  if (!creds) throw new Error(`${appId} is not installed on this surface`);
-  const res = await signedFetch(creds, path, {
+  const headers: Record<string, string> =
+    write?.body === undefined ? {} : { "Content-Type": "application/json" };
+  const init = {
     method: write?.method ?? "GET",
-    appServer,
-    headers: {
-      ...(caller.userToken ? { [USER_TOKEN_HEADER]: caller.userToken } : {}),
-      ...(write?.body === undefined ? {} : { "Content-Type": "application/json" }),
-    },
+    headers,
     ...(write?.body === undefined ? {} : { body: JSON.stringify(write.body) }),
-  });
+  };
+  const res = caller.copy
+    ? await caller.copy.fetch(path, init)
+    : await signedAsk(appId, path, caller, init, appServer);
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
@@ -207,7 +211,8 @@ function refusalOf(status: number, body: unknown, ofGroup: boolean): SharedDataR
   // know the address: a computer's data server, or a cloud without the app's
   // shared tables.
   const unknownAddress = status === 404 && skipped !== "missing";
-  const inCloud = process.env.STARKEEP_APP_CLIENT_MODE === "cloud";
+  const inCloud =
+    typeof process !== "undefined" && process.env.STARKEEP_APP_CLIENT_MODE === "cloud";
   if ((status === 501 && code === "cloud-required") || (unknownAddress && !inCloud)) {
     return { ok: false, cloudRequired: true };
   }

@@ -46,6 +46,7 @@ import {
   ReadOnly,
   UnknownChangeRule,
   answerSharedExchange,
+  answerSharedSets,
   isRetryableDsqlConflict,
   keepsSharedFiles,
   loadGroupNamespace,
@@ -56,6 +57,7 @@ import {
   type DatabaseClient,
 } from "@starkeep/storage-aurora-dsql";
 import { loadAccountNames } from "./account-names.js";
+import { listGroups } from "./app-groups.js";
 import {
   answerFileRequest,
   fileRequestOf,
@@ -252,6 +254,72 @@ export async function answerSharedPart(
   }
 }
 
+/**
+ * The shared part of a browser's sync. The browser keeps the entries of all users
+ * and of each group of the person. The cloud reads the list of groups here, in
+ * this request, and the request names none that counts.
+ */
+export async function answerSharedSetsPart(
+  request: unknown,
+  roomBytes: number,
+  deps: {
+    /** Whether the person may use the app now. */
+    decide(kind: "set" | "groups"): Promise<Decision>;
+    clock(scope: SetScope | GroupScope): Promise<HLCClock>;
+    client: DatabaseClient;
+    openPlatform(): Promise<DatabaseClient>;
+  },
+): Promise<SharedExchangeAnswer> {
+  // Each call of `openPlatform` opens a connection, and the list and the names share one.
+  let opened: Promise<DatabaseClient> | null = null;
+  const openPlatform = () => (opened ??= deps.openPlatform());
+  try {
+    const all = await deps.decide("set");
+    const groups = await deps.decide("groups");
+    if (!all.ok || all.scope.reaches !== "set" || !groups.ok) {
+      return { error: !all.ok ? all.reason : "no-set" };
+    }
+    const { appId, personId } = all.scope;
+    const list = await listGroups(await openPlatform(), appId, personId);
+    const scopes = new Map<string, SetScope | GroupScope>([[all.scope.libraryId, all.scope]]);
+    for (const { id, can } of list) {
+      scopes.set(id, {
+        appId,
+        personId,
+        libraryId: id,
+        commonData: false,
+        reaches: "group",
+        can,
+        mayWrite: can !== "read",
+        mayDeleteAny: can === "owner",
+      } as unknown as GroupScope);
+    }
+    return await answerSharedSets(request, {
+      appId,
+      client: deps.client,
+      roomBytes,
+      sets: [
+        { id: all.scope.libraryId, writer: all.scope },
+        ...list.map(({ id, ...group }) => ({ id, writer: scopes.get(id) as GroupScope, group })),
+      ],
+      clockOf: (id) => deps.clock(scopes.get(id)!),
+      peopleOf: async (id, ids) => {
+        const ofGroup = list.find((group) => group.id === id);
+        const load = ofGroup ? loadGroupNamespace : loadSharedNamespace;
+        const namespace = await load(deps.client, appId);
+        if (!namespace) return { users: [], authors: [] };
+        const platform = await openPlatform();
+        const known = ofGroup ? [ofGroup.owner, ...ofGroup.people.map((p) => p.id)] : [];
+        const from = { platform, client: deps.client, namespace };
+        return peopleForComputer(scopes.get(id)!, [...known, ...ids], from, known);
+      },
+    });
+  } catch (err) {
+    console.error("[app-shared-data] the shared part of a browser's sync failed:", err);
+    return { error: "unavailable" };
+  }
+}
+
 /** The shared part in numbers, for the log. It names no person and no entry. */
 export function sharedPartCounts(answer: SharedExchangeAnswer) {
   if ("error" in answer) return { error: answer.error };
@@ -343,14 +411,15 @@ async function peopleOf(
 
 /** What {@link peopleOf} answers without `ids`, and with them for everybody else. */
 async function peopleForComputer(
-  scope: SetScope,
+  scope: SetScope | GroupScope,
   ids: readonly string[],
   from: Parameters<typeof peopleOf>[2],
+  listed: readonly string[] = [],
 ): Promise<SharedPeople> {
   const users = (await peopleOf(scope, undefined, from, [])) as SharedPeople["users"];
   const known = new Set(users.map(({ id }) => id));
   const others = [...new Set(ids)].filter((id) => USER_SEGMENT_PATTERN.test(id) && !known.has(id));
-  return { users, authors: await peopleOf(scope, others, from, []) };
+  return { users, authors: await peopleOf(scope, others, from, listed) };
 }
 
 /** Which of these people added an entry, deleted or not. */

@@ -8,6 +8,7 @@ import {
   COPY_SET_COLUMN,
   COPY_WAITING_COLUMN,
   FIELD_HLCS_COLUMN,
+  GROUP_COLUMN,
   deserializeHLC,
   serializeHLC,
   type HLCClock,
@@ -32,9 +33,11 @@ import {
   type StoredRow,
 } from "@starkeep/storage-adapter";
 import { compiler as qb } from "../query-builder.js";
+import { booleanColumnNames, fromSqliteRows } from "../row-values.js";
 import { runSqliteAppQuery } from "./apply.js";
 import {
   copiedTables,
+  readCopiedGroups,
   readSharedCopy,
   run,
   runAll,
@@ -171,8 +174,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     const skipped = judgeSharedWrite(
       table,
       { op, key, values, conditions },
-      // Computers keep copies for all users of an app alone, and each of them may write.
-      { personId, mayWrite: true, mayDeleteAny },
+      { personId, mayWrite: this.mayWrite(entry.appId, personId), mayDeleteAny },
       stored,
     );
     if (skipped !== null) return { changes: 0, skipped };
@@ -214,6 +216,8 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
       },
       table,
       query,
+      // All sets of a table stand in one table of the copy.
+      { serverWhere: [{ column: COPY_SET_COLUMN, predicate: { op: "eq", value: this.setId } }] },
     );
     if (result.mode !== "rows") return result;
     const rows = result.rows.map(
@@ -222,10 +226,57 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     return { ...result, rows };
   }
 
+  /**
+   * By the right of the cloud's last answer. Every user of the app writes in the
+   * set of all, and a set outside the list has no copy soon.
+   */
+  private mayWrite(appId: string, personId: string): boolean {
+    const group = readCopiedGroups(this.db, { appId, personId })?.find((g) => g.id === this.setId);
+    return group?.can !== "read";
+  }
+
   private openCopy(appId: string, table: string): SharedCopy {
     const owner = { appId, setId: this.setId, personId: this.writer.personId };
     const access = sharedCopyAccess(this.db, owner, table);
     if (access !== "open") throw new SharedCopyClosedError(access, table);
     return readSharedCopy(this.db, appId, this.setId)!;
   }
+}
+
+/**
+ * The entries of one table in every group of the person, each with its group, as
+ * the cloud answers a read over all groups. The place of a page is a number of
+ * entries, and the order is the one of the groups and the keys.
+ */
+export function readCopiedEntriesOfGroups(
+  db: RawDatabase,
+  owner: { readonly appId: string; readonly personId: string },
+  table: string,
+  { where, limit, offset }: { where: Record<string, unknown>; limit: number; offset: number },
+): { readonly rows: Record<string, unknown>[]; readonly more: boolean } {
+  const info = copiedTables(db, owner.appId).find((t) => t.name === table && t.in === "groups");
+  const ids = (readCopiedGroups(db, owner) ?? []).map(({ id }) => id);
+  if (!info || ids.length === 0) return { rows: [], more: false };
+  let query = qb
+    .selectFrom(sharedCopyTableName(owner.appId, table))
+    .select([...info.columns.map(({ name }) => name), "updated_at", COPY_SET_COLUMN])
+    .where(COPY_SET_COLUMN, "in", ids)
+    .where("deleted_at", "is", null)
+    .orderBy(COPY_SET_COLUMN);
+  for (const column of info.pkColumns) query = query.orderBy(column);
+  for (const [column, value] of Object.entries(where)) {
+    if (!info.columns.some(({ name }) => name === column)) throw new Error(`No column "${column}"`);
+    query = query.where(column, "=", value);
+  }
+  const found = runAll(
+    db,
+    query
+      .limit(limit + 1)
+      .offset(offset)
+      .compile(),
+  );
+  const rows = fromSqliteRows(found.slice(0, limit), booleanColumnNames(info.columns)).map(
+    ({ [COPY_SET_COLUMN]: id, ...row }) => ({ ...row, [GROUP_COLUMN]: id }),
+  );
+  return { rows, more: found.length > limit };
 }

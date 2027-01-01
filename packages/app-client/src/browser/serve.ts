@@ -32,6 +32,7 @@ import {
 } from "@starkeep/storage-sqlite/browser";
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import { answerFromReplica, type OfflineAnswer, type OfflineRequest } from "./handler.js";
+import type { OfflineSharedTable } from "./manifest.js";
 import { writes } from "./writes.js";
 import {
   deleteKey,
@@ -61,6 +62,8 @@ export type WorkerCommand =
       appId: string;
       userId: string;
       declaration: AppSyncableDeclaration;
+      /** The shared tables of which this browser keeps a copy. */
+      sharedTables?: readonly OfflineSharedTable[];
       /**
        * The session probe's answer, whose `grants` and `labelKeys` are the
        * app's installed access. Without them, the copy uses the last access
@@ -111,6 +114,8 @@ export type WorkerEvent =
       outcome?: SyncOutcome;
     }
   | { type: "pending"; pending: number }
+  /** A shared entry, a right or a name changed, so each page reads again. */
+  | { type: "entries-changed" }
   /** A notice or a catch-up asks the leader for a round; the leader answers `round-done`. */
   | { type: "round-wanted"; id: number }
   /** The channels the notice connection covers now; empty when it covers none. */
@@ -192,13 +197,18 @@ function post(event: WorkerEvent): void {
   (self as unknown as Worker).postMessage(event);
 }
 
-function pending(node: BrowserNode): number {
+function ownPending(node: BrowserNode): number {
   return Number(readFact(node.adapter.getRawDatabase(), PENDING_KEY) ?? "0");
+}
+
+/** Own rows and common records by their count, shared entries by the entries that wait. */
+function pending(node: BrowserNode): number {
+  return ownPending(node) + (node.shared?.waiting() ?? 0);
 }
 
 function setPending(node: BrowserNode, value: number): void {
   writeFact(node.adapter.getRawDatabase(), PENDING_KEY, String(value));
-  post({ type: "pending", pending: value });
+  post({ type: "pending", pending: pending(node) });
 }
 
 async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<void> {
@@ -237,6 +247,8 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     path,
     appId: cmd.appId,
     declaration: cmd.declaration,
+    ...(cmd.sharedTables ? { sharedTables: cmd.sharedTables } : {}),
+    onSharedChange: () => post({ type: "entries-changed" }),
     userId: cmd.userId,
     cloudOrigin: cmd.upstream.origin,
     fetch: async (input, init) => {
@@ -315,7 +327,7 @@ async function syncOnce(): Promise<SyncOutcome> {
   const current = open;
   const { node } = current;
   if (syncing) return syncing;
-  const before = pending(node);
+  const before = ownPending(node);
   const round = async (): Promise<SyncOutcome> => {
     try {
       // A key with no id registers first, as on the first round of a copy
@@ -324,13 +336,16 @@ async function syncOnce(): Promise<SyncOutcome> {
         const registered = await register(current);
         if (registered !== "registered") return registered;
       }
-      const app = await node.appEngine!.sync();
-      const drive = await node.driveEngine!.sync();
+      const app = await node.syncApp!();
+      // An app that reads and writes no common data has nothing on Drive's channel,
+      // which the cloud refuses to an account without common data (STA-502).
+      const drive = node.usesCommonData ? await node.driveEngine!.sync() : app;
       // Writes made during the round stay counted.
       if (changesSent(app) && changesSent(drive))
-        setPending(node, Math.max(0, pending(node) - before));
+        setPending(node, Math.max(0, ownPending(node) - before));
       return app.complete && drive.complete ? "complete" : "partial";
     } catch (err) {
+      post({ type: "pending", pending: pending(node) });
       return outcomeOf(err);
     }
   };
@@ -508,13 +523,21 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         return;
       case "request": {
         if (!open) return post({ type: "answer", id: cmd.id, answer: null });
+        const shared = await open.node.shared?.answer(cmd.request);
+        if (shared) {
+          if (writes(cmd.request) && shared.status < 300) {
+            post({ type: "pending", pending: pending(open.node) });
+            post({ type: "entries-changed" });
+          }
+          return post({ type: "answer", id: cmd.id, answer: shared });
+        }
         const answer = await answerFromReplica(
           open.node.view,
           cmd.request,
           open.node.commonRecords,
         );
         if (answer && writes(cmd.request) && answer.status < 300) {
-          setPending(open.node, pending(open.node) + 1);
+          setPending(open.node, ownPending(open.node) + 1);
         }
         return post({ type: "answer", id: cmd.id, answer });
       }
