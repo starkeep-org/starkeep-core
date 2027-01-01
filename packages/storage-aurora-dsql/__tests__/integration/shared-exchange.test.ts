@@ -582,6 +582,20 @@ describe("the news", () => {
     expect(await ask(6_000)).not.toHaveProperty("people");
     expect(await ask(20_000, null)).not.toHaveProperty("people");
     expect(asked).toHaveLength(2);
+
+    // The authors of the answer's entries join the question, up to 100 people in all.
+    await add("todos", "extra", "Milk");
+    const ids = Array.from({ length: 99 }, (_, n) => `p${n}`);
+    await ask(20_000, { ids });
+    expect(asked[2]).toHaveLength(100);
+    const [author] = (asked[2] as string[]).slice(99);
+    expect(ids).not.toContain(author);
+    expect((await ask(20_000, { ids: [] })).news.map(({ row }) => row["created_by"])).toEqual(
+      expect.arrayContaining(asked[3] as string[]),
+    );
+    expect(asked[3]).not.toEqual([]);
+    await ask(20_000, { ids: [...ids, "p99", "p100"] });
+    expect(asked[4]).toEqual([...ids, "p99"]);
   });
 
   it("says that more is to come when the judged changes leave no room for the rest", async () => {

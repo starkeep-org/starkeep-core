@@ -146,7 +146,22 @@ describe("the names of the people", () => {
     expect(asked).not.toContain("anon");
   });
 
+  it("stay for an author whom the question had no room for", () => {
+    sync({ by: ["old"], people: named(["anna"], [{ id: "old", name: "Olga" }]) });
+    now += 11 * MINUTE;
+    expect(sync({ people: named(["anna"]) }).outcome.changed).toBe(false);
+    expect(list(["old"])).toEqual([{ id: "old", name: "Olga" }]);
+    expect(sync().asked).toBeUndefined();
+  });
+
   it("tell the app only about a list that changed", () => {
+    expect(sync({ people: named(["anna"]) }).outcome.changed).toBe(true);
+    now += 11 * MINUTE;
+    // Anna has another name, and the answer for the author behind her says nothing new.
+    sync({ by: ["anon"] });
+    const people = { users: [{ id: "anna", name: "Anna" }], authors: [{ id: "anon" }] };
+    expect(sync({ people }).outcome.changed).toBe(true);
+    now += 11 * MINUTE;
     expect(sync({ people: named(["anna"]) }).outcome.changed).toBe(true);
     now += 11 * MINUTE;
     expect(sync({ people: named(["anna"]) }).outcome.changed).toBe(false);
