@@ -160,12 +160,17 @@ jobs:
           retention-days: 14
 
   # The TLA+ model of the offline copy of shared entries (specs/shared-copy). It
-  # has a job of its own, because the job above already takes most of its time.
+  # has jobs of its own, because the job above already takes most of its time. The
+  # models take about 21 minutes in one job, so two share them.
   # Advisory; branch protection requires the two Tier 1 jobs only.
   shared-copy-model:
-    name: Shared-copy model (TLC)
+    name: Shared-copy model (TLC, part ${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     env:
       # The same release as in exchange-round-model above.
       TLA2TOOLS_VERSION: v1.7.4
@@ -185,12 +190,13 @@ jobs:
         working-directory: specs/shared-copy
         env:
           QUICK: 1
+          PART: ${{ matrix.part }}/2
           TLA2TOOLS: ${{ runner.temp }}/tla2tools.jar
           SECONDS_PER_MODEL: 180
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: shared-copy-traces
+          name: shared-copy-traces-${{ matrix.part }}
           path: specs/shared-copy/traces/
           retention-days: 14
 
