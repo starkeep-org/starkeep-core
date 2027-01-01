@@ -7795,11 +7795,12 @@ async function handleEvent(
           reaches: { kind: "set", id: EVERYONE_SET_ID },
         };
         const { client } = await getAppSyncableSource();
+        let platform: Promise<DatabaseClient> | undefined;
         shared = await answerSharedPart(sharedRequest, roomBeside(response.appSyncableRows ?? []), {
           decide: () => askAsPlatform(accountId, toClose, (open) => decide(caller, open)),
           clock: (set) => makeSetClock(client, set),
           client,
-          openPlatform: () => platformClient(accountId, toClose),
+          openPlatform: () => (platform ??= platformClient(accountId, toClose)),
         });
       }
       // One structured line per exchange. Without it the cloud leg of a sync
