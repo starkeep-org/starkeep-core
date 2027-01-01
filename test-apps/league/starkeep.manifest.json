@@ -4,20 +4,14 @@
   "version": "0.1.0",
   "description": "Platform test fixture: results, todos and files that all users of the app keep together.",
   "tier": "official",
-  "protocolMinVersion": "1.7.0",
-  "targets": ["local", "cloud"],
-  "localRun": {
-    "command": "node",
-    "args": ["--import", "tsx", "src/local.ts"],
-    "portFlag": "--port"
-  },
+  "protocolMinVersion": "1.6.0",
+  "targets": ["cloud"],
   "infraRequirements": {
     "appSharedData": {
       "tables": [
         {
           "name": "results",
           "changeBy": "author",
-          "offline": true,
           "columns": [
             { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
             { "name": "points", "type": "integer", "notNull": true }
@@ -26,7 +20,6 @@
         {
           "name": "todos",
           "changeBy": "everyone",
-          "offline": true,
           "columns": [
             { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
             { "name": "title", "type": "text", "notNull": true },

@@ -12,14 +12,8 @@
  * every call about such a table.
  *
  * Call these functions on your app's server, with the token of the signed-in
- * person. A call throws when no answer arrives, as `fetch` does.
- *
- * On a computer, the calls about entries work on a copy when the manifest marks
- * the table with `"offline": true`, also without a connection. The person is the
- * one who signed the computer in, so `userToken` is null. A change reaches the
- * other people with the next sync. The cloud checks it again then, and
- * {@link listRefusedChanges} names each change that it did not take. The names of
- * people, and a table without the mark, report `cloudRequired`.
+ * person. The entries live in the cloud only. On a computer, every call reports
+ * `cloudRequired`. A call throws when no answer arrives, as `fetch` does.
  */
 
 import {
@@ -30,8 +24,6 @@ import {
   NOT_AUTHOR,
   NOT_OWNER,
   READ_ONLY,
-  SHARED_NOT_LOADED,
-  SHARED_SIGN_IN,
 } from "@starkeep/protocol-primitives";
 import { loadAppCredentials, type AppCredentials } from "./credentials";
 import { isGroupId } from "./group-id";
@@ -46,15 +38,13 @@ export interface SharedDataCaller {
 }
 
 /**
- * Why Starkeep refused a call.
+ * Why the cloud refused a call.
  *
  * - `not-author`: another person added the entry, and the table's rule is "author".
  * - `changed`: the entry changed since the read that `ifUpdatedAt` names.
  * - `missing`: no entry has the key, or somebody deleted it.
  * - `too-large`: the entry would hold more than 16 KiB. `error` names the limit.
  * - `not-allowed`: the person's account may not use the app.
- * - `sign-in`: the person has to sign this computer in first.
- * - `not-loaded`: this computer has not got the entries from the cloud yet.
  * - `read-only`: the person can only read the group.
  * - `not-owner`: only the owner of the group may change its people or delete it.
  * - `no-group`: the group does not exist for the person. Its owner took the person off
@@ -68,8 +58,6 @@ export type SharedDataRefusal =
   | "missing"
   | "too-large"
   | "not-allowed"
-  | "sign-in"
-  | "not-loaded"
   | "read-only"
   | "not-owner"
   | "no-group"
@@ -81,8 +69,6 @@ const REASONS: Readonly<Record<string, SharedDataRefusal>> = {
   [`403 ${NOT_AUTHOR}`]: "not-author",
   [`403 ${APP_NOT_ALLOWED}`]: "not-allowed",
   [`400 ${ENTRY_TOO_LARGE}`]: "too-large",
-  [`401 ${SHARED_SIGN_IN}`]: "sign-in",
-  [`503 ${SHARED_NOT_LOADED}`]: "not-loaded",
   [`403 ${READ_ONLY}`]: "read-only",
   [`403 ${NOT_OWNER}`]: "not-owner",
   [`409 ${GROUP_EXISTS}`]: "group-exists",
@@ -359,47 +345,5 @@ export async function listPeople(
   const from = ids ? caller : { ...caller, group: undefined };
   return call(appId, `${setPath(from)}/people${search}`, from, (body) =>
     (body as { id: string; name?: string }[]).map(({ id, name }) => ({ id, name: name ?? null })),
-  );
-}
-
-/**
- * The ID of the person who signed this computer in, as `created_by` names it.
- * Null in the cloud, where the session of your app names the person.
- */
-export async function signedInPerson(
-  appId: string,
-  caller: SharedDataCaller,
-): Promise<SharedDataResult<string | null>> {
-  return call(
-    appId,
-    "/app-data/sets",
-    caller,
-    (body) => (body as { personId?: string }).personId ?? null,
-  );
-}
-
-/** A change on this computer that the cloud did not take. The entry shows the cloud's values again. */
-export interface RefusedChange {
-  id: string;
-  table: string;
-  key: Key;
-  /** The values that the entry did not get. `deleted_at` stands for a deletion. */
-  changes: Readonly<Record<string, unknown>>;
-  /** Why, such as `not-author` or `entry-too-large`. */
-  code: string;
-  /** When this computer learned of it, in ISO 8601 and UTC. */
-  refusedAt: string;
-}
-
-/** The person's changes on this computer that the cloud did not take, the oldest first. */
-export async function listRefusedChanges(
-  appId: string,
-  caller: SharedDataCaller,
-): Promise<SharedDataResult<RefusedChange[]>> {
-  return call(
-    appId,
-    `${SET}/refused`,
-    caller,
-    (body) => (body as { refused: RefusedChange[] }).refused,
   );
 }

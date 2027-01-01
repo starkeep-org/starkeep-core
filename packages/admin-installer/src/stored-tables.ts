@@ -11,15 +11,13 @@ import {
 } from "@starkeep/common-data-api";
 import {
   AUTHOR_COLUMN,
-  COPY_SET_COLUMN,
-  COPY_WAITING_COLUMN,
   FIELD_HLCS_COLUMN,
   LOGICAL_COLUMN_TYPES,
   OWNER_COLUMN,
 } from "@starkeep/protocol-primitives";
 
 /** The columns that the installers add to an app's own. An app may name `created_by` in a personal table. */
-const ADDED_BY_INSTALL = [FIELD_HLCS_COLUMN, OWNER_COLUMN, COPY_SET_COLUMN, COPY_WAITING_COLUMN];
+const ADDED_BY_INSTALL = [FIELD_HLCS_COLUMN, OWNER_COLUMN];
 
 /**
  * @param registered the texts of the registry, or of the record of kept data,

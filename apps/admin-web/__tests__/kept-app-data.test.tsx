@@ -38,7 +38,6 @@ function serve() {
     totalRows: 12,
     files: { count: 2, totalBytes: 2048 },
     cloudCopy: "none",
-    waitingChanges: 0,
   };
   vi.stubGlobal(
     "fetch",
@@ -127,16 +126,6 @@ describe("an app whose data an uninstall kept", () => {
     expect(
       await within(dialog).findByText(/older cloud copy while Dice is installed in the cloud/),
     ).toBeTruthy();
-  });
-
-  it("counts the changes to shared entries that the deletion loses (APP-LIFE-1012)", async () => {
-    serve();
-    preview.waitingChanges = 3;
-    preview.cloudCopy = "behind";
-    show([notInstalled], [keptDice]);
-    const { dialog } = await openDeleteDialog("Dice");
-    const line = "3 changes to shared entries have not reached the cloud.";
-    expect(await within(dialog).findByText(line)).toBeTruthy();
   });
 
   it("keeps a card for kept data whose app folder is gone", async () => {

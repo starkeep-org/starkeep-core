@@ -192,7 +192,7 @@ describe("a write", () => {
     }
   });
 
-  it("follows the rule of the table, and an admin deletes alone (APP-DATA-983, APP-DATA-993)", async () => {
+  it("follows the rule of the table, and an admin deletes alone", async () => {
     await openedBy(ANNA).insertRow("results", { id: "1", title: "42 points" });
     const before = storedRow(db, "results", "1");
     const refused = { code: "not-author" };
@@ -211,7 +211,7 @@ describe("a write", () => {
     expect(storedRow(db, "results", "1")!["deleted_at"]).not.toBeNull();
   });
 
-  it("keeps an entry below its limit, and names the columns exactly (APP-DATA-992)", async () => {
+  it("keeps an entry below its limit, and names the columns exactly", async () => {
     const anna = openedBy(ANNA);
     const title = "x".repeat(SHARED_ENTRY_MAX_BYTES + 1);
     await expect(anna.insertRow("todos", { id: "1", title })).rejects.toMatchObject({
@@ -255,7 +255,7 @@ describe("a write", () => {
     expect(deserializeHLC(after).nodeId).toBe("slow");
   });
 
-  it("never meets the tables that sync as the person's own rows (SYNC-1008)", async () => {
+  it("never meets the tables that sync as the person's own rows", async () => {
     await openedBy(ANNA).insertRow("todos", { id: "1", title: "Milk" });
     const namespaces = new SqliteAppSyncableNamespaceStore(db);
     expect(namespaces.get(APP)!.tables).toEqual([]);
@@ -302,7 +302,7 @@ describe("what leaves", () => {
     expect(readSharedCopy(db, "other", SET)).not.toBeNull();
   });
 
-  it("is one table alone when only this one lost its mark (APP-LIFE-1003)", () => {
+  it("is one table alone when only this one lost its mark", () => {
     keepOnlyTables(db, APP, ["todos"]);
     expect(storedRow(db, "results", "1")).toBeUndefined();
     expect(storedRow(db, "todos", "1")).toBeDefined();

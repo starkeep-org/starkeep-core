@@ -12,8 +12,6 @@ const WHERE = "infraRequirements.appSharedData";
 const FIRST_PROTOCOL = "1.4.0";
 /** The first protocol version with shared files. */
 const FIRST_PROTOCOL_WITH_FILES = "1.6.0";
-/** The first protocol version with copies of shared tables on computers. */
-const FIRST_PROTOCOL_WITH_COPIES = "1.7.0";
 /** The first protocol version with shared tables whose entries belong to groups. */
 const FIRST_PROTOCOL_WITH_GROUPS = "1.9.0";
 
@@ -32,20 +30,18 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
     );
   }
   const marked = shared.tables.find((table) => table.offline);
-  if (marked && !manifest.targets.includes("local")) {
+  if (marked) {
     problems.push(
-      `${WHERE}.tables["${marked.name}"].offline is set but targets omits "local", so no computer ` +
-        `can run the app`,
+      `${WHERE}.tables["${marked.name}"]: leave out "offline". Starkeep keeps no copy of shared ` +
+        `entries outside the cloud yet`,
     );
   }
   const grouped = shared.tables.find((table) => table.in === "groups");
   const [field, first] = grouped
     ? [`${WHERE}.tables["${grouped.name}"].in`, FIRST_PROTOCOL_WITH_GROUPS]
-    : marked
-      ? [`${WHERE}.tables["${marked.name}"].offline`, FIRST_PROTOCOL_WITH_COPIES]
-      : shared.files === "everyone"
-        ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_FILES]
-        : [WHERE, FIRST_PROTOCOL];
+    : shared.files === "everyone"
+      ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_FILES]
+      : [WHERE, FIRST_PROTOCOL];
   if (!protocolSatisfies(first, manifest.protocolMinVersion)) {
     problems.push(
       `${field} needs protocolMinVersion "${first}" or later (got ` +
@@ -61,12 +57,6 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
 
   for (const table of shared.tables) {
     const where = `${WHERE}.tables["${table.name}"]`;
-    if (table.offline && table.in === "groups") {
-      problems.push(
-        `${where}: leave out "offline" or "in". Computers cannot keep a copy of entries that ` +
-          `belong to groups yet`,
-      );
-    }
     if (appSpecificSyncable.tables.some((personal) => personal.name === table.name)) {
       problems.push(`${where}: appSpecificSyncable has a table with the same name. Rename one.`);
     }
@@ -83,14 +73,6 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
       problems.push(
         `${where}: rename the column "${GROUP_COLUMN}". Starkeep names the group of each entry ` +
           `under this name`,
-      );
-    }
-    // The copy on a computer has columns of its own.
-    const taken = table.columns.find((column) => column.name.startsWith("_starkeep_"));
-    if (table.offline && taken) {
-      problems.push(
-        `${where}: rename the column "${taken.name}". Names that start with "_starkeep_" ` +
-          `belong to Starkeep`,
       );
     }
     // The database driver sets each value on a plain object, which ignores this name.

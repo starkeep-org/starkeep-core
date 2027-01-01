@@ -35,7 +35,6 @@
     "pg": "^8.13.0"
   },
   "devDependencies": {
-    "@starkeep/storage-sqlite": "workspace:*",
     "@electric-sql/pglite": "^0.5.4",
     "@noble/curves": "^2.2.0",
     "@playwright/test": "1.65.0",

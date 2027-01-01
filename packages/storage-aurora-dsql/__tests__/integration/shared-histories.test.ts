@@ -31,7 +31,7 @@ const shortest = (wrong: readonly Wrong[]) =>
   [...wrong].sort((a, b) => a.history.length - b.history.length).slice(0, 5);
 
 describe.each(Object.entries(SETS))("shared entries: %s", (name, set) => {
-  it(`end alike after every history of up to ${DEPTH} actions (APP-DATA-986, APP-DATA-987)`, async () => {
+  it(`end alike after every history of up to ${DEPTH} actions`, async () => {
     const world = await World.open(await takeDatabase(), set.rule, set.offsets);
     const started = Date.now();
     const { histories, wrong } = await everyHistory(world, set, DEPTH);

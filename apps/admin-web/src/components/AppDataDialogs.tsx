@@ -161,11 +161,6 @@ export function DeleteDataDialog({
         {preview && (
           <div className="flex flex-col gap-3 text-sm">
             <DataCounts preview={preview} />
-            {preview.waitingChanges > 0 && (
-              <p>
-                {`${plural(preview.waitingChanges, "change")} to shared entries ${preview.waitingChanges === 1 ? "has" : "have"} not reached the cloud.`}
-              </p>
-            )}
             <CloudCopyNote preview={preview} name={name} />
           </div>
         )}

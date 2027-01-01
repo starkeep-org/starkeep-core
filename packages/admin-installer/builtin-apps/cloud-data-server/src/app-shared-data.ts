@@ -34,7 +34,6 @@ import {
   READ_ONLY,
   USER_SEGMENT_PATTERN,
   type HLCClock,
-  type SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
 import {
   DsqlSharedEntryApplier,
@@ -42,7 +41,6 @@ import {
   NotTheAuthor,
   ReadOnly,
   UnknownChangeRule,
-  answerSharedExchange,
   isRetryableDsqlConflict,
   keepsSharedFiles,
   loadGroupNamespace,
@@ -60,7 +58,7 @@ import {
   type SharedFileBytes,
 } from "./app-shared-files.js";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
-import type { Decision, GroupScope, Reaches, SetScope } from "./request-scope.js";
+import type { GroupScope, Reaches, SetScope } from "./request-scope.js";
 
 /** The address of the list of sets, and the prefix of every address of a set. */
 export const SETS_ROUTE = "/app-data/sets";
@@ -205,54 +203,6 @@ export async function answerEntries(
     if (!refusal) throw err;
     return refusal;
   }
-}
-
-/**
- * The shared part of a sync, for a signed-in computer. The apps of the person
- * are asked again, because the personal part can take a while. A failure becomes
- * `error`, so the personal part arrives, and the computer keeps its copy.
- */
-export async function answerSharedPart(
-  request: unknown,
-  roomBytes: number,
-  deps: {
-    decide(): Promise<Decision>;
-    clock(scope: SetScope): Promise<HLCClock>;
-    client: DatabaseClient;
-  },
-): Promise<SharedExchangeAnswer> {
-  try {
-    const decision = await deps.decide();
-    if (!decision.ok || decision.scope.reaches !== "set") {
-      return { error: decision.ok ? "no-set" : decision.reason };
-    }
-    const { scope } = decision;
-    return await answerSharedExchange(request, {
-      appId: scope.appId,
-      setId: scope.libraryId,
-      writer: scope,
-      client: deps.client,
-      clock: await deps.clock(scope),
-      roomBytes,
-    });
-  } catch (err) {
-    console.error("[app-shared-data] the shared part of a sync failed:", err);
-    return { error: "unavailable" };
-  }
-}
-
-/** The shared part in numbers, for the log. It names no person and no entry. */
-export function sharedPartCounts(answer: SharedExchangeAnswer) {
-  if ("error" in answer) return { error: answer.error };
-  const answers = answer.sets.flatMap((set) => set.answers);
-  const count = (result: string) => answers.filter((a) => a.result === result).length;
-  return {
-    kept: count("kept"),
-    refused: count("refused"),
-    waiting: count("later") + count("clock"),
-    news: answer.sets.reduce((sum, set) => sum + set.news.length, 0),
-    more: answer.sets.some((set) => set.more),
-  };
 }
 
 /** Reads and writes of the tables of the scope's kind, for the person of the scope. */

@@ -1,5 +1,6 @@
 /**
  * Carries the shared entries of an app beside its personal rows (STA-463).
+ * Nothing builds this transport until the browser keeps a copy (STA-675).
  *
  * The engine knows nothing of them. Each exchange of a sync that pushes no
  * personal row takes the shared part along. An app at rest thus sends no request

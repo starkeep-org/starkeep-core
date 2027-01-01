@@ -94,8 +94,6 @@ export interface AppDataPreview {
    * none, every row and file, or missing some.
    */
   cloudCopy: "none" | "current" | "behind";
-  /** Shared entries with a change that has not reached the cloud. */
-  waitingChanges: number;
 }
 
 export interface FileAccess {

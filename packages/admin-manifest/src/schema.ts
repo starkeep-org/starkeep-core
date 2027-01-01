@@ -532,9 +532,8 @@ export const appSharedTableSchema = withTableRules(
     ...syncableTableFields,
     changeBy: changeBySchema,
     /**
-     * Whether the computer of every user of the app keeps a copy of the table.
-     * Without the mark, the entries stay in the cloud, because an app may hide
-     * some of them from some of its users.
+     * Reserved for copies of the table in the browser. No part of Starkeep keeps
+     * such copies yet, so `app-shared-data.ts` refuses a table with `true`.
      */
     offline: z.boolean().optional(),
     /**
@@ -554,8 +553,7 @@ export const appSharedTableSchema = withTableRules(
 );
 
 /**
- * Data that all users of the app read and write together. The cloud holds it,
- * and computers keep a copy of the tables with the mark `offline`.
+ * Data that all users of the app read and write together, in the cloud alone.
  * `app-shared-data.ts` checks the entry against the rest of the manifest.
  */
 export const appSharedDataSchema = z.strictObject({

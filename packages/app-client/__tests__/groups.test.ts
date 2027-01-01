@@ -19,10 +19,8 @@ import {
   changeSharedEntry,
   deleteSharedEntry,
   listPeople,
-  listRefusedChanges,
   listSharedEntries,
   putSharedEntry,
-  signedInPerson,
   type SharedDataCaller,
 } from "../src/shared-data";
 import { sharedFileLinks } from "../src/shared-files";
@@ -121,8 +119,6 @@ describe("a text that is no group's ID (APP-DATA-965)", () => {
     "listPeople of the app": (group) => listPeople("planner", inGroup(group)),
     "listPeople with IDs": (group) => listPeople("planner", inGroup(group), { ids: ["a"] }),
     "listPeople with no IDs": (group) => listPeople("planner", inGroup(group), { ids: [] }),
-    signedInPerson: (group) => signedInPerson("planner", inGroup(group)),
-    listRefusedChanges: (group) => listRefusedChanges("planner", inGroup(group)),
     setGroupMember: (group) => setGroupMember("planner", group, "person-1", "read", caller),
     removeGroupMember: (group) => removeGroupMember("planner", group, "person-1", caller),
     deleteGroup: (group) => deleteGroup("planner", group, caller),

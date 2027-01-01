@@ -188,9 +188,8 @@ export interface Caller {
   /** Missing means the own library. */
   readonly reaches?: Reaches;
   /**
-   * Whether the person's ID token names an admin. Only the doors of the app's
-   * server and of a signed-in computer say so. Missing means no, also for an
-   * admin's job or program.
+   * Whether the person's ID token names an admin. Only the door of the app's
+   * server says so. Missing means no, also for an admin's job or program.
    */
   readonly admin?: boolean;
 }

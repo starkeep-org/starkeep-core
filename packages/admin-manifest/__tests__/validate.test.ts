@@ -1841,22 +1841,17 @@ describe("app shared data", () => {
         `${at}.0.in: Set "in" to "groups"`,
       ]),
       [
-        "a protocol version from before groups, with another table marked for computers",
+        "a protocol version from before groups",
         withShared(
-          {
-            tables: [
-              { ...results, offline: true },
-              { ...todos, in: "groups" },
-            ],
-          },
+          { tables: [results, { ...todos, in: "groups" }] },
           { protocolMinVersion: "1.8.0" },
         ),
         `${at}["todos"].in needs protocolMinVersion "1.9.0" or later (got "1.8.0")`,
       ],
       [
-        "a copy on computers",
+        "a copy outside the cloud",
         withShared({ tables: [{ ...todos, in: "groups", offline: true }] }, now),
-        `${at}["todos"]: leave out "offline" or "in". Computers cannot keep a copy of entries`,
+        `${at}["todos"]: leave out "offline"`,
       ],
       [
         "a column with the name under which an entry carries its group",
@@ -1933,50 +1928,16 @@ describe("app shared data", () => {
     }
   });
 
-  it("accepts the mark for computers, and refuses one that breaks a rule", () => {
-    const where = 'infraRequirements.appSharedData.tables["results"].offline';
-    const now = { protocolMinVersion: "1.7.0", targets: ["local", "cloud"] };
-    const marked = { tables: [todos, { ...results, offline: true }] };
-    expect(errorsOf(withShared(marked, now))).toEqual([]);
+  it("refuses the reserved mark for copies, and takes false for no mark (APP-LIFE-1272)", () => {
+    const where = 'infraRequirements.appSharedData.tables["results"]';
+    const marked = withShared({ tables: [todos, { ...results, offline: true }] });
+    expect(errorsOf(marked)).toEqual([
+      `${where}: leave out "offline". Starkeep keeps no copy of shared entries outside the cloud yet`,
+    ]);
     expect(errorsOf(withShared({ tables: [{ ...results, offline: false }] }))).toEqual([]);
-    const rows: Array<[string, unknown, string]> = [
-      [
-        "text in place of true",
-        withShared({ tables: [{ ...results, offline: "true" }] }, now),
-        "infraRequirements.appSharedData.tables.0.offline: Expected boolean",
-      ],
-      [
-        "a column with a name of the copy",
-        withShared(
-          {
-            tables: [
-              {
-                ...results,
-                offline: true,
-                columns: [...results.columns, { name: "_starkeep_waiting", type: "text" }],
-              },
-            ],
-          },
-          now,
-        ),
-        'rename the column "_starkeep_waiting"',
-      ],
-      [
-        "an app that no computer runs",
-        withShared(marked, { ...now, targets: ["cloud"] }),
-        `${where} is set but targets omits "local"`,
-      ],
-      [
-        "a protocol version from before copies, with files beside",
-        withShared({ ...marked, files: "everyone" }, { ...now, protocolMinVersion: "1.6.0" }),
-        `${where} needs protocolMinVersion "1.7.0" or later (got "1.6.0")`,
-      ],
-    ];
-    for (const [what, raw, message] of rows) {
-      const errors = errorsOf(raw);
-      expect(errors, what).toHaveLength(1);
-      expect(errors[0], what).toContain(message);
-    }
+    expect(errorsOf(withShared({ tables: [{ ...results, offline: "true" }] }))).toEqual([
+      expect.stringContaining("appSharedData.tables.0.offline: Expected boolean"),
+    ]);
   });
 
   it("holds a shared table to the rules of every table", () => {

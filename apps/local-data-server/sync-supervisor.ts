@@ -15,12 +15,9 @@ import {
   SyncVersionMismatchError,
   blobCandidateForRecord,
   createHttpSyncTransport,
-  createSharedEntriesTransport,
   createSqliteUploadQueueStore,
   createSyncEngine,
   createSyncVersionGate,
-  type SharedEntriesPart,
-  type SharedEntriesTransport,
   type SyncVersionUpdate,
 } from "../../packages/sync-engine/src/index.js";
 import type {
@@ -145,8 +142,6 @@ export interface SyncSupervisorOptions {
    * runs. Signed out, no engine starts.
    */
   readonly getTokenSource: () => CloudTokenSource | null;
-  /** The computer's copy of an app's shared entries, for the app's own channel (STA-463). */
-  readonly sharedEntriesOf?: (appId: string) => SharedEntriesPart;
   /**
    * This computer's node id. A change notice that names it as the origin
    * announces rows this computer already holds, so it starts no exchange.
@@ -170,8 +165,6 @@ export interface SyncSupervisorOptions {
 interface EngineEntry {
   readonly appId: string;
   readonly engine: SyncEngine;
-  /** Brings the app's shared entries along with each sync, on an app's own channel. */
-  readonly shared: SharedEntriesTransport | null;
   /** This channel's persisted sync positions — watermarks and repair floors. */
   readonly syncState: SyncStateStore;
   /** Idle tick timer — fires every exchangeIntervalMs unless nudged earlier. */
@@ -395,8 +388,7 @@ export interface ExchangeAllResult {
   /** Whether every row and file is where it belongs. Absent with `rowsFor`, which does not look at files. */
   complete?: boolean;
   /**
-   * With `rowsFor` alone. The rows of an app include the shared entries that this
-   * computer keeps a copy of. `rowsComplete` is false while rows remain, after a
+   * With `rowsFor` alone. `rowsComplete` is false while rows remain, after a
    * failed exchange, while sync is paused, and while the cloud or this computer
    * waits for an update.
    */
@@ -442,7 +434,6 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     residency,
     afterDriveDrain,
     getTokenSource,
-    sharedEntriesOf,
     nodeId,
     monotonicNow,
     selfCheck = {},
@@ -515,7 +506,6 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     engine: SyncEngine,
     syncState: SyncStateStore,
     baseUrl: string,
-    shared: SharedEntriesTransport | null = null,
   ): void {
     // Each engine emits pull-side events (local-data-synced) on its own
     // internal notifier; forward them onto the SDK's unified notifier so the
@@ -528,7 +518,6 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     const entry: EngineEntry = {
       appId,
       engine,
-      shared,
       syncState,
       tickTimer: null,
       nudgeTimer: null,
@@ -613,15 +602,11 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     const appSigner = makeSignerFor(appId);
     const appFetch = channelFetch(perAppBaseUrl);
 
-    const http = createHttpSyncTransport({
+    const transport = createHttpSyncTransport({
       baseUrl: perAppBaseUrl,
       signRequest: appSigner,
       fetch: appFetch,
     });
-    const shared = sharedEntriesOf
-      ? createSharedEntriesTransport(http, sharedEntriesOf(appId))
-      : null;
-    const transport = shared ?? http;
 
     const remoteStorage = new HttpObjectStorageAdapter({
       baseUrl: `${perAppBaseUrl}/files`,
@@ -656,7 +641,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       },
     });
 
-    makeEngineEntry(appId, engine, syncState, perAppBaseUrl, shared);
+    makeEngineEntry(appId, engine, syncState, perAppBaseUrl);
   }
 
   function stopEngineFor(appId: string): void {
@@ -791,14 +776,16 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     failOnWorkWithoutNotice(await syncEngineOf(entry));
   }
 
-  /** One sync of a channel's engine, with the app's shared entries. */
+  /** One sync of a channel's engine. */
   function syncEngineOf(
     entry: EngineEntry,
     options: Pick<SyncOptions, "maxRounds" | "downloadFiles"> = {},
   ): Promise<SyncResult> {
-    const signal = signalFor(entry);
-    const personal = () => entry.engine.sync({ signal, onRound: roundLogger(entry), ...options });
-    return entry.shared ? entry.shared.sync(personal, signal) : personal();
+    return entry.engine.sync({
+      signal: signalFor(entry),
+      onRound: roundLogger(entry),
+      ...options,
+    });
   }
 
   function failOnWorkWithoutNotice(result: SyncResult): void {
@@ -1256,8 +1243,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
             if (entry.tickTimer) scheduleTick(entry);
           }
           if (rowsOnly) {
-            const sharedInStep = entry.shared?.inStep ?? true;
-            if (r.complete && !entry.rowsWait && sharedInStep) rowsDone.add(entry.appId);
+            if (r.complete && !entry.rowsWait) rowsDone.add(entry.appId);
             // The files of the received rows are still owed.
             if (r.applied > 0) scheduleNudge(entry.appId);
             continue;
