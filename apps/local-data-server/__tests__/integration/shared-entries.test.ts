@@ -633,4 +633,43 @@ describe("an app on a computer", () => {
     expect(await listRefusedChanges(APP, callerOf(kim))).toEqual({ ok: true, value: [] });
     kim.cloud.setAccountApps("all");
   });
+
+  it("brings the entries of today to a member who gets the app back (ACCESS-997)", async () => {
+    const caller = callerOf(kim);
+    await syncNow(kim);
+    const added = await addSharedEntry(APP, "results", { id: "back", title: "5 points" }, caller);
+    expect(added).toMatchObject({ ok: true });
+    await online("sam").add("todos", { id: "back1", title: "Beets" });
+    await online("sam").add("todos", { id: "back2", title: "Bins" });
+    await syncNow(kim);
+    expect(titles(kim)).toEqual(expect.arrayContaining(["Beets", "Bins"]));
+    kim.cloud.setAccountApps([]);
+    await syncNow(kim);
+    expect(copyOf(kim)).toEqual([]);
+
+    const sams = online("sam");
+    await sams.change("todos", { id: "back1" }, { title: "Beans" });
+    await sams.remove("todos", { id: "back2" });
+    await sams.add("todos", { id: "back3", title: "Bulbs" });
+    kim.cloud.setAccountApps("all");
+    await syncNow(kim);
+    const now = await shows(kim);
+    expect(now).toEqual(expect.arrayContaining(["Beans", "Bulbs"]));
+    expect(now).not.toEqual(expect.arrayContaining(["Beets"]));
+    expect(now).not.toEqual(expect.arrayContaining(["Bins"]));
+
+    // The result is still the member's own.
+    const changed = await changeSharedEntry(
+      APP,
+      "results",
+      { id: "back" },
+      { title: "6 points" },
+      caller,
+    );
+    expect(changed).toMatchObject({ ok: true });
+    await syncNow(kim);
+    expect(await sams.list("results")).toMatchObject(
+      expect.arrayContaining([expect.objectContaining({ id: "back", title: "6 points" })]),
+    );
+  });
 });

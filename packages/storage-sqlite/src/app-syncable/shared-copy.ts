@@ -186,7 +186,7 @@ export function updateSharedCopy(
 }
 
 /**
- * Remove the copies of one app with their waiting and their refused changes.
+ * Remove the copies of all sets of one app with their waiting and their refused changes.
  * With `refusedTo`, the computer remembers that the cloud refused the app to
  * this person.
  */
@@ -201,6 +201,20 @@ export function removeSharedCopies(
       run(db, qb.deleteFrom(table).where("app_id", "=", appId).compile());
     }
     if (refusedTo) startSharedCopy(db, refusedTo, true);
+  });
+}
+
+/**
+ * End the copy of one set: its entries, its waiting and refused changes, and its
+ * record. The app's other sets stay as they are.
+ */
+export function endSharedCopy(db: RawDatabase, appId: string, setId: string): void {
+  whole(db, () => {
+    keepOnlyTables(db, appId, setId, []);
+    for (const table of [LOCAL_TABLES.appSharedCopies, LOCAL_TABLES.appSharedRefusals]) {
+      const query = qb.deleteFrom(table).where("app_id", "=", appId).where("set_id", "=", setId);
+      run(db, query.compile());
+    }
   });
 }
 
@@ -251,15 +265,22 @@ export function countSharedCopies(db: RawDatabase, appId: string): SharedCopyCou
   };
 }
 
-/** Remove the entries and the refused changes of every table but these. */
-export function keepOnlyTables(db: RawDatabase, appId: string, tables: readonly string[]): void {
+/** Remove the entries and the refused changes of one set from every table but these. */
+export function keepOnlyTables(
+  db: RawDatabase,
+  appId: string,
+  setId: string,
+  tables: readonly string[],
+): void {
   const kept = tables.map((table) => sharedCopyTableName(appId, table));
   for (const table of storedCopyTables(db, appId)) {
-    if (!kept.includes(table)) run(db, qb.deleteFrom(table).compile());
+    if (kept.includes(table)) continue;
+    run(db, qb.deleteFrom(table).where(COPY_SET_COLUMN, "=", setId).compile());
   }
   const refusals = qb
     .deleteFrom(LOCAL_TABLES.appSharedRefusals)
     .where("app_id", "=", appId)
+    .where("set_id", "=", setId)
     .$if(tables.length > 0, (query) => query.where("table_name", "not in", [...tables]));
   run(db, refusals.compile());
 }
