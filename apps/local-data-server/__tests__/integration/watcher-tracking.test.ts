@@ -19,7 +19,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { appendFileSync, renameSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  readdirSync,
+  renameSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import {
   chmod,
   mkdtemp,
@@ -1170,6 +1177,29 @@ it("stays up when a watched file vanishes before a store without links reads it"
     await n.cleanup();
   }
 });
+
+it.skipIf(process.platform === "win32")(
+  "leaves no watched file open when a store without links fails before it reads",
+  async () => {
+    const n = await node();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 20; i++) await writeFile(join(n.dir, `${i}.bin`), `bytes ${i}`);
+      Object.assign(n.objects, { putSymlink: undefined });
+      const putStream = vi
+        .spyOn(n.objects, "putStream")
+        .mockRejectedValue(new Error("the store is full"));
+      const openFiles = () => readdirSync("/dev/fd").length;
+      const before = openFiles();
+      await n.restart();
+      expect(putStream.mock.calls.length).toBeGreaterThanOrEqual(20);
+      await expect.poll(openFiles).toBeLessThan(before + 10);
+    } finally {
+      log.mockRestore();
+      await n.cleanup();
+    }
+  },
+);
 
 describe("files that the computer did not report", () => {
   const MINUTE = 60_000;
