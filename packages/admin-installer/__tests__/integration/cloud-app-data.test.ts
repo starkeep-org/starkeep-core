@@ -430,6 +430,89 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
     expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
   });
 
+  describe("name the data that they hold", () => {
+    const TABLES = [shared("todos", "everyone"), shared("results", "author")];
+    const setUp = (declared = TABLES) => install("league", [], false, declared);
+    /** The ID of each table, in the registry entry or in the record of kept data. */
+    const ids = async (registry = "app_syncable_namespaces") => {
+      const { rows } = await state.pg.query<{ json: string | null }>(
+        `SELECT shared_tables_json AS json FROM platform.${registry} WHERE app_id = 'league'`,
+      );
+      const listed = JSON.parse(rows[0]?.json ?? "[]") as { name: string; data?: string }[];
+      return Object.fromEntries(listed.map(({ name, data }) => [name, data]));
+    };
+    /** As an installer from before the IDs writes the entry. */
+    const withoutIds = async (registry = "app_syncable_namespaces") => {
+      const { rows } = await state.pg.query<{ json: string }>(
+        `SELECT shared_tables_json AS json FROM platform.${registry} WHERE app_id = 'league'`,
+      );
+      const old = (JSON.parse(rows[0]!.json) as object[]).map((t) => ({ ...t, data: undefined }));
+      const update = `UPDATE platform.${registry} SET shared_tables_json = $1 WHERE app_id = 'league'`;
+      await state.pg.query(update, [JSON.stringify(old)]);
+    };
+    const RANDOM = expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown;
+
+    it("by an ID that an update, a changed rule and a reinstall keep", async () => {
+      await setUp([TABLES[0]!]);
+      const first = await ids();
+      expect(first).toEqual({ todos: RANDOM });
+      await setUp([shared("todos", "author"), TABLES[1]!]);
+      const second = await ids();
+      expect(second).toEqual({ ...first, results: RANDOM });
+      expect(second.results).not.toBe(second.todos);
+      await uninstall("league");
+      expect(await ids("retained_app_data")).toEqual(second);
+      await setUp();
+      expect(await ids()).toEqual(second);
+    });
+
+    it("by another ID after the deletion of the data (APP-LIFE-1011)", async () => {
+      await setUp();
+      const before = await ids();
+      await uninstall("league");
+      await runAppDataDeleteDdl(opts, "league");
+      await setUp();
+      const after = await ids();
+      expect(after).toEqual({ todos: RANDOM, results: RANDOM });
+      expect(after.todos).not.toBe(before.todos);
+      expect(after.results).not.toBe(before.results);
+    });
+
+    it("by one fixed ID when they are from before the IDs", async () => {
+      await setUp();
+      await withoutIds();
+      await setUp();
+      expect(await ids()).toEqual({ todos: "first", results: "first" });
+      await uninstall("league");
+      await withoutIds("retained_app_data");
+      await setUp();
+      expect(await ids()).toEqual({ todos: "first", results: "first" });
+      await uninstall("league");
+      await runAppDataDeleteDdl(opts, "league");
+      await setUp();
+      expect(await ids()).toEqual({ todos: RANDOM, results: RANDOM });
+    });
+
+    it("by another ID also when the deletion stopped halfway", async () => {
+      await setUp();
+      const before = await ids();
+      await uninstall("league");
+      // The second table refuses to go, so its entries are still there.
+      await state.pg.exec(
+        `CREATE VIEW public.holds AS SELECT id FROM app_data.league___starkeep_set_todos`,
+      );
+      await expect(runAppDataDeleteDdl(opts, "league")).rejects.toThrow("depend");
+      await state.pg.exec(`DROP VIEW public.holds`);
+      expect((await tables()).filter((t) => t.includes("league___starkeep_set"))).toEqual([
+        "league___starkeep_set_todos",
+      ]);
+      await setUp();
+      const after = await ids();
+      expect(after.todos).not.toBe(before.todos);
+      expect(after.results).not.toBe(before.results);
+    });
+  });
+
   it("count before a deletion also when a version in between declared them no longer (APP-LIFE-642)", async () => {
     await install("league", [table("drafts")], false, [shared("todos", "everyone")]);
     await insert("league__drafts");
