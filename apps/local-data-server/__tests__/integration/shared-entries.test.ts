@@ -74,6 +74,8 @@ let kim: Computer;
 async function computerOf(personId: string, pullIntervalMs = 600_000): Promise<Computer> {
   const cloud = await startFakeCloud({ person: { id: personId }, sharedEntries: shared });
   cloud.installApp(MANIFEST);
+  // The computer renews such a token at each request, so a lost right counts at once.
+  cloud.pool.idTokenSeconds = 60;
   const server = await startLocalDataServer({
     config: { apiGatewayUrl: cloud.url, pullIntervalMs, pushDebounceMs: 50 },
   });
@@ -830,6 +832,58 @@ describe("the end of a computer's sign-in", () => {
     expectNothingOfOthers();
     await signIn();
     await eventually(async () => expect(await shows(ida)).toContain("Zucchini"));
+  });
+
+  it("keeps the copy of an account without common data until its sign-out (ACCESS-1205)", async () => {
+    const withGroups = (groups: string[]) =>
+      ida.cloud.pool.addUser(FAKE_CLOUD_ACCOUNT.email, FAKE_CLOUD_ACCOUNT.password, {
+        sub: "ida",
+        groups,
+      });
+    const people = { value: [{ name: "Ida" }, { name: "Kimberly Quist" }] };
+    const loginStatus = async () => {
+      const refreshToken = await adminPasswordSignIn(ida.cloud.cognitoEndpoint, FAKE_CLOUD_ACCOUNT);
+      return (await fetch(`${ida.server.url}/auth/login`, post({ refreshToken }))).status;
+    };
+    withGroups([]);
+    await addSharedEntry(APP, "todos", { id: "ida3", title: "Parsnips" }, callerOf(ida));
+    await online("kim").add("todos", { id: "later", title: "Quinces" });
+    await syncNow(ida);
+    expect(await errorOf(ida)).toContain("no common data");
+
+    // Nothing moves, and the computer still shows what it has.
+    const shown = await shows(ida);
+    expect(shown).toEqual(expect.arrayContaining(["Parsnips", "Zucchini"]));
+    expect(shown).not.toContain("Quinces");
+    expect(await listPeople(APP, callerOf(ida))).toMatchObject(people);
+    const inCloud = async () => (await online("kim").list("todos")).map(({ title }) => title);
+    expect(await inCloud()).not.toContain("Parsnips");
+
+    // The sign-out closes the copy, because one entry still waits. No sign-in opens it.
+    await signOut();
+    await expectClosed();
+    expect(await loginStatus()).toBe(403);
+    await expectClosed();
+    await restart();
+    await expectClosed();
+    expect(titles(ida)).toContain("Parsnips");
+
+    withGroups(["starkeep-users"]);
+    await signIn();
+    await eventually(async () => {
+      expect(await shows(ida)).toEqual(expect.arrayContaining(["Parsnips", "Quinces", "Zucchini"]));
+      expect(await inCloud()).toContain("Parsnips");
+    });
+
+    // Without a waiting entry, the sign-out leaves nothing of other people.
+    withGroups([]);
+    await syncNow(ida);
+    expect(await errorOf(ida)).toContain("no common data");
+    expect(await shows(ida)).toContain("Zucchini");
+    await signOut();
+    await expectClosed();
+    expectNothingOfOthers();
+    for (const id of ["ida3", "later"]) await online("kim").remove("todos", { id });
   });
 
   it("never comes from a renewal that failed", async () => {
