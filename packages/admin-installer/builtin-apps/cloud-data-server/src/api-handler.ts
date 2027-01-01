@@ -7729,6 +7729,15 @@ async function handleEvent(
           // connection the applier uses.
           byteCoverage: createDsqlByteCoverageStore(source.client, appId, subject.libraryId),
           onWalk,
+          // The cloud takes no common file from an account without common data.
+          // Such a file counts as held, so the answer never tells whether the
+          // cloud holds it (ACCESS-1225).
+          ...(subject.commonData
+            ? {}
+            : {
+                declinesBlobs: async (keys: readonly string[]) =>
+                  new Set(keys.filter((key) => key.startsWith(COMMON_DATA_KEY_PREFIX))),
+              }),
         });
       }
       const exchangeStartedAt = Date.now();

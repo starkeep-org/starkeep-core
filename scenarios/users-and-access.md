@@ -405,6 +405,26 @@ Scenario: [ACCESS-527] A member who loses common data keeps the chosen apps
 ```
 
 ```gherkin
+@mobile @cloud
+Scenario Outline: [ACCESS-1225] An app developer's app syncs its own data for a member who lost common data and learns nothing about the kept files
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > answers alike, whether or not the cloud holds a common file that a stored row names (ACCESS-1225)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > still asks for a missing file of the app's own (ACCESS-1225)"
+  # Coverage: partial. The tests ask the cloud's code, and no test asks a real cloud.
+  Given a member's account lost common data and may still use an app developer's app
+  And the cloud keeps the member's files
+  When <program> syncs the app's own data
+  Then the app's own rows and files sync
+  And the cloud's answer does not tell which common files the cloud holds
+
+  Examples:
+    | program                             |
+    | the app's offline copy in a browser |
+    | the app on the member's phone       |
+    | the app's own server                |
+```
+
+```gherkin
 @local @cloud
 Scenario: [ACCESS-528] A cloud operator who clears and ticks "Common data" of a member with all apps takes every app away and brings it back
   # Intent: confirmed
