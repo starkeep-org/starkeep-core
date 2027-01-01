@@ -39,9 +39,8 @@
 //
 // The edge answers 404 to an address of more than `ADDRESS_LENGTH_LIMIT`
 // characters and to one that holds a step up (`..`), on every way to the gateway
-// and before any other rule. `STEP_UP_SOURCE` holds both. The
-// build files share a function with the pages of public links, so they follow the
-// rule too.
+// and before any other rule. `STEP_UP_SOURCE` holds both. The build files share a
+// function with the pages of public links, so they follow the rule too.
 //
 // ## Rules on an own address
 //
@@ -291,8 +290,9 @@ function domainLiteral(domain: string): string {
  * ordinary requests get 503 too. Measured on a deployed cloud in December 2026,
  * in 120 waves of ten long addresses and one ordinary request: with addresses of
  * 8,119 characters and the rule below alone, 31 of 120 ordinary requests got
- * 503. With this limit none of 720 did, at up to twice the pace. The longest link that Drive
- * builds has 1,843 characters, and a limit of 1,000 would refuse it.
+ * 503. With this limit none of 720 did, in six such runs with ten or twenty long
+ * addresses to a wave. The longest link that Drive builds has 1,843 characters,
+ * and a limit of 1,000 would refuse it.
  */
 export const ADDRESS_LENGTH_LIMIT = 2000;
 
@@ -519,8 +519,9 @@ async function handler(event) {
  * The function asks the step-up rule first on every address, a build file's too,
  * because the pages of public links lead to the gateway.
  *
- * `built` scans for the folder's name alone. An expression that starts with
- * `.*` stopped at an address of 2,500 characters ("Regex match limit exceeded").
+ * `built` scans for the folder's name alone. CloudFront stopped an expression with
+ * `.*` at 2,500 characters ("Regex match limit exceeded"), not far above the
+ * longest address that passes.
  */
 export function appAssetHostFunctionCode(map: AddressMap, opts: EdgeFunctionOptions): string {
   return withoutIndentation(`${mapPrelude(map, opts)}
