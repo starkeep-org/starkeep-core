@@ -385,6 +385,8 @@ describe("the files of the member's library", () => {
     expect(out).toContain("As a principal with the tag starkeep:appId=todo, run:");
     expect(out).toContain(`clear-user-cloud-data.ts --user ${USER} --apps-only todo --yes`);
     expect(out).not.toContain("--apps-only huddle");
+    // The command finds nobody once the account is gone.
+    expect(out).toContain("Keep the account until no file is left");
     // The refusal of one app stops no other.
     expect(cloud.deleted).toEqual([`apps/huddle/${USER}/syncable/a`]);
   });

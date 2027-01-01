@@ -463,6 +463,27 @@ describe("the groups of a person whose account is gone", () => {
     expect(await withFiles()).toEqual([]);
   });
 
+  it("end the script with an error when the files of an app go at this moment", async () => {
+    await attach("olga", GARDEN);
+    // An app without a table of files may have groups, and stops nothing.
+    await cloud.database.query(
+      `INSERT INTO platform.app_groups (app_id, id, owner_user_id) VALUES ('entries-alone', $1, 'olga')`,
+      [GARDEN],
+    );
+    await cloud.database.query(DELETE_GROUPS_OF_ONE_PERSON, ["olga", Date.now()]);
+    const without = (table: RegExp) => ({
+      query: async (text: string, values?: unknown[]) => {
+        if (!table.test(text)) return client.query(text, values);
+        throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
+      },
+    });
+    const noFiles = without(/shared_files/);
+    await expect(removeFilesOfPersonsGroups(noFiles, "olga")).rejects.toThrow("does not exist");
+    // A cloud from before the groups has nothing to mark.
+    expect(await removeFilesOfPersonsGroups(without(/app_groups/), "olga")).toBe(0);
+    expect(await removeFilesOfPersonsGroups(client, "olga")).toBe(1);
+  });
+
   it("stay with their files when the last other person goes after the owner (ACCESS-1197)", async () => {
     await takeRight(TRIP, "rita");
     const file = await attach("will", TRIP);

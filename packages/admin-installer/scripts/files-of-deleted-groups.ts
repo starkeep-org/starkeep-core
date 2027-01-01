@@ -18,13 +18,20 @@ export interface Database {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
 }
 
-/** The groups that `statement` names, in the apps that have a table of files. */
+/**
+ * The groups that `statement` names, in the apps that have a table of files. A cloud
+ * from before the groups has none. Any other table that is missing stays an error,
+ * because the files of the next groups would otherwise stay without a word.
+ */
 async function groupsWithTable(database: Database, statement: string, personId: string) {
   const { rows: tables } = await database.query(
     `SELECT table_name FROM information_schema.tables WHERE table_schema = '${APP_DATA_SCHEMA}'`,
   );
   const known = new Set(tables.map((row) => String(row["table_name"])));
-  const { rows } = await database.query(statement, [personId]);
+  const { rows } = await database.query(statement, [personId]).catch((err: unknown) => {
+    if ((err as { code?: unknown }).code === "42P01") return { rows: [] };
+    throw err;
+  });
   return rows
     .map((row) => {
       const appId = String(row["app_id"]);
