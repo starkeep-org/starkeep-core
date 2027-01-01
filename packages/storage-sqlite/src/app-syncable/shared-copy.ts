@@ -1,7 +1,6 @@
 /**
- * The copy of an app's shared entries on a computer (STA-463): its tables, its
- * own record, and the changes that the cloud refused. No app has a copy yet,
- * because nothing calls this module until the browser keeps one (STA-675).
+ * The copy of an app's shared entries in a browser (STA-675): its tables, its
+ * own record, and the changes that the cloud refused.
  *
  * A copy belongs to one person and one set. Its random ID tells an answer for
  * this copy from one that was under way to an earlier copy.
@@ -368,6 +367,35 @@ export function dropSharedCopies(db: RawDatabase, appId: string): void {
     }
   });
   emptyLog(db);
+}
+
+/**
+ * The latest time in the copies of an app, of an entry or of a waiting change, or
+ * null without one. A clock that starts after it gives every change a later time.
+ */
+export function newestSharedTime(db: RawDatabase, appId: string): string | null {
+  const times = storedCopyTables(db, appId).flatMap((table) => {
+    const newest = qb
+      .selectFrom(table)
+      .select((eb) => eb.fn.max("updated_at").as("time"))
+      .compile();
+    const waiting = qb
+      .selectFrom(table)
+      .select(COPY_WAITING_COLUMN)
+      .where(COPY_WAITING_COLUMN, "is not", null)
+      .compile();
+    return [
+      ...runAll(db, newest).map((row) => row["time"]),
+      ...runAll(db, waiting).flatMap((row) => {
+        const { fields } = JSON.parse(String(row[COPY_WAITING_COLUMN])) as {
+          fields: Record<string, string>;
+        };
+        return Object.values(fields);
+      }),
+    ];
+  });
+  const found = times.filter((time): time is string => typeof time === "string").sort();
+  return found.at(-1) ?? null;
 }
 
 /** What the copies of an app hold, also after its uninstall. */

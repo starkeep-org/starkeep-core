@@ -27,6 +27,7 @@ export {
   SqliteAppSyncableNamespaceStore,
 } from "./app-syncable/namespace.js";
 export type { AppSyncableNamespace, AppSyncableTableInfo } from "./app-syncable/namespace.js";
+export { registerAppSyncableNamespace } from "./app-syncable/register.js";
 export { SqliteAppSyncableApplier } from "./app-syncable/apply.js";
 export {
   countSharedCopies,
@@ -35,12 +36,14 @@ export {
   emptyLog,
   endClosedCopies,
   listSharedRefusals,
+  newestSharedTime,
   removeSharedCopies,
   removeSharedRefusal,
   sharedCopyTableName,
   copiedTables,
   copyFor,
   sharedCopyAccess,
+  type SharedCopy,
   type SharedCopyAccess,
   type SharedCopyCounts,
   type SharedCopyOwner,
@@ -61,7 +64,6 @@ export {
   createAppSyncableTables,
   createReservedFileRecordsTable,
   appSyncableNamespaceTables,
-  registerAppSyncableNamespace,
   type AppSyncableDeclaration,
   type SyncableTableDeclaration,
 } from "./app-syncable/tables.js";

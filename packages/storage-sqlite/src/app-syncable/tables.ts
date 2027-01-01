@@ -9,15 +9,12 @@ import {
   syncableIndexName,
   type AppSyncableTableInfo,
   type DeclaredColumn,
+  type DeclaredSharedTable,
 } from "@starkeep/common-data-api";
 import { FIELD_HLCS_COLUMN, sqliteColumnType } from "@starkeep/protocol-primitives";
 import { compiler as k } from "../query-builder.js";
 import { tableColumns } from "../schema/bootstrap.js";
-import {
-  appSyncableTableName,
-  registerLaterFields,
-  upsertAppSyncableNamespace,
-} from "./namespace.js";
+import { appSyncableTableName, registerLaterFields } from "./namespace.js";
 
 /**
  * One syncable table as an app's manifest declares it: the structural shape of
@@ -34,6 +31,8 @@ export interface SyncableTableDeclaration {
 export interface AppSyncableDeclaration {
   readonly tables: readonly SyncableTableDeclaration[];
   readonly files?: boolean;
+  /** The tables that the users of the app keep together and of which this store holds a copy. */
+  readonly shared?: readonly DeclaredSharedTable[];
 }
 
 interface SyncableColumnDef {
@@ -293,29 +292,4 @@ export function appSyncableNamespaceTables(
     };
   });
   return syncable.files ? [...declared, FILE_RECORDS_TABLE_INFO] : declared;
-}
-
-/**
- * Create an app's syncable tables and register its namespace, from its
- * manifest's `appSpecificSyncable` block. Idempotent, so a node may run it on
- * every start.
- *
- * The desktop's local installer runs the same two halves as separate ledger
- * steps; a node that holds an app's private data without installing the app,
- * as Photos Mobile does, calls this once at bring-up. Both therefore create
- * identical tables.
- */
-export function registerAppSyncableNamespace(
-  db: RawDatabase,
-  appId: string,
-  syncable: AppSyncableDeclaration,
-): void {
-  createAppSyncableTables(db, appId, syncable.tables);
-  if (syncable.files) createReservedFileRecordsTable(db, appId);
-  upsertAppSyncableNamespace(
-    db,
-    appId,
-    appSyncableNamespaceTables(db, appId, syncable),
-    syncable.files === true,
-  );
 }
