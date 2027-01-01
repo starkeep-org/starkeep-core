@@ -29,6 +29,7 @@ import * as pulumi from "@pulumi/pulumi";
 import { buildCloudDataServerProgram } from "../src/builtin-programs/cloud-data-server-program";
 import type { CloudDataServerProgramContext } from "../src/builtin-programs/cloud-data-server-program";
 import {
+  ADDRESS_LENGTH_LIMIT,
   appAssetHostFunctionCode,
   edgeRouterFunctionCode,
   mainAddressOnlyFunctionCode,
@@ -445,7 +446,7 @@ describe("every way from the edge to the gateway", () => {
     return [defaultBehavior, ...orderedBehaviors].filter((b) => leads(b.targetOriginId));
   }
 
-  it("answers 404 to an address that holds a step up (ACCESS-1170)", async () => {
+  it("answers 404 to an address that holds a step up (ACCESS-1170) or is too long (ACCESS-1175)", async () => {
     const ways = waysToGateway();
     expect(ways).toContain(defaultBehavior);
     expect(ways).toContain(behaviorFor("/public-shares/*"));
@@ -455,7 +456,8 @@ describe("every way from the edge to the gateway", () => {
       const fn = created.find((r) => viewer?.functionArn === `arn:fake:${r.name}`);
       expect(fn, `${pattern} runs a function on each request`).toBeDefined();
       const handler = loadFunction(fn!.inputs.code as string);
-      for (const segment of [...STEP_UPS, ...STEP_UPS_BEHIND_A_BROKEN_LETTER]) {
+      const tooLong = "x".repeat(ADDRESS_LENGTH_LIMIT);
+      for (const segment of [...STEP_UPS, ...STEP_UPS_BEHIND_A_BROKEN_LETTER, tooLong]) {
         for (const inside of [
           `x/${segment}/x`,
           `x/file/${segment}`,

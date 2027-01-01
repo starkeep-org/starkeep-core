@@ -39,6 +39,8 @@ vi.mock("../src/lib/drive-client", () => mocks);
 
 import { cloudBaseUrl } from "../src/lib/cloud-address";
 import { DELETE, GET, linkFileName, PATCH, POST } from "../src/routes/public-links";
+import { PUBLIC_SHARE_TITLE_MAX } from "../../../packages/admin-installer/builtin-apps/cloud-data-server/src/public-shares";
+import { ADDRESS_LENGTH_LIMIT } from "../../../packages/admin-installer/src/builtin-programs/edge-functions";
 
 const SHARE_ID = "0b9c7c58-6a43-4b37-9f6e-0f5f1a7c2a11";
 
@@ -278,6 +280,14 @@ describe("linkFileName", () => {
     expect(linkFileName("a/b\\c")).toBe("a-b-c");
     expect(linkFileName("x?y#z")).toBe("x%3Fy%23z");
     expect(linkFileName("  ")).toBe("file");
+  });
+
+  it("keeps the longest link within what the cloud's edge takes (DRIVE-1171)", () => {
+    // No character takes more room in an address than one of these: nine for one of the title.
+    const title = "写".repeat(PUBLIC_SHARE_TITLE_MAX);
+    const path = `/public-shares/${"T".repeat(22)}/file/${linkFileName(title)}`;
+    expect(path).toHaveLength(1843);
+    expect(path.length).toBeLessThanOrEqual(ADDRESS_LENGTH_LIMIT);
   });
 
   it("writes a percent sign as a hyphen, so the link opens (DRIVE-1170)", () => {

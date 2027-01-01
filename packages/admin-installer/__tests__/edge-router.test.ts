@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  ADDRESS_LENGTH_LIMIT,
   ADDRESS_MAP_MARKER,
   FETCH_CONTEXT_HEADER,
   HOST_MODE_HEADER,
@@ -676,7 +677,8 @@ describe("an address that holds a step up", () => {
   });
 
   it("shares its answer with an address that is encoded over and over", async () => {
-    expect(ENCODED_OVER_AND_OVER.length).toBeGreaterThan(8000);
+    expect(ENCODED_OVER_AND_OVER.length).toBeGreaterThan(1950);
+    expect(ENCODED_OVER_AND_OVER.length).toBeLessThanOrEqual(ADDRESS_LENGTH_LIMIT);
     for (const fn of [router, mainOnly]) {
       const request = cfRequest(ENCODED_OVER_AND_OVER, { host: DOMAIN });
       expect(outcome(await fn({ request }))).toBe(404);
@@ -692,6 +694,32 @@ describe("an address that holds a step up", () => {
       if (outcome(await router({ request })) !== 404) passed.push(path);
     }
     expect(passed).toEqual([]);
+  });
+
+  it("gets the same answer as an address of more than 2,000 characters, whatever the query holds (ACCESS-1175)", async () => {
+    expect(ADDRESS_LENGTH_LIMIT).toBe(2000);
+    for (const { fn, host, at } of places) {
+      const fill = (length: number) => at("x".repeat(length - at("").length));
+      const query = { q: "x".repeat(3000) };
+      const longest = cfRequest(fill(2000), { host, query });
+      expect(await fn({ request: longest }), `${host}${at("")}`).toBe(longest);
+      const tooLong = await fn({ request: cfRequest(fill(2001), { host }) });
+      expect(outcome(tooLong), `${host}${at("")}`).toBe(404);
+      expect((tooLong as CfResponse).headers!["cache-control"]!.value).toBe("no-store");
+    }
+  });
+
+  it("is refused before a function works on the address in any other way", () => {
+    for (const code of [
+      edgeRouterFunctionCode(MAP, opts),
+      appAssetHostFunctionCode(MAP, opts),
+      mainAddressOnlyFunctionCode(opts),
+    ]) {
+      const handler = code.slice(code.indexOf("function handler(event)"));
+      const first = handler.indexOf("request.uri");
+      expect(handler.slice(first - "stepsUp(".length, first)).toBe("stepsUp(");
+      expect(code).toMatch(/function stepsUp\(s\) \{\s+if \(s\.length > 2000\) return true;/);
+    }
   });
 
   it("is found without work for each character, which CloudFront stops for a long name", () => {
