@@ -182,6 +182,32 @@ describe("a deleted task in a browser without a connection", () => {
     expect(await ids(kim, "comments", OTHER_TEAM)).toEqual(["of-other"]);
   });
 
+  it("leaves the cloud and another group alone when the person lost the group meanwhile", async () => {
+    const other = inCloud("kim", OTHER_TEAM);
+    await other.add("tasks", { id: "t1", title: "Paint" });
+    await other.add("comments", { id: "of-other", words: "Blue", task_id: "t1" });
+    const kim = await browserOf("kim");
+    await add(kim, "comments", { id: "waits", words: "Red", task_id: "t1" });
+    await remove(kim, "tasks", "t1");
+    expect(kim.shared!.waiting()).toBe(2);
+    entries.groups.set(app, [{ id: OTHER_TEAM, owner: "kim", people: [] }]);
+    await sync(kim);
+    expect(await ask(kim, "GET", `${TEAM}/db/comments`)).not.toMatchObject({ status: 200 });
+    for (const set of [OTHER_TEAM, "groups"]) {
+      expect([await ids(kim, "tasks", set), await ids(kim, "comments", set)]).toEqual([
+        ["t1"],
+        ["of-other"],
+      ]);
+    }
+    expect(kim.shared!.waiting()).toBe(0);
+
+    // The group comes back with what the cloud holds, and without the deletion.
+    kimCan("write");
+    await sync(kim);
+    expect(await ids(kim, "tasks")).toEqual(["t1"]);
+    expect(await ids(kim, "comments")).toEqual(["by-kim", "by-sam"]);
+  });
+
   it("takes no new comment", async () => {
     const kim = await browserOf("kim");
     await remove(kim, "tasks", "t1");

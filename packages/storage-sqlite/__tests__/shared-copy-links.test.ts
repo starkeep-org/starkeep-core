@@ -163,6 +163,21 @@ describe("the copy", () => {
     expect(rows[0]).toMatchObject({ id: "c3", mood: "glad" });
   });
 
+  it("asks the cloud about a table that an update has just marked, also behind its view", async () => {
+    installShared(db, [TASKS]);
+    openCopy(db, "anna");
+    installShared(db, [TASKS, COMMENTS]);
+    expect(views()).toHaveLength(1);
+    await expect(query("comments")).rejects.toThrow("not-loaded");
+    const withComment = { where: { id: { in: { table: "comments", select: "comments.id" } } } };
+    await expect(query("tasks", withComment)).rejects.toThrow("not-loaded");
+    expect(await ids("tasks")).toEqual(["t1", "t2"]);
+    await entries.deleteRow("tasks", { id: "t1" });
+    expect(await ids("tasks")).toEqual(["t2"]);
+    openCopy(db, "anna");
+    expect(await ids("comments")).toEqual(["c3", "c4", "c5"]);
+  });
+
   it("shows everything again after a version of the app without the declaration", async () => {
     await entries.deleteRow("tasks", { id: "t1" });
     installShared(db, [TASKS, { ...COMMENTS, belongsTo: undefined }, LINKS]);
