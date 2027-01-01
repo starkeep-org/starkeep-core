@@ -1,5 +1,5 @@
 /**
- * Reads and writes of the copy of an app's shared entries on a computer
+ * Reads and writes of the copy of an app's shared entries in a browser
  * (STA-463). A write judges by the same function as the cloud, and stores the
  * new values and which of them wait for the cloud's answer in one statement.
  */
@@ -150,7 +150,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
 
   /**
    * One write of the person. It takes a time after the entry's last change, so a
-   * computer with a slow clock loses to no change that the person has seen. When
+   * browser with a slow clock loses to no change that the person has seen. When
    * another process changes the entry between the read and the write, SQLite
    * refuses the write, and that process's waiting change stays.
    */

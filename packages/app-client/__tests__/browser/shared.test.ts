@@ -413,7 +413,7 @@ describe("what leaves the browser", () => {
     await inCloud(KIM, "add", "g1", { title: `Final ${run}` });
     shut(await readyPage());
     await until(async () => (await bytesOf(SAM)).includes(`Final ${run}`));
-    const [games, ...others] = LEAGUE_MANIFEST.infraRequirements.appSharedData.tables;
+    const { tables } = LEAGUE_MANIFEST.infraRequirements.appSharedData;
     const infraRequirements = {
       ...LEAGUE_MANIFEST.infraRequirements,
       appSpecificSyncable: {
@@ -424,7 +424,7 @@ describe("what leaves the browser", () => {
           },
         ],
       },
-      appSharedData: { tables: [{ ...games!, offline: false }, ...others] },
+      appSharedData: { tables: tables.map((table) => ({ ...table, offline: false })) },
     };
     shut(await readyPage({ manifest: { ...LEAGUE_MANIFEST, infraRequirements } }));
     await until(async () => !(await bytesOf(SAM)).includes(`Final ${run}`));
@@ -525,6 +525,35 @@ describe("the groups of a person", () => {
     expect(await tasksInCloud(trip, KIM)).toEqual([`${TRIP_TASK} ${run}`]);
     shut(copy);
     expect(await bytesOf(SAM)).not.toContain(TRIP_TASK);
+  });
+
+  it("cost one question for the session and one sync at an opening, however many there are", async () => {
+    await control("groups", {
+      groups: [trip, garden, newGroupId()].map((id) => ({ id, owner: SAM, people: [] })),
+    });
+    let asked = 0;
+    const counting: typeof fetch = (input, init) => {
+      if (String(input).includes("/api/session")) asked++;
+      return fetch(input, init);
+    };
+    /** What an opening sends: questions for the session, and syncs. */
+    const opening = async () => {
+      asked = 0;
+      const since = Date.now();
+      const copy = await readyPage({ fetch: counting });
+      await wait(1_500);
+      const groups = await listGroups(APP, { copy });
+      expect(groups.ok && groups.value).toHaveLength(3);
+      shut(copy);
+      const sent = (await requests(since)).map(({ path }) => path.replace(`/apps/${APP}/`, ""));
+      return { asked, sent };
+    };
+    // A new browser learns of the groups with its first exchange, and loads them with the second.
+    const exchange = "sync/exchange";
+    const first = await opening();
+    expect(first.asked).toBe(1);
+    expect(first.sent.filter((path) => path === exchange)).toHaveLength(2);
+    expect(await opening()).toEqual({ asked: 1, sent: [exchange] });
   });
 
   it("show several new groups after one sync in every tab", async () => {

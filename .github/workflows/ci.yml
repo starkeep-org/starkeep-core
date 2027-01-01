@@ -190,7 +190,7 @@ jobs:
         working-directory: specs/shared-copy
         env:
           QUICK: 1
-          PART: ${{ matrix.part }}/2
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
           TLA2TOOLS: ${{ runner.temp }}/tla2tools.jar
           SECONDS_PER_MODEL: 180
       - if: failure()
