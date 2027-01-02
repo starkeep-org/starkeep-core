@@ -165,7 +165,8 @@ export async function indexNews<DB>(
  * Give a table whose entries belong to others the index by which a deletion finds
  * them, for each of `fields`: the key of each entry, and whether it is deleted. The
  * primary key answers for the field that leads it, because DSQL keeps each column
- * of the table there.
+ * of the table there. The index also serves an app that declares one on the field
+ * alone. Without it, a deletion finds the same entries and costs more.
  */
 export async function indexLinks<DB>(
   db: Kysely<DB>,

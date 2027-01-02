@@ -880,12 +880,18 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
 
       await runAppUninstallDdl(opts, "league", "League", [], false);
       await runAppDataDeleteDdl(opts, "league");
-      // An index of the app on the same field goes, and one on more fields stays.
+      // The new index also serves an app that declares one on the field alone.
       const indexes = [{ columns: ["task_id"] }, { columns: ["task_id", "body"] }];
       await league(numbered, comments({ indexes, belongsTo: undefined }));
       expect(await links("comments")).toEqual(["(user_id, task_id)", "(user_id, task_id, body)"]);
       await league(numbered, comments({ indexes }));
       expect((await links("comments")).sort()).toEqual([found, "(user_id, task_id, body)"]);
+      // The next install builds none of them again.
+      const built = async () =>
+        (await state.pg.query(`SELECT indexrelid FROM pg_index ORDER BY 1`)).rows;
+      const before = await built();
+      await league(numbered, comments({ indexes }));
+      expect(await built()).toEqual(before);
     });
 
     it("keep the index of the numbers when their field also names an entry", async () => {
