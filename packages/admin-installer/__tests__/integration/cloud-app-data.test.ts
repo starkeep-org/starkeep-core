@@ -71,6 +71,8 @@ import {
   runAppInstallDdl,
   runAppUninstallDdl,
 } from "../../src/dsql-ddl";
+import { createHLCClock } from "@starkeep/protocol-primitives";
+import { DsqlSharedEntryApplier, loadGroupNamespace } from "../../../storage-aurora-dsql/src/index";
 import { CLOUD_MIGRATIONS } from "../../src/dsql-migrations";
 import { initializeCloudSchema } from "../../src/dsql-schema-init";
 import { appTablesRefusal, tablesOfApp } from "../../src/cloud-app-tables";
@@ -787,13 +789,17 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
         columns: [...table("tasks").columns, ...columns],
       }) as AppSharedTable;
     const numbered = tasks({ numberedBy: "number" }, column("number", "integer"));
-    const comments = (over: Partial<AppSharedTable> = {}) =>
+    const LINKS = ["task_id", "also_task_id"].map((field) => ({ table: "tasks", field }));
+    const comments = (
+      over: Partial<AppSharedTable> = {},
+      ...columns: ReturnType<typeof column>[]
+    ) =>
       ({
         ...shared("comments", "author"),
         in: "groups",
-        belongsTo: [{ table: "tasks", field: "task_id" }],
+        belongsTo: LINKS.slice(0, 1),
         ...over,
-        columns: [...table("comments").columns, column("task_id")],
+        columns: [...table("comments").columns, column("task_id"), ...columns],
       }) as AppSharedTable;
     const league = (...sharedTables: AppSharedTable[]) =>
       install("league", [], false, sharedTables);
@@ -846,24 +852,112 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
       expect(await declared()).toEqual({ tasks: undefined, comments: undefined });
     });
 
-    it("get one unique index for the numbers, and one for each field that no other index leads", async () => {
-      await league(numbered, comments());
-      await league(numbered, comments());
+    it("get one unique index for the numbers, and one for each link that holds the keys", async () => {
+      const relations = {
+        ...shared("relations", "everyone"),
+        indexes: [],
+        in: "groups",
+        belongsTo: ["from_id", "to_id"].map((field) => ({ table: "tasks", field })),
+        columns: ["from_id", "to_id"].map((name) => ({
+          ...column(name),
+          notNull: true,
+          primaryKey: true,
+        })),
+      } as AppSharedTable;
+      const links = async (name: string) =>
+        (await indexesOf(`league___starkeep_group_${name}`)).flatMap(
+          (d) => /\((?:user_id, )(?:task_id|from_id|to_id).*/.exec(d)?.[0] ?? [],
+        );
+      const found = "(user_id, task_id) INCLUDE (id, deleted_at)";
+      for (let n = 0; n < 2; n += 1) await league(numbered, comments(), relations);
       expect(await indexesOf(GROUP_TASKS)).toContain(numberIndex);
-      const link = (await indexesOf("league___starkeep_group_comments")).filter((i) =>
-        i.includes("task_id"),
-      );
-      expect(link).toHaveLength(1);
-      expect(link[0]).toContain("(user_id, task_id)");
+      expect(await links("comments")).toEqual([found]);
+      // The primary key leads to the entries by its first field.
+      expect((await links("relations")).sort()).toEqual([
+        "(user_id, from_id, to_id)",
+        "(user_id, to_id) INCLUDE (from_id, deleted_at)",
+      ]);
 
       await runAppUninstallDdl(opts, "league", "League", [], false);
       await runAppDataDeleteDdl(opts, "league");
-      await league(numbered, comments({ indexes: [{ columns: ["task_id", "body"] }] }));
-      const own = (await indexesOf("league___starkeep_group_comments")).filter((i) =>
-        i.includes("task_id"),
+      // An index of the app on the same field goes, and one on more fields stays.
+      const indexes = [{ columns: ["task_id"] }, { columns: ["task_id", "body"] }];
+      await league(numbered, comments({ indexes, belongsTo: undefined }));
+      expect(await links("comments")).toEqual(["(user_id, task_id)", "(user_id, task_id, body)"]);
+      await league(numbered, comments({ indexes }));
+      expect((await links("comments")).sort()).toEqual([found, "(user_id, task_id, body)"]);
+    });
+
+    it("keep the index of the numbers when their field also names an entry", async () => {
+      const both = { ...numbered, belongsTo: [{ table: "comments", field: "number" }] };
+      for (let n = 0; n < 2; n += 1) await league(both, comments({ belongsTo: undefined }));
+      expect(await indexesOf(GROUP_TASKS)).toContain(numberIndex);
+    });
+
+    it("find what belongs to a deleted entry without a look at the others", async () => {
+      await league(numbered, comments({ belongsTo: LINKS }, column("also_task_id")));
+      const comment = (prefix: string, count: number, task: string | null, also: string | null) =>
+        state.pg.query(
+          `INSERT INTO app_data.league___starkeep_group_comments
+             (user_id, id, task_id, also_task_id, updated_at, node_id, created_by)
+           SELECT 'g1', $1 || i, $3, $4, '0000000f4240:0000:old', 'old', 'anna'
+           FROM generate_series(1, $2::int) i`,
+          [prefix, count, task, also],
+        );
+      const at = "0000000f4240:0000:old";
+      await state.pg.query(
+        `INSERT INTO app_data.${GROUP_TASKS} (user_id, id, updated_at, node_id, created_by)
+         VALUES ('g1', 't1', $1, 'old', 'anna')`,
+        [at],
       );
-      expect(own).toHaveLength(1);
-      expect(own[0]).toContain("(user_id, task_id, body)");
+      await comment("other-", 300, "t2", "t2");
+      await comment("both-", 2, "t1", "t1");
+      await comment("also-", 3, null, "t1");
+      await state.pg.query("VACUUM ANALYZE");
+      await state.pg.exec("SET enable_seqscan = off; SET enable_bitmapscan = off");
+      const plans: string[] = [];
+      const client = {
+        async query(text: string, values: unknown[] = []) {
+          if (/_group_comments"/.test(text)) {
+            const { rows } = await state.pg.query(`EXPLAIN ${text}`, values);
+            plans.push(rows.map((row) => Object.values(row as object)[0]).join("\n"));
+          }
+          return state.pg.query<Record<string, unknown>>(text, values);
+        },
+        async end() {},
+      };
+      try {
+        await as("league", async () => {
+          const namespace = (await loadGroupNamespace(client, "league"))!;
+          const writer = { personId: "anna", mayWrite: true, mayDeleteAny: false };
+          const clock = createHLCClock({ nodeId: "cloud" });
+          await new DsqlSharedEntryApplier(client, namespace, "g1", writer, clock).apply({
+            appId: "league",
+            timestamp: { wallTime: 1, counter: 0, nodeId: "cloud" },
+            table: "tasks",
+            op: "delete",
+            where: { id: "t1" },
+          });
+        });
+      } finally {
+        await state.pg.exec("RESET enable_seqscan; RESET enable_bitmapscan");
+      }
+      const name = "league___starkeep_group_comments";
+      // The two questions, the entries, their deletion, and the newest time of the table.
+      expect(plans.map((plan) => /Index (?:Only )?Scan using "(.*?)"/.exec(plan)?.[0])).toEqual([
+        `Index Only Scan using "${name}$task_id$parts"`,
+        `Index Only Scan using "${name}$also_task_id$parts"`,
+        `Index Scan using "${name}$pk"`,
+        `Index Scan using "${name}$pk"`,
+        `Index Only Scan using "${name}$news"`,
+      ]);
+      const { rows } = await state.pg.query(
+        `SELECT id FROM app_data.${name} WHERE deleted_at IS NOT NULL ORDER BY id`,
+      );
+      expect(rows.map((row) => (row as { id: string }).id)).toEqual([
+        ...["also-1", "also-2", "also-3"],
+        ...["both-1", "both-2"],
+      ]);
     });
 
     it("refuse a number that another entry of the group has, and no entry without one", async () => {

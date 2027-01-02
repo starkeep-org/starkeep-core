@@ -221,16 +221,18 @@ describe("the entries that belong to a deleted one", () => {
     expect(left).toMatchObject([{ from_id: "t2", place: 2, to_id: "t3" }]);
   });
 
-  it("go all although many of them name the deleted one in both fields", async () => {
+  it.each([
+    [400, 450],
+    [450, 1_200],
+  ])("go all although %i of %i name the deleted one in both fields", async (both, all) => {
     await add(ANNA, "tasks", { id: "t1" });
-    const both = 400;
     await pg.query(
       `INSERT INTO ${stored("links")}
          (user_id, from_id, place, to_id, updated_at, node_id, created_by)
        SELECT $1, CASE WHEN i <= $2::int THEN 't1' ELSE 't2' END, i, 't1',
          '0000000f4240:0000:old', 'old', 'ben'
-       FROM generate_series(1, 450) i`,
-      [SET, both],
+       FROM generate_series(1, $3::int) i`,
+      [SET, both, all],
     );
     await remove(ANNA, "tasks", { id: "t1" });
     expect(await live("links", "place")).toEqual([]);

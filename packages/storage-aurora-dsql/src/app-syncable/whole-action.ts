@@ -20,7 +20,13 @@ import {
   type HLCClock,
 } from "@starkeep/protocol-primitives";
 import type { AppSyncableTableInfo } from "@starkeep/common-data-api";
-import { ParentDeleted, fieldHlcsToStore, fieldHlcsWith } from "@starkeep/storage-adapter";
+import {
+  ParentDeleted,
+  buildStoredRowsRead,
+  fieldHlcsToStore,
+  fieldHlcsWith,
+  storedRowKey,
+} from "@starkeep/storage-adapter";
 import { sql, type SqlBool } from "kysely";
 import type { PostgresCompiler } from "../query-builder.js";
 import { appSource, buildWatermarkRaises, writtenStamp } from "../node-watermarks.js";
@@ -69,7 +75,7 @@ export async function storeWholeAction(
   const after = { ...held, ...key, ...change.columns };
   if ((after["deleted_at"] ?? null) !== null) {
     // Also for an entry that arrives deleted. Its parts can arrive before it.
-    const parts = await readParts(qb, run, change, around.tables);
+    const parts = await findParts(qb, run, change, around.tables);
     if (parts.length > PARTS_AT_ONCE) {
       const some = parts.slice(0, PARTS_AT_ONCE);
       await deleteParts(qb, run, appId, some, around.clock);
@@ -77,7 +83,7 @@ export async function storeWholeAction(
     }
     const entry = await storeSharedEntry(qb, run, change);
     await deleteParts(qb, run, appId, parts, around.clock);
-    const files = await removeFiles(qb, run, appId, [{ table, row: after }, ...parts]);
+    const files = await removeFiles(qb, run, appId, [{ table, key }, ...parts]);
     return { entry, files };
   }
   for (const link of table.belongsTo ?? []) {
@@ -162,11 +168,17 @@ function isTakenNumber(error: unknown): boolean {
 /** An entry that goes with the one to which it belongs. */
 interface Part {
   readonly table: AppSyncableTableInfo;
-  readonly row: Row;
+  /** Its whole primary key, without the set. */
+  readonly key: Row;
 }
 
-/** What belongs to the entry and is not deleted, or the first ones above {@link PARTS_AT_ONCE}. */
-async function readParts(
+/**
+ * What belongs to the entry and is not deleted, or more than {@link PARTS_AT_ONCE}
+ * of it. Each question asks for keys alone, which the index of its link holds
+ * (`indexLinks` of the installer). Aurora DSQL answers a question for whole entries
+ * with a read of every entry of the set, unless the set is large.
+ */
+async function findParts(
   qb: PostgresCompiler,
   run: RunCompiled,
   { appId, table: { name, pkColumns }, key }: EntryToStore,
@@ -175,23 +187,28 @@ async function readParts(
   const id = key[pkColumns[0]!];
   const parts: Part[] = [];
   for (const table of tables) {
-    const fields = (table.belongsTo ?? []).filter((l) => l.table === name).map((l) => l.field);
-    for (const [i, field] of fields.entries()) {
-      const room = PARTS_AT_ONCE + 1 - parts.length;
-      if (room <= 0) return parts;
-      let query = qb
-        .selectFrom(sharedTableName(appId, table))
-        .selectAll()
-        .where(field, "=", id)
-        .where("deleted_at", "is", null);
-      // One entry can name the other one in two fields. It counts once, or the
-      // limit would cut off an entry that no query has found.
-      for (const earlier of fields.slice(0, i)) {
-        query = query.where((eb) => eb.or([eb(earlier, "is", null), eb(earlier, "!=", id)]));
+    const room = PARTS_AT_ONCE + 1 - parts.length;
+    if (room <= 0) break;
+    // One entry can name the other one in two fields, and it counts once. So each
+    // question has the whole room, or the limit would cut off an entry that no
+    // question has found.
+    const found = new Map<string, Part>();
+    for (const link of table.belongsTo ?? []) {
+      if (link.table !== name) continue;
+      const { rows } = await run(
+        qb
+          .selectFrom(sharedTableName(appId, table))
+          .select([...table.pkColumns])
+          .where(link.field, "=", id)
+          .where("deleted_at", "is", null)
+          .limit(room)
+          .compile(),
+      );
+      for (const row of rows) {
+        found.set(storedRowKey(appId, table.name, table.pkColumns, row), { table, key: row });
       }
-      const { rows } = await run(query.limit(room).compile());
-      parts.push(...rows.map((row) => ({ table, row })));
     }
+    parts.push(...found.values());
   }
   return parts;
 }
@@ -209,7 +226,7 @@ async function removeFiles(
 ): Promise<string[]> {
   const ids = deleted
     .filter(({ table }) => table.holdsFiles === true)
-    .map(({ table, row }) => String(row[table.pkColumns[0]!]));
+    .map(({ table, key }) => String(key[table.pkColumns[0]!]));
   if (ids.length === 0) return [];
   const { rows } = await run(
     qb
@@ -236,20 +253,24 @@ async function deleteParts(
   clock: HLCClock,
 ): Promise<void> {
   for (const table of new Set(parts.map((part) => part.table))) {
-    const gone = parts
-      .filter((part) => part.table === table)
-      .map(({ row }) => {
-        const time = clock.receive(deserializeHLC(String(row["updated_at"])));
-        const at = serializeHLC(time);
-        const entry = { timestamp: time, appId, table: table.name, op: "delete" } as const;
-        const hlcs = fieldHlcsToStore(
-          { ...entry, where: {}, row: { deleted_at: at, updated_at: at } },
-          table,
-          { own: true, stored: { columns: Object.keys(row), row } },
-        );
-        return { row, time, at, hlcs };
-      });
     const name = sharedTableName(appId, table);
+    const wanted = parts.filter((part) => part.table === table).map(({ key }) => key);
+    const { rows } = await run(buildStoredRowsRead(qb, name, table, wanted, "all"));
+    // Both reads belong to one transaction, which the database answers from one moment.
+    if (rows.length !== wanted.length) {
+      throw new Error(`two reads of ${name} in one transaction differ`);
+    }
+    const gone = rows.map((row) => {
+      const time = clock.receive(deserializeHLC(String(row["updated_at"])));
+      const at = serializeHLC(time);
+      const entry = { timestamp: time, appId, table: table.name, op: "delete" } as const;
+      const hlcs = fieldHlcsToStore(
+        { ...entry, where: {}, row: { deleted_at: at, updated_at: at } },
+        table,
+        { own: true, stored: { columns: Object.keys(row), row } },
+      );
+      return { row, time, at, hlcs };
+    });
     const keys = table.pkColumns.map((column) => {
       const { type } = table.columns.find((c) => c.name === column)!;
       const values = gone.map(({ row }) => row[column]);

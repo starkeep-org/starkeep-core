@@ -15,7 +15,9 @@
  * - The app's role locks a task with `FOR UPDATE`, also one that is not there.
  * - A comment and the deletion of its task at the same moment leave no comment.
  * - The app's role deletes entries with a key of one and of two fields in one statement,
- *   and finds them by each field without a look at every entry of the group.
+ *   and finds them by each field without a look at every entry of the group. In a group
+ *   of {@link OTHERS} entries in each table, the questions cost at most
+ *   {@link MOST_UNITS_OF_SEARCH} units and the deletion {@link MOST_UNITS_OF_DELETION}.
  * - One transaction deletes {@link PARTS_AT_ONCE} comments of nearly 16 KiB. When it does
  *   not, the step names the bytes, the time and the count that one transaction does hold.
  * - A deletion of thousands of comments ends well before the function's 30 seconds.
@@ -24,6 +26,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { eventually } from "@starkeep/e2e";
 import {
   addSharedEntry,
   changeSharedEntry,
@@ -54,9 +57,10 @@ import { PARTS_AT_ONCE } from "../../packages/storage-aurora-dsql/src/app-syncab
 import { createDsqlRegistry } from "../../packages/admin-installer/src/registry.js";
 import { measuresOf, stepsToTheEnd } from "./answer-size-steps.js";
 import { cloudAppTokens } from "./cloud-app-session.js";
-import { asAppRole, asInstaller, type Sql } from "./cloud-database.js";
+import { adminSql, asAppRole, asInstaller, type Sql } from "./cloud-database.js";
 import { REGION } from "./env.js";
 import { onTestCloud } from "./library-view-steps.js";
+import { unitsOfPlan } from "./plan-units.js";
 import { appCreds, meeting, membersOf, nameAccount, type Member } from "./shared-data-steps.js";
 
 const APP = "huddle";
@@ -72,6 +76,13 @@ const MANY_LONG_COMMENTS = 1_500;
 const SLOWEST_DELETION_MS = 15_000;
 /** The comments on another task, and the relations of other tasks, beside which the steps read the plan of a statement. */
 const OTHERS = 2_000;
+/**
+ * The four questions for what belongs to a task, one for each field that can name it.
+ * A read of every entry costs about 0.0008 units for each one.
+ */
+const MOST_UNITS_OF_SEARCH = 0.03;
+/** Every statement of that deletion on the two tables. It deletes two entries in each. */
+const MOST_UNITS_OF_DELETION = 0.25;
 /** The entries that a step stores or removes past the product in one transaction. */
 const ROWS_AT_ONCE = 100;
 /** How many comments fewer the next try holds, after a transaction that failed. */
@@ -91,8 +102,8 @@ export interface LinkedCloud {
   asRole<T>(work: (sql: Sql) => Promise<T>): Promise<T>;
   /** The numbered fields of Huddle's tasks, and the state of their indexes. */
   numbers(): Promise<{ fields: readonly string[]; indexes: { unique: boolean; valid: boolean }[] }>;
-  /** Refreshes what the planner knows, where no database does it by itself. */
-  afterPlanting?(): Promise<void>;
+  /** Lets the database count the entries of these tables at once, and not some seconds later. */
+  afterPlanting(tables: readonly string[]): Promise<void>;
   /** The memory in MB of `count` requests since a time. */
   memory(fromMs: number, count: number): Promise<number[]>;
 }
@@ -172,6 +183,20 @@ export const numberIndexes = (sql: Sql) =>
      WHERE n.nspname || '.' || c.relname = $1 AND x.relname LIKE $2`,
     [TASKS, `%${NUMBER_INDEX_SUFFIX}`],
   );
+
+/** How many of Huddle's three indexes for the entries of a deleted task are ready. */
+const readyLinkIndexes = async (sql: Sql) => {
+  const [row] = await sql<{ n: number }>(
+    `SELECT count(*)::int AS n
+     FROM pg_index i
+     JOIN pg_class c ON c.oid = i.indrelid
+     JOIN pg_class x ON x.oid = i.indexrelid
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname || '.' || c.relname = ANY($1) AND x.relname LIKE '%$parts' AND i.indisvalid`,
+    [[COMMENTS, RELATIONS]],
+  );
+  return row!.n;
+};
 
 export async function linkedEntrySteps(
   cloud: LinkedCloud,
@@ -257,6 +282,27 @@ export async function linkedEntrySteps(
     const seeks = new RegExp(`Index Cond: .*\\b${field}\\b`).test(plan);
     return seeks ? null : `a read of every entry of the group, not by ${field}:\n${plan}`;
   };
+  /** The units of these statements, which change nothing. Each is measured at its second run. */
+  const unitsOf = (ran: readonly Ran[]) =>
+    cloud.asRole(async (sql) => {
+      let units = 0;
+      const plans: string[] = [];
+      for (const { text, values } of ran) {
+        let plan = "";
+        for (let i = 0; i < 2; i += 1) {
+          await sql("BEGIN");
+          try {
+            const lines = await sql<Row>(`EXPLAIN (ANALYZE, VERBOSE) ${text}`, values);
+            plan = lines.map((line) => String(Object.values(line)[0])).join("\n");
+          } finally {
+            await sql("ROLLBACK");
+          }
+        }
+        plans.push(plan);
+        units += unitsOfPlan(plan);
+      }
+      return { units, plans: plans.join("\n\n") };
+    });
   const rowsIn = (group: string, table: string) =>
     cloud.asRole((sql) => sql<Row>(`SELECT * FROM ${table} WHERE user_id = $1`, [group]));
   const liveIn = async (group: string, table = COMMENTS) => {
@@ -332,6 +378,11 @@ export async function linkedEntrySteps(
       const { fields, indexes } = await cloud.numbers();
       assert.deepEqual(fields, ["number"]);
       assert.deepEqual(indexes, [{ unique: true, valid: true }]);
+    });
+
+    await run("the indexes for the entries of a deleted task are ready", async () => {
+      const ready = async () => assert.equal(await cloud.asRole(readyLinkIndexes), 3);
+      await eventually(ready, { timeoutMs: 5 * 60_000, intervalMs: 5_000 });
     });
 
     await run("two people who add tasks at the same moment get different numbers", async () => {
@@ -443,11 +494,29 @@ export async function linkedEntrySteps(
       // The database picks an index by what the table holds, and a few entries need none.
       await copies(group, "stays", [{ task_id: other, also_task_id: other, count: OTHERS }]);
       await manyRelations(group, OTHERS);
-      await cloud.afterPlanting?.();
+      const search = [
+        of("select", COMMENTS, "task_id"),
+        of("select", COMMENTS, "also_task_id"),
+        of("select", RELATIONS, "from_id"),
+        of("select", RELATIONS, "to_id"),
+      ];
       const problems: (string | null)[] = [];
+      const costs: string[] = [];
+      const measure = async (what: string, statements: readonly Ran[], most: number) => {
+        const { units, plans } = await unitsOf(statements);
+        costs.push(`${what}: ${units.toFixed(4)} units`);
+        problems.push(units <= most ? null : `${costs.at(-1)}, above ${most}:\n${plans}`);
+      };
+      // People's tables grow without a count of ours.
+      await measure("the search right after the entries came in", search, MOST_UNITS_OF_SEARCH);
+      await cloud.afterPlanting([COMMENTS, RELATIONS]);
+      await measure("the search", search, MOST_UNITS_OF_SEARCH);
+      const all = ran.filter(({ text }) => /_group_(comments|relations)"/.test(text));
+      await measure("the whole deletion", all, MOST_UNITS_OF_DELETION);
       for (const [verb, table, field] of [
         ["select", COMMENTS, "task_id"],
         ["select", COMMENTS, "also_task_id"],
+        ["select", RELATIONS, "from_id"],
         ["select", RELATIONS, "to_id"],
         ["update", COMMENTS, "id"],
         ["update", RELATIONS, "from_id"],
@@ -457,6 +526,7 @@ export async function linkedEntrySteps(
       await erase(group);
       const found = problems.filter((problem) => problem !== null);
       assert.equal(found.length, 0, found.join("\n"));
+      return costs.join(", ");
     });
 
     await run("a deletion finds each comment that names the task in two fields", async () => {
@@ -593,6 +663,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         } finally {
           await registry.close();
         }
+      },
+      async afterPlanting(tables) {
+        const admin = adminSql(config.auroraEndpoint!, REGION);
+        for (const table of tables) await admin(`ANALYZE ${table}`);
       },
       memory,
     };

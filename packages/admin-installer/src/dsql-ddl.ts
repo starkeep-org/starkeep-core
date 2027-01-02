@@ -55,8 +55,9 @@ import {
   appTableObjectName,
   cloudAppTablesFrom,
   createMissingIndexes,
-  indexNews,
   ensureNumberIndex,
+  indexLinks,
+  indexNews,
   quotedAppTable,
 } from "./cloud-app-tables";
 import { createDsqlPool, DSQL_CONNECT_TIMEOUT_MS } from "./dsql-pool";
@@ -674,6 +675,8 @@ export async function runAppInstallDdl(
         const shared = (table.entry?.registry ?? "tables_json") !== "tables_json";
         const declared = table.indexes.map((index) => [OWNER_COLUMN, ...index.columns]);
         if (shared) await indexNews(db, stored, pks, declared);
+        // Before the indexes of the app, which can name the field of a link alone.
+        await indexLinks(db, stored, pks, table.linkFields);
         await createMissingIndexes(db, stored, [
           ...(shared
             ? []
@@ -682,12 +685,6 @@ export async function runAppInstallDdl(
                 [OWNER_COLUMN, "node_id", "updated_at"],
               ]),
           ...declared,
-          // A deletion looks up what belongs to the entry.
-          ...table.linkFields
-            .filter(
-              (field) => ![pks, ...table.indexes.map((i) => i.columns)].some(([c]) => c === field),
-            )
-            .map((field) => [OWNER_COLUMN, field]),
         ]);
         await grantOwnTable(table.name);
       }
