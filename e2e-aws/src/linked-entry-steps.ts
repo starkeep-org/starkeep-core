@@ -81,8 +81,12 @@ const OTHERS = 2_000;
  * A read of every entry costs about 0.0008 units for each one.
  */
 const MOST_UNITS_OF_SEARCH = 0.03;
-/** Every statement of that deletion on the two tables. It deletes two entries in each. */
-const MOST_UNITS_OF_DELETION = 0.25;
+/**
+ * Every statement of that deletion on the two tables. It deletes two entries in each,
+ * and writes cost about 0.07 units for each entry, so 0.28 of a usual 0.33. A read of
+ * every entry of one table adds about 1.6.
+ */
+const MOST_UNITS_OF_DELETION = 0.4;
 /** The entries that a step stores or removes past the product in one transaction. */
 const ROWS_AT_ONCE = 100;
 /** How many comments fewer the next try holds, after a transaction that failed. */
