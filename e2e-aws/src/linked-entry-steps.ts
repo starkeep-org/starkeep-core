@@ -46,6 +46,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import {
   DsqlSharedEntryApplier,
+  isRetryableDsqlConflict,
   loadGroupNamespace,
   type DatabaseClient,
 } from "../../packages/storage-aurora-dsql/src/index.js";
@@ -56,10 +57,11 @@ import { cloudAppTokens } from "./cloud-app-session.js";
 import { asAppRole, asInstaller, type Sql } from "./cloud-database.js";
 import { REGION } from "./env.js";
 import { onTestCloud } from "./library-view-steps.js";
-import { appCreds, membersOf, nameAccount, type Member } from "./shared-data-steps.js";
+import { appCreds, meeting, membersOf, nameAccount, type Member } from "./shared-data-steps.js";
 
 const APP = "huddle";
 const PAIRS = 20;
+const MEETINGS = 6;
 /** The comments of ordinary length, and the longest ones, that one request deletes. */
 const MANY_COMMENTS = 5_000;
 const MANY_LONG_COMMENTS = 1_500;
@@ -68,7 +70,7 @@ const MANY_LONG_COMMENTS = 1_500;
  * a request (`docs/authoring-an-app.md`, "Limits on what your Lambda can return").
  */
 const SLOWEST_DELETION_MS = 15_000;
-/** The comments on another task, beside which the steps read the plan of a statement. */
+/** The comments on another task, and the relations of other tasks, beside which the steps read the plan of a statement. */
 const OTHERS = 2_000;
 /** The entries that a step stores or removes past the product in one transaction. */
 const ROWS_AT_ONCE = 100;
@@ -198,14 +200,23 @@ export async function linkedEntrySteps(
   const asSam = (
     group: string,
     write: { table: string; op: "insert" | "delete"; row?: Row; where?: Row },
-  ): Promise<{ ran: Ran[]; failure?: string }> =>
+    beforeFirstCommit: () => Promise<void> = async () => {},
+  ): Promise<{ ran: Ran[]; conflicts: number; failure?: string }> =>
     cloud.asRole(async (sql) => {
       const ran: Ran[] = [];
+      let [conflicts, first] = [0, true];
       const client: DatabaseClient = {
         async query(text, values) {
+          if (text === "COMMIT" && first) {
+            first = false;
+            await beforeFirstCommit();
+          }
           const at = now();
           try {
             return { rows: await sql(text, [...(values ?? [])]) };
+          } catch (err) {
+            if (text === "COMMIT" && isRetryableDsqlConflict(err)) conflicts += 1;
+            throw err;
           } finally {
             ran.push({ text, values: [...(values ?? [])], ms: since(at) });
           }
@@ -223,9 +234,9 @@ export async function linkedEntrySteps(
           timestamp: { wallTime: 1, counter: 0, nodeId: "e2e" },
           ...write,
         });
-        return { ran };
+        return { ran, conflicts };
       } catch (err) {
-        return { ran, failure: failureOf(err) };
+        return { ran, conflicts, failure: failureOf(err) };
       }
     });
   const statement = (ran: readonly Ran[], what: string, form: RegExp): Ran => {
@@ -280,6 +291,20 @@ export async function linkedEntrySteps(
       }
     });
   };
+  /** Copy the relation that names no task of the group, past the product. */
+  const manyRelations = (group: string, count: number) =>
+    cloud.asRole(async (sql) => {
+      const same = ["created_by", "updated_at", "node_id", "_starkeep_field_hlcs"].join(", ");
+      for (let from = 0; from < count; from += 2 * ROWS_AT_ONCE) {
+        await sql(
+          `INSERT INTO ${RELATIONS} (user_id, from_id, to_id, ${same})
+           SELECT user_id, $2 || n, $3 || n, ${same}
+           FROM ${RELATIONS}, generate_series(1, $4::int) AS n
+           WHERE user_id = $1 AND to_id = 'elsewhere'`,
+          [group, `from-${from}-`, `to-${from}-`, 2 * ROWS_AT_ONCE],
+        );
+      }
+    });
   /** Erase the comments of a group, past the product, or only so many of them. */
   const erase = (group: string, most = Infinity) =>
     cloud.asRole(async (sql) => {
@@ -355,6 +380,29 @@ export async function linkedEntrySteps(
       return `${first} of ${PAIRS} comments came before the deletion`;
     });
 
+    await run("a comment and a deletion that both read before either commits meet", async () => {
+      const group = await newGroup();
+      const ends: string[] = [];
+      for (let i = 0; i < MEETINGS; i += 1) {
+        const task_id = await newTask(group);
+        const row = { id: randomUUID(), words: "Meets", task_id, deleted_at: null };
+        const met = meeting(2);
+        const [comment, deletion] = await Promise.all([
+          asSam(group, { table: "comments", op: "insert", row }, met),
+          asSam(group, { table: "tasks", op: "delete", where: { id: task_id } }, met),
+        ]);
+        assert.equal(deletion.failure, undefined);
+        assert.equal(
+          comment.conflicts + deletion.conflicts,
+          1,
+          "the database let both commits land",
+        );
+        assert.equal(await liveIn(group), 0, "a comment stayed on a deleted task");
+        ends.push(comment.conflicts === 1 ? "deletion" : "comment");
+      }
+      return `first: ${ends.join(", ")}`;
+    });
+
     await run("one statement deletes entries with a key of one and of two fields", async () => {
       const group = await newGroup();
       const [task, other] = [await newTask(group), await newTask(group)];
@@ -394,6 +442,7 @@ export async function linkedEntrySteps(
         );
       // The database picks an index by what the table holds, and a few entries need none.
       await copies(group, "stays", [{ task_id: other, also_task_id: other, count: OTHERS }]);
+      await manyRelations(group, OTHERS);
       await cloud.afterPlanting?.();
       const problems: (string | null)[] = [];
       for (const [verb, table, field] of [
