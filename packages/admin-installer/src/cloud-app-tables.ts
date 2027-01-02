@@ -259,7 +259,8 @@ export async function ensureNumberIndex<DB>(
 /**
  * The fields of the app's tables that can hold no number twice, by the name of the
  * table in `app_data`. The index says so, and not the registry, because a version
- * of the app without the field leaves the index.
+ * of the app without the field leaves the index. Only a unique one counts, because
+ * the name of an app's own index on a field `number` ends alike.
  */
 export async function numberedFields<DB>(
   db: Kysely<DB>,
@@ -280,8 +281,8 @@ export async function numberedFields<DB>(
     JOIN pg_namespace n ON n.oid = c.relnamespace
     JOIN pg_attribute a ON a.attrelid = c.oid
     WHERE n.nspname = ${APP_DATA_SCHEMA} AND c.relname LIKE ${`${cloudAppTableName(appId, "")}%`}
-      AND x.relname LIKE ${`%${NUMBER_INDEX_SUFFIX}`} AND a.attname <> ${OWNER_COLUMN}
-      AND a.attnum > 0
+      AND i.indisunique AND x.relname LIKE ${`%${NUMBER_INDEX_SUFFIX}`}
+      AND a.attname <> ${OWNER_COLUMN} AND a.attnum > 0
   `.execute(db);
   const fields = new Map<string, string[]>();
   for (const { table, field, number, columns, keys } of rows) {

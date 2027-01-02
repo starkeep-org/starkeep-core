@@ -1027,6 +1027,16 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
       await league(tasks());
       expect(await problems(numbered)).toEqual(exists);
     });
+
+    it("take an index that the app declares on a field called number for no numbers of Starkeep", async () => {
+      const indexes = [{ columns: ["number"] }, { columns: ["body", "number"] }];
+      const plain = tasks({ indexes }, column("number", "integer"));
+      await league(plain);
+      expect(await problems(plain)).toEqual([]);
+      expect(await problems(numbered)).toEqual([
+        'League cannot name "number" in "tasks" for the numbers of Starkeep, because the field exists already and can hold one number twice. Add a new field instead.',
+      ]);
+    });
   });
 
   describe("with files", () => {
