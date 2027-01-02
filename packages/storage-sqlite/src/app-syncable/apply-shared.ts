@@ -22,6 +22,7 @@ import {
   type AppSyncableWriteConditions,
 } from "@starkeep/common-data-api";
 import {
+  ParentDeleted,
   buildStoredRowRead,
   fieldHlcsToStore,
   hlcOfEachField,
@@ -41,6 +42,7 @@ import {
 import { compiler as qb, setsReadCompiler } from "../query-builder.js";
 import { runSqliteAppQuery } from "./apply.js";
 import {
+  belongsToDeleted,
   copiedTables,
   groupsInCopy,
   loadedGroups,
@@ -48,6 +50,7 @@ import {
   run,
   runAll,
   sharedCopyAccess,
+  sharedCopyReadName,
   sharedCopyTableName,
   whole,
   type SharedCopyAccess,
@@ -168,7 +171,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     const writer = this.openCopy(entry.appId, entry.table);
     const table = copiedTables(this.db, entry.appId).find(({ name }) => name === entry.table)!;
     const key = sharedEntryKey(entry, table);
-    const values = sharedEntryValues(entry, key);
+    const values = sharedEntryValues(entry, key, table);
     // SQLite takes `Title` for `title`, and the cloud does not.
     const unknown = Object.keys(values).find((n) => !table.columns.some((c) => c.name === n));
     if (unknown !== undefined) throw new Error(`"${unknown}" is not a column of "${table.name}"`);
@@ -179,6 +182,11 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     const { op } = entry;
     const skipped = judgeSharedWrite(table, { op, key, values, conditions }, writer, stored);
     if (skipped !== null) return { changes: 0, skipped };
+    const after: Record<string, unknown> = { ...held, ...key, ...values };
+    const lives = op !== "delete" && (after["deleted_at"] ?? null) === null;
+    if (lives && belongsToDeleted(this.db, entry.appId, this.setId, table, after)) {
+      throw new ParentDeleted();
+    }
 
     const time = held
       ? this.clock.receive(deserializeHLC(held["updated_at"] as string))
@@ -255,7 +263,7 @@ async function runSharedQuery(
         if (!setIds.every((id) => readSharedCopy(db, appId, id)?.loaded.includes(name))) {
           throw new SharedCopyClosedError("not-loaded", name);
         }
-        return sharedCopyTableName(appId, name);
+        return sharedCopyReadName(appId, name, tables);
       },
       columnsOf: (name) => tables.find((t) => t.name === name)?.columns,
       compiler: setsReadCompiler(setIds),

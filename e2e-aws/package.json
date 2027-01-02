@@ -16,6 +16,7 @@
     "shared-data-steps": "tsx src/shared-data-steps.ts",
     "group-steps": "tsx src/group-steps.ts",
     "news-steps": "tsx src/news-steps.ts",
+    "linked-entry-steps": "tsx src/linked-entry-steps.ts",
     "file-steps": "tsx src/file-steps.ts",
     "answer-size-steps": "tsx src/answer-size-steps.ts",
     "typecheck": "tsc --noEmit",

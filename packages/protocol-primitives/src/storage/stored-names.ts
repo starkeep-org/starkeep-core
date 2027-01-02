@@ -77,6 +77,12 @@ export function sharedTableStoredAs(table: string, belongsTo?: "groups"): string
  */
 export const FIELD_HLCS_COLUMN = "_starkeep_field_hlcs";
 
+/**
+ * How the name of each unique index ends that keeps the numbers of a shared table
+ * apart. A write learns from this name that its number was taken.
+ */
+export const NUMBER_INDEX_SUFFIX = "$number";
+
 /** The column of a shared table's copy in a browser that names the set. The key starts with it. */
 export const COPY_SET_COLUMN = "_starkeep_set_id";
 

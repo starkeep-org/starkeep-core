@@ -725,6 +725,76 @@ An update cannot turn
 a table with groups into a table of all users, or the reverse. When the app goes
 and its data stays, the groups and their people stay, too.
 
+#### Entries that belong together, and numbers (cloud target only)
+
+A comment belongs to its task. Declare this, and **one call finishes the whole
+action**: deleting the task also deletes its comments, whoever added them.
+
+```json
+"protocolMinVersion": "1.12.0",
+"infraRequirements": {
+  "appSharedData": {
+    "tables": [
+      { "name": "tasks", "in": "groups", "changeBy": "everyone", "numberedBy": "number",
+        "columns": [ { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
+                     { "name": "number", "type": "integer" }, … ] },
+      { "name": "comments", "in": "groups", "changeBy": "author",
+        "belongsTo": [ { "table": "tasks", "field": "task_id" } ], "columns": [ … ] },
+      { "name": "attachments", "in": "groups", "changeBy": "everyone", "holdsFiles": true,
+        "belongsTo": [ { "table": "tasks", "field": "task_id" } ], "columns": [ … ] }
+    ],
+    "files": "groups"
+  }
+}
+```
+
+| Key          | What Starkeep does                                                                                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `belongsTo`  | Deletes the entry together with the one whose key stands in `field`. An entry can name several others, such as a relation between two tasks. |
+| `numberedBy` | Gives each new entry the next number of its group, or of all users, in this field.                                                           |
+| `holdsFiles` | Removes the file whose ID is the entry's key, when the entry goes. Only for a table with groups.                                             |
+
+`belongsTo` and `numberedBy` also work in a table of all users. The two tables of a
+`belongsTo` hold the same kind of entries, and the other table belongs to no third
+one. Its key is one field. With `"offline": true` on the table with `belongsTo`, the
+other table needs it too.
+
+- **Delete the task alone.** Send no call for the comments and the files. A person who
+  may delete the task needs no right to delete each comment.
+- **A task with more than 250 comments goes in several steps,** and the task itself goes
+  last. Until then, other people see it with fewer comments. When the call fails on the
+  way, send the same deletion again, and it goes on with the rest. A browser's copy does
+  this by itself at the next sync.
+- **Expect the reason `parent-deleted`,** a 409, for a new comment on a deleted task, and
+  for a comment that moves to one. Keep the person's text on the page.
+- **A comment whose task is not there counts as early,** not as wrong. Starkeep stores
+  it, because a browser can send a comment before its task. To show no such comment, read
+  the comments of one task, or join the tasks.
+- **A task that comes back comes back alone.** Adding a deleted task again restores no
+  comment and no file.
+- **The database keeps the values of a deleted entry.** A deletion hides an entry for
+  everybody, and erases nothing.
+- **Leave the number to Starkeep.** A number in a call counts for nothing. A number never
+  changes, and no other entry gets it later, also after a deletion. Gaps are possible, so
+  show a number as a name and not as a count. A task from before the declaration gets its
+  number with its next change. In a browser's copy, the number arrives with the sync. Your
+  app's server reads the entry again to learn it, because the answer of a call names none.
+- **Store the attachment after `keepSharedFile`,** with the file's ID as its key. Delete
+  the attachment to remove the file. `removeSharedFile` stays for a file that no entry
+  names, such as one whose attachment was refused.
+- **Give each file one entry.** The file goes with the first entry that holds it, also when
+  an entry of another table names the same file. Upload the file again for a second entry.
+
+In a browser's copy, a deleted task hides its comments at once. When the cloud refuses
+the deletion, the task and its comments show again. A new task has `null` in its number
+until the first sync, so show a word such as "New" there. `listRefusedChanges` names a
+comment that came too late with the code `parent-deleted`.
+
+An update can add and remove `belongsTo` and `holdsFiles`, and the install dialog then
+asks again. An update can declare `numberedBy` only for a field that is new in the same
+update, and every later version keeps it. `createFakeSharedData` of the test kit follows
+`belongsTo` and `numberedBy`.
+
 #### Files that belong to groups (cloud target only)
 
 An app whose groups keep files, such as the attachments of a private project, sets
@@ -938,6 +1008,8 @@ and the message names the table and the field:
 | A required field that is left out, also in a step back               | Keep the field, because the table refuses rows without it.         |
 | A table that moves between `appSpecificSyncable` and `appSharedData` | Add a new table.                                                   |
 | A shared table that gets or loses `"in": "groups"`                   | Add a new table.                                                   |
+| `"numberedBy"` for a field that exists already                       | Add a new field for the number.                                    |
+| A field of `"numberedBy"` that the app wants to fill itself          | Keep the declaration, and add a new field.                         |
 
 The rules hold for the tables of `appSharedData` too.
 
@@ -2019,7 +2091,8 @@ data.onEntries(() => render());
   deletes the list with the copy. The code `after-deletion`
   says that somebody deleted something before the change. For a changed entry, this is
   mostly the entry itself. The code can also come for a new entry that belongs to
-  something deleted, so do not write that the new entry was deleted.
+  something deleted, so do not write that the new entry was deleted. The code
+  `parent-deleted` comes for an entry whose table declares `belongsTo`.
 - A copy syncs at the opening, two seconds after a change and when the person returns
   to a tab. An app that keeps shared entries alone sends nothing else, so an open page
   shows another person's change at the next return. `data.sync()` runs a sync for a

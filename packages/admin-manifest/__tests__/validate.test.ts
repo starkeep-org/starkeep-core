@@ -1838,6 +1838,176 @@ describe("app shared data", () => {
     ]);
   });
 
+  const tasks = {
+    name: "tasks",
+    in: "groups",
+    changeBy: "everyone",
+    numberedBy: "number",
+    columns: [
+      { name: "id", type: "text", primaryKey: true, notNull: true },
+      { name: "number", type: "integer" },
+    ],
+  };
+  const comments = {
+    name: "comments",
+    in: "groups",
+    changeBy: "author",
+    belongsTo: [{ table: "tasks", field: "task_id" }],
+    columns: [
+      { name: "id", type: "text", primaryKey: true, notNull: true },
+      { name: "task_id", type: "text", notNull: true },
+      { name: "points", type: "integer" },
+    ],
+  };
+  const linkedNow = { protocolMinVersion: "1.12.0" };
+
+  it("accepts entries that belong to another table, and numbered entries", () => {
+    const relations = {
+      name: "relations",
+      in: "groups",
+      changeBy: "everyone",
+      belongsTo: [
+        { table: "tasks", field: "from_task" },
+        { table: "tasks", field: "to_task" },
+      ],
+      columns: [
+        { name: "from_task", type: "text", primaryKey: true, notNull: true },
+        { name: "to_task", type: "text", primaryKey: true, notNull: true },
+      ],
+    };
+    const raw = withShared({ tables: [comments, tasks, relations] }, linkedNow);
+    expect(errorsOf(raw)).toEqual([]);
+    const { tables } = validateManifest(raw).manifest!.infraRequirements.appSharedData!;
+    expect(tables.map((t) => [t.belongsTo?.length, t.numberedBy])).toEqual([
+      [1, undefined],
+      [undefined, "number"],
+      [2, undefined],
+    ]);
+  });
+
+  it("refuses a declaration about belonging entries or numbers that breaks a rule, naming the table (APP-LIFE-1292)", () => {
+    const at = "infraRequirements.appSharedData.tables";
+    const to = (table: string, field = "task_id") => ({ belongsTo: [{ table, field }] });
+    const column = (over: object) => [tasks.columns[0], { ...tasks.columns[1], ...over }];
+    const twoKeys = {
+      ...tasks,
+      columns: [...tasks.columns, { name: "list", type: "text", primaryKey: true, notNull: true }],
+    };
+    const rows: Array<[string, object[], string]> = [
+      [
+        "a table that the manifest lacks",
+        [tasks, { ...comments, ...to("lists") }],
+        `${at}["comments"]: belongsTo "lists": appSharedData has no such table`,
+      ],
+      [
+        "a personal table",
+        [tasks, { ...comments, ...to("drafts") }],
+        `${at}["comments"]: belongsTo "drafts": appSharedData has no such table`,
+      ],
+      [
+        "the table itself",
+        [{ ...comments, ...to("comments") }],
+        `${at}["comments"]: belongsTo "comments": an entry cannot belong to its own table`,
+      ],
+      [
+        "a table of another kind",
+        [{ ...tasks, in: undefined }, comments],
+        `${at}["comments"]: belongsTo "tasks": one table holds entries of groups and the other entries of all users`,
+      ],
+      [
+        "a table that belongs to a third one",
+        [tasks, comments, { ...comments, name: "reactions", ...to("comments") }],
+        `${at}["reactions"]: belongsTo "comments": this table belongs to another one`,
+      ],
+      [
+        "a table whose key has several columns",
+        [twoKeys, comments],
+        `${at}["comments"]: belongsTo "tasks": its key has 2 columns`,
+      ],
+      [
+        "a field that is missing",
+        [tasks, { ...comments, ...to("tasks", "task") }],
+        `${at}["comments"]: belongsTo "tasks": the table has no field "task"`,
+      ],
+      [
+        "a field of another type than the key",
+        [tasks, { ...comments, ...to("tasks", "points") }],
+        `${at}["comments"]: belongsTo "tasks": the field "points" has the type integer, and the key "id" has the type text`,
+      ],
+      [
+        "one field for two entries",
+        [tasks, { ...comments, belongsTo: [...comments.belongsTo, ...comments.belongsTo] }],
+        `${at}["comments"]: belongsTo "tasks": another line of belongsTo names the field "task_id" already`,
+      ],
+      [
+        "a browser's copy without the other table",
+        [tasks, { ...comments, offline: true }],
+        `${at}["comments"]: belongsTo "tasks": browsers keep a copy of this table, so "tasks" needs "offline": true as well`,
+      ],
+      [
+        "files in a table of all users",
+        [{ ...tasks, in: undefined, holdsFiles: true }],
+        `${at}["tasks"]: holdsFiles: only a table with "in": "groups" can hold files`,
+      ],
+      [
+        "files of an app whose groups keep none",
+        [{ ...tasks, holdsFiles: true }],
+        `${at}["tasks"]: holdsFiles: appSharedData.files needs "groups"`,
+      ],
+      [
+        "a number in no field",
+        [{ ...tasks, numberedBy: "nr" }],
+        `${at}["tasks"]: numberedBy "nr": the table has no such field`,
+      ],
+      [
+        "a number that is no whole number",
+        [{ ...tasks, columns: column({ type: "real" }) }],
+        `${at}["tasks"]: numberedBy "number": the field needs the type integer`,
+      ],
+      [
+        "a number in the key",
+        [{ ...tasks, columns: column({ primaryKey: true, notNull: true }) }],
+        `${at}["tasks"]: numberedBy "number": the field cannot be part of the key`,
+      ],
+      [
+        "a number that is required",
+        [{ ...tasks, columns: column({ notNull: true }) }],
+        `${at}["tasks"]: numberedBy "number": leave out "notNull"`,
+      ],
+    ];
+    for (const [what, tables, message] of rows) {
+      const offline = tables.some((table) => "offline" in table) && { offline: { replica: true } };
+      const errors = errorsOf(withShared({ tables }, linkedNow, { ...offline }));
+      expect(errors, what).toHaveLength(1);
+      expect(errors[0], what).toContain(message);
+    }
+    const holding = { ...tasks, numberedBy: undefined, holdsFiles: true };
+    const keys = [
+      [{ name: "id", type: "integer", primaryKey: true, notNull: true }],
+      twoKeys.columns,
+    ];
+    for (const columns of keys) {
+      const raw = { files: "groups", tables: [{ ...holding, columns }] };
+      expect(errorsOf(withShared(raw, linkedNow))).toEqual([
+        expect.stringContaining(
+          `${at}["tasks"]: holdsFiles: the key needs to be one field of the type text`,
+        ),
+      ]);
+    }
+    const old = { protocolMinVersion: "1.11.0" };
+    expect(errorsOf(withShared({ files: "groups", tables: [holding] }, old))[0]).toContain(
+      `${at}["tasks"].holdsFiles needs protocolMinVersion "1.12.0"`,
+    );
+    expect(errorsOf(withShared({ tables: [tasks, comments] }, old))[0]).toContain(
+      `${at}["tasks"].numberedBy needs protocolMinVersion "1.12.0" or later (got "1.11.0")`,
+    );
+    expect(
+      errorsOf(withShared({ tables: [{ ...tasks, numberedBy: undefined }, comments] }, old))[0],
+    ).toContain(`${at}["comments"].belongsTo needs protocolMinVersion "1.12.0"`);
+    const none = withShared({ tables: [tasks, { ...comments, belongsTo: [] }] }, linkedNow);
+    expect(errorsOf(none)).toHaveLength(1);
+  });
+
   it("refuses a table with groups that breaks a rule, naming the table (APP-LIFE-639)", () => {
     const at = "infraRequirements.appSharedData.tables";
     const now = { protocolMinVersion: "1.9.0" };

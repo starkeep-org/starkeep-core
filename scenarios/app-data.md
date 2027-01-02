@@ -1688,6 +1688,226 @@ Scenario: [APP-DATA-955] A cloud operator finds the entries of a deleted group i
   Then the cloud holds no task of "Diary"
 ```
 
+### One action of a member and the entries that belong together
+
+One action of a member can concern several entries. An app therefore declares in its manifest which entries of a shared table belong to an entry of another table, such as comments to a task, and which table holds the files of a group. It can also name a field in which Starkeep numbers the entries. Starkeep then finishes the action when it stores the one change that the member made. A deletion marks an entry as deleted, for an entry that goes along too. The database keeps the values until somebody deletes the app's data (APP-LIFE-642, APP-LIFE-963). The examples use the todo app of section "Groups in app shared data". Its comments and attachments belong to tasks, each attachment holds a file, and Starkeep numbers the tasks.
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1280] A member who deletes a task also deletes the comments of other people on it
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > takes the comments of other people along (APP-DATA-1280)"
+  # Note: The rule "author" still keeps the member from changing or deleting such a comment alone (APP-DATA-942).
+  Given another person wrote a comment on a task of a team
+  And a member who can write in the team does not own it
+  When the member deletes the task
+  Then the app finds neither the task nor the comment in the team
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1281] A member learns that a comment came too late for a deleted task
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-action-exchange.test.ts › "a sync > refuses a comment that came too late, and brings no entry back (APP-DATA-1281)"
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a sync of a browser > tells the author of a comment that came too late (APP-DATA-1281)"
+  # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "names a comment that came too late for its deleted entry, also at a later sign-out (ACCESS-243, APP-DATA-1281)"
+  Given a member wrote a comment on a task in a browser without a connection
+  And another person in the team deleted the task
+  When the member's browser connects
+  Then the app finds the comment in the member's list of refused changes, with the reason that the task was deleted
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1282] Tasks that two people add without a connection get different numbers
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-action-exchange.test.ts › "a sync > answers a new task with its number (APP-DATA-1282)"
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a sync of a browser > brings each of two new tasks a number of its own (APP-DATA-1282)"
+  Given two people each added a task to one team in a browser without a connection
+  When both browsers have connected once
+  Then each of the two tasks has a number, and the numbers differ
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1283] An app developer's app gets a refusal for a comment on a deleted task
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > refuses a person who %s (APP-DATA-1283)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > gives the app's server the reason (APP-DATA-1283)"
+  Given the app acts for a person who can write in a group
+  And another person deleted a task of the group, on which the person had written a comment
+  When the app <attempt>
+  Then the app receives a conflict with the code "parent-deleted"
+  And nobody in the group finds a comment on the task
+
+  Examples:
+    | attempt                                          |
+    | adds a new comment on the task                   |
+    | adds the person's earlier comment again          |
+    | moves a comment from another task to this task   |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1284] An app developer's app keeps a comment that reaches the cloud before its task
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-action-exchange.test.ts › "a sync > keeps a comment that arrives before its task (APP-DATA-1284)"
+  # Note: A browser sends waiting changes by the time of their last edit, so a task that the person edited again can arrive after its comment.
+  Given a person added a task without a connection, wrote a comment on it, and then changed the task's title
+  When the browser connects, and the comment arrives before the task
+  Then everybody in the group finds the task with its new title and the comment
+  And the person's list of refused changes stays empty
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1285] A member finds a task with its comments again after the cloud refused the deletion
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a deleted task in a browser without a connection > shows again with every comment after the cloud refused the deletion (APP-DATA-1285)"
+  Given a member deleted a task with comments of several people in a browser without a connection
+  And the team's owner meanwhile set the member to reading alone
+  When the member's browser connects
+  Then the member sees the task with every comment again
+  And the app finds the deletion in the member's list of refused changes
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1286] A member without a connection no longer sees the comments of a task that the member deleted
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a deleted task in a browser without a connection > hides its comments and counts as one waiting change (APP-DATA-1286)"
+  # Test: packages/storage-sqlite/__tests__/shared-copy-links.test.ts › "a deletion in the copy > hides what belongs to the entry, as one waiting change (APP-DATA-1286)"
+  Given a member's browser has no connection and holds a task with comments of several people
+  When the member deletes the task
+  Then the app finds neither the task nor any of its comments in the browser
+  And the app's count of waiting changes rises by one
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1294] An app developer's app gets a refusal at once for an entry that belongs to a task deleted in the browser
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a deleted task in a browser without a connection > takes no new comment"
+  # Test: packages/storage-sqlite/__tests__/shared-copy-links.test.ts › "the copy > refuses what belongs to an entry that it holds as deleted"
+  # Test: packages/storage-sqlite/__tests__/shared-copy-links.test.ts › "the copy > refuses a new entry whose key names an entry that it holds as deleted"
+  Given a member's browser has no connection
+  And the member deleted a task there
+  When the app <attempt>
+  Then the app receives a conflict with the code "parent-deleted"
+  And the app's count of waiting changes stays as it was
+
+  Examples:
+    | attempt                                                                       |
+    | adds a comment on the task                                                    |
+    | moves a comment from another task to this task                                |
+    | adds a relation to another task, whose key consists of the ids of both tasks |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1287] An app developer's app finds every entry that does not belong to a deleted task as before
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > leaves %s as it was (APP-DATA-1287)"
+  Given a group holds a task with comments and <other entry>
+  When the app deletes the task for a person who can write in the group
+  Then the comments of the task are gone
+  And the app finds <other entry> as before
+
+  Examples:
+    | other entry                                                                     |
+    | a comment on another task of the group                                          |
+    | a task that names the deleted one in a field without a declaration              |
+    | an entry of a table that belongs to no other table and names the task's id      |
+    | a comment on a task with the same id in another group of the app                |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1288] An app developer's app leaves the numbers of tasks to Starkeep
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the numbers of tasks (APP-DATA-1288) > count on, whatever number the app sends"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the numbers of tasks (APP-DATA-1288) > never come twice after a deletion, and return with their task"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the numbers of tasks (APP-DATA-1288) > stay the same when the app sends a task twice"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the numbers of tasks (APP-DATA-1288) > start at 1 in another group"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the numbers of tasks (APP-DATA-1288) > go to a task from before the declaration with its next change"
+  Given a group holds tasks with the numbers 1 to 3
+  When the app <action>
+  Then <result>
+
+  Examples:
+    | action                                                                 | result                                          |
+    | adds a task and sends the number 9 with it                             | the task gets the number 4                      |
+    | changes the title and the number of task 2                             | the title changes, and the number stays 2       |
+    | deletes task 3 and adds a task                                         | the new task gets the number 4                  |
+    | deletes task 3 and adds it again under the same id                     | the task has the number 3 again                 |
+    | sends a new task a second time after a lost answer                     | one task exists, with the number 4              |
+    | adds the first task of another group                                   | the task gets the number 1                      |
+    | changes a task from before the app declared numbers, beside tasks 1 to 3 | this task gets the number 4                     |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1289] An app developer's app that brings a deleted task back gets the task without its comments
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > stays without the comments when the task comes back (APP-DATA-1289)"
+  Given a person deleted a task with comments of several people
+  When the app stores the task again under the same id
+  Then everybody in the group finds the task, and none of the earlier comments
+  And a person who can write in the group can comment on the task again
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1293] A member who deletes a task and adds it again before the browser connects finds its comments again
+  # Intent: unclear
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a deleted task in a browser without a connection > keeps its comments when the person adds it again before the sync (APP-DATA-1293)"
+  # Note: The two changes reach the cloud as one. With a connection between them, the task comes back alone (APP-DATA-1289).
+  Given a member's browser has no connection and holds a task with comments of several people
+  When the member deletes the task, the app stores it again under the same id, and the browser connects
+  Then everybody in the group finds the task with every comment
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-1290] A member who deletes a task also removes the files that the member attached to it
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-files-routes.test.ts › "a deletion %s > of a task removes the files of its attachments (APP-DATA-1290)"
+  # Note: Starkeep deletes the bytes right after the deletion, which also ends older links. When this step fails, the next cleanup of the app's files deletes them.
+  Given a member attached a picture to a task of a team
+  When the member deletes the task <place>
+  Then the app gets no new link for the picture
+  And the picture no longer counts toward the room for the app's files
+
+  Examples:
+    | place                                                                         |
+    | with a connection                                                             |
+    | in a browser without a connection, which connects later and never opens again |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1302] A member who deletes a task also removes the files that other people attached to it
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-files-routes.test.ts › "a deletion %s > removes the files of other people too (APP-DATA-1302)"
+  # Note: Everybody who can write in a group may also remove each file of the group alone.
+  Given another person attached a picture to a task of a team
+  And a member who can write in the team does not own it
+  When the member deletes the task
+  Then the app gets no new link for the picture
+  And the picture no longer counts toward the room for the app's files
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-1303] A member who deletes one attachment keeps the other files of the task
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-files-routes.test.ts › "a deletion %s > of an attachment removes its file alone (APP-DATA-1303)"
+  Given a member attached two pictures to a task of a team
+  When the member deletes the entry of one picture
+  Then the app gets no new link for this picture
+  And the other picture still opens
+```
+
 ### Files that all users of an app keep together
 
 An app that sets `files: "everyone"` under `infraRequirements.appSharedData` keeps shared files: files that every user of the app reaches through the app's own server. Starkeep keeps the bytes and gives each file an id, and the app stores the id in one of its shared entries. The app alone decides which of its users opens which file, because Starkeep does not know what an entry means. The app's server asks for a link that takes the bytes, confirms the file once the bytes have arrived, asks for links that open files, and removes files. The examples use a todo app that attaches files to todos. The refusals live in [users-and-access.md](users-and-access.md) (ACCESS-776 to ACCESS-779), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-780 to APP-LIFE-784).

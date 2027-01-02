@@ -134,6 +134,12 @@ export const NOT_STORED = "not-stored";
 export const AFTER_DELETION = "after-deletion";
 
 /**
+ * The code of the 409 for an entry that belongs to a deleted one, such as a
+ * comment on a deleted task.
+ */
+export const PARENT_DELETED = "parent-deleted";
+
+/**
  * The code of a refused change to a table that browsers keep no copy of. An
  * unknown table gets the same one, so the answer tells nothing about a table
  * without a copy.

@@ -54,8 +54,8 @@ import type { GroupScope, SetScope } from "./request-scope.js";
 
 /** The most files that one request asks links for. */
 const MAX_LINKS = 100;
-/** The most files whose bytes go together with their group. The cleanup takes the others. */
-const MAX_DELETED_WITH_GROUP = 200;
+/** The most files whose bytes one request deletes with their group or entries. The cleanup takes the others. */
+const MAX_DELETED_TOGETHER = 200;
 /** The most leftovers that one request deletes. */
 const MAX_LEFTOVERS = 20;
 
@@ -339,18 +339,35 @@ export async function removeFilesWithGroup(
   try {
     if (!(await keepsGroupFiles(connections.client, appId))) return;
     const files = await removeFilesOfDeletedGroups({ appId, candidate }, connections);
-    if (files.length === 0) return;
-    const bytes = await connections.openFiles(scope);
-    const deleted = await Promise.allSettled(
-      files
-        .slice(0, MAX_DELETED_WITH_GROUP)
-        .flatMap(({ id }) => sharedFileKey(scope, id) ?? [])
-        .map((key) => bytes.delete(key)),
+    await deleteRemovedBytes(
+      scope,
+      files.map(({ id }) => id),
+      connections,
     );
+  } catch (err) {
+    console.warn("[shared-files] deleting the files of a group failed:", err);
+  }
+}
+
+/**
+ * Delete the bytes of files whose rows say already that they are removed. Nobody
+ * gets a link to them any more, so a failure leaves the bytes to
+ * {@link deleteLeftovers} and never fails the request.
+ */
+export async function deleteRemovedBytes(
+  scope: FileScope,
+  ids: readonly string[],
+  { openFiles }: Pick<FileConnections, "openFiles">,
+): Promise<void> {
+  const keys = ids.slice(0, MAX_DELETED_TOGETHER).flatMap((id) => sharedFileKey(scope, id) ?? []);
+  if (keys.length === 0) return;
+  try {
+    const bytes = await openFiles(scope);
+    const deleted = await Promise.allSettled(keys.map((key) => bytes.delete(key)));
     const failed = deleted.filter(({ status }) => status === "rejected").length;
     if (failed > 0) console.warn(`[shared-files] ${failed} files of a group stay for the cleanup`);
   } catch (err) {
-    console.warn("[shared-files] deleting the files of a group failed:", err);
+    console.warn("[shared-files] deleting the bytes of removed files failed:", err);
   }
 }
 

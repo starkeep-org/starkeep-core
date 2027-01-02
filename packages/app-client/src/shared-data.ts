@@ -31,6 +31,7 @@ import {
   NOT_AUTHOR,
   NOT_OWNER,
   NOT_STORED,
+  PARENT_DELETED,
   READ_ONLY,
 } from "@starkeep/protocol-primitives";
 import type { AppCredentials } from "./credentials";
@@ -65,6 +66,7 @@ type EntriesCaller = SharedDataCaller | CopyCaller;
  * - `not-author`: another person added the entry, and the table's rule is "author".
  * - `changed`: the entry changed since the read that `ifUpdatedAt` names.
  * - `missing`: no entry has the key, or somebody deleted it.
+ * - `parent-deleted`: somebody deleted what the entry belongs to, such as the task of a comment.
  * - `too-large`: the entry would hold more than 16 KiB. `error` names the limit.
  * - `not-allowed`: the person's account may not use the app.
  * - `not-stored`: the browser could not keep the change, as on a full disk.
@@ -79,6 +81,7 @@ export type SharedDataRefusal =
   | "not-author"
   | "changed"
   | "missing"
+  | "parent-deleted"
   | "too-large"
   | "not-allowed"
   | "not-stored"
@@ -92,6 +95,7 @@ export type SharedDataRefusal =
 const REASONS: Readonly<Record<string, SharedDataRefusal>> = {
   [`403 ${NOT_AUTHOR}`]: "not-author",
   [`403 ${APP_NOT_ALLOWED}`]: "not-allowed",
+  [`409 ${PARENT_DELETED}`]: "parent-deleted",
   [`400 ${ENTRY_TOO_LARGE}`]: "too-large",
   [`507 ${NOT_STORED}`]: "not-stored",
   [`403 ${READ_ONLY}`]: "read-only",
@@ -385,6 +389,7 @@ export interface RefusedChange {
   /**
    * Why, such as `not-author` or `entry-too-large`. `after-deletion` says that
    * somebody deleted something before this change, such as the entry itself.
+   * `parent-deleted` says that somebody deleted what the entry belongs to.
    */
   code: string;
   /** When this browser learned of it, in ISO 8601 and UTC. */

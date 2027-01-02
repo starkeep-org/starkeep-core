@@ -8,6 +8,8 @@ The protocol lets a device keep a copy of a table that all users of an app keep 
 
 `CopyEnds.tla` models how the copy of one person ends, and what becomes of the person's changes. It knows refused changes, lost groups, an outage of the sign-in service, and an answer that the browser cannot store.
 
+`OneAction.tla` models entries that belong together: a task with its comments, and the number that the cloud gives a task (section "One action and its entries").
+
 The protocol shares only its requests with the exchange round of `../exchange-round`, so the model stands alone.
 
 ## Findings
@@ -104,6 +106,25 @@ Without an answer, the page says that the sign-out needs a connection, and the c
 - When the browser has no token left during an outage, nobody can tell whose session it is, so a sign-out can end the session of another person.
 - A worker can end between a failed removal and the deletion of the copy (`ends-witness-restarts-before-going`). The lost group then stays until the next sync (`ends-settle-lost`).
 
+## One action and its entries
+
+An app declares that a comment belongs to a task, and that the cloud numbers the tasks (STA-679). The cloud then finishes the whole action in the transaction that stores the one change. `OneAction.tla` models this with two people, a copy for each, and the app's server, which writes without a copy. `packages/storage-aurora-dsql/src/app-syncable/whole-action.ts` and the views in `packages/storage-sqlite/src/app-syncable/shared-copy.ts` follow the model. `packages/storage-aurora-dsql/__tests__/integration/linked-histories.test.ts` checks the same properties on the real code.
+
+An entry has one value and its deletion here, each with a time. `SharedCopy.tla` checks how fields, positions and cut answers travel.
+
+Four decisions of the design come from these models:
+
+- **The cloud marks the comments in the transaction that marks the task.** A later transaction leaves them for a moment without their task (`action-mutant-parts-later`).
+- **A task that arrives already deleted takes its comments along too.** A person adds a task and a comment and deletes the task before the first sync. The comment arrives first (`action-mutant-updates-alone`).
+- **A missing task says nothing about a comment.** The task can arrive later (`action-mutant-missing-is-deleted`).
+- **The copy marks the task alone, and its reading hides the comments.** A refused deletion then needs no repair (`action-mutant-copy-marks-parts`).
+
+Three findings belong to these models:
+
+1. **Without a lock on the task, a comment can stay under a task that somebody deletes in the same moment** (`action-finding-late-part`). The deletion reads the comments, and a new one lands before the deletion ends. Nobody sees the comment. The cloud therefore reads the task with `SELECT … FOR UPDATE`. The lock has to work in both directions, because `action-finding-late-part-one-way` fails with a lock that stops only the later comment. Two connections to Aurora DSQL showed on 2027-01-01 that the second commit fails in either order, so `Lock = "both"` describes the cloud. `action-unlocked` shows that every other rule holds without a lock. On Aurora DSQL, two comments on one task also meet each other, and one of them runs again. The model leaves this repetition out.
+2. **A task that a person deletes and adds again in one browser before the next sync keeps its comments** (`action-finding-undone-here`). The two changes become one, so the cloud never hears of a deletion, and everybody goes on seeing the comments. After a sync between the two, the task comes back alone.
+3. **A comment on the list of refused changes can be stored after all** (`action-finding-told-yet-stored`). A request with the comment breaks off, a second one brings the refusal, somebody adds the task again, and the first request arrives only now. The request has to be under way the whole time.
+
 ## The rule about when a sync asks
 
 Each request of a sync that pushes no own rows carries the shared part. The loop at the end of a sync goes on only while the last answer says "more". A change that the cloud put off in this sync goes behind the others, and the sync goes on until each change had one try. Without this order, changes with a field that the cloud does not know yet would hold back every later one (`mutant-later-first`, `mutant-later-ends`). A later write starts a sync of its own. The loop ends for an app that changes a few entries, and finding 5 names the exceptions. Two models hold a simpler rule, in which the first request alone carries the shared part and the loop goes on until nothing waits. Both fail:
@@ -163,6 +184,16 @@ Each request of a sync that pushes no own rows carries the shared part. The loop
   - **ToldOnlyOfLoss.** The cloud's entry holds no change that the list of refused changes names.
   - **EverySetGetsItsTurn.** A sync without a fault brings the news of every set from before its start, and the cloud sees every change that waited then.
   - **RightArrives.** After such a sync, each copy holds a right that the person had during the sync. The two last rules hold for a browser, which runs one sync at a time.
+- In `OneAction.tla`:
+  - **PartsGoAlong.** No comment stands in the cloud without its deleted task.
+  - **EarlyPartStays.** A comment that arrived before its task stays, unless somebody deleted the task or the comment.
+  - **LatePartTold.** A comment that the cloud refused for its task waits, or stands on its author's list of refused changes.
+  - **RefusalRestores.** A copy without a waiting change and with all news shows the entries of the cloud, also after a refused deletion.
+  - **HiddenWithTask.** A copy shows no comment of a task that it holds as deleted.
+  - **BackAlone.** A comment that went along comes back only when its author adds the comment again.
+  - **OneNumber** and **NumberStays.** No two tasks have one number, a number never changes, and no later task gets it.
+  - **NumberArrives.** A task that the cloud kept has its number in the copy, also when the answer brings no news.
+  - **BackAloneInCopy** and **ToldOnlyOfLoss** fail, and only findings 2 and 3 of section "One action and its entries" check them.
 - **Settles**, a liveness property. Once nobody writes, every copy equals the cloud, and a computer whose person lost the app holds nothing.
 - **EntriesTravel**, a liveness property. The cloud judges each waiting change, also when the own rows of a sync never end.
 
@@ -378,6 +409,42 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | ends-witness-open-in-silence       | a sync gets its answer during an outage                                                                    | NeverOpenInSilence       |                 |       |
 | ends-witness-fails-beside-loss     | a change waits after an answer that ended another group failed to land                                     | NeverFailsBesideLoss     |                 |       |
 | ends-witness-closed-waiting        | a closed copy holds a waiting and a refused change                                                         | NeverClosedWithWaiting   |                 |       |
+| action-early                       | empty at the start, 4 writes, a lost answer                                                                | pass                     | 1,488,613       | 32    |
+| action-parts                       | a task with 2 comments, overlapping transactions, the app's server                                         | pass                     | 707,521         | 28    |
+| action-parts-late                  | 1 comment, a late request                                                                                  | pass                     | 299,582         | 26    |
+| action-parts-server                | 2 writes of the app's server beside the copies                                                             | pass                     | 826,054         | 30    |
+| action-refused                     | a person is set to reading alone                                                                           | pass                     | 439,345         | 24    |
+| action-refused-lost                | the same with 1 comment and a lost answer                                                                  | pass                     | 2,051,327       | 27    |
+| action-large                       | the comments go in several transactions                                                                    | pass                     | 1,777,651       | 35    |
+| action-numbers                     | 2 new tasks, overlapping transactions, a lost answer                                                       | pass                     | 1,306,547       | 33    |
+| action-numbers-old                 | a task from before the numbers, and a new one                                                              | pass                     | 295,540         | 26    |
+| action-numbers-cut                 | answers without news                                                                                       | pass                     | 276,478         | 28    |
+| action-unlocked                    | no lock, every rule but `PartsGoAlong`                                                                     | pass                     | 691,112         | 30    |
+| action-finding-late-part           | no lock                                                                                                    | PartsGoAlong             |                 |       |
+| action-finding-late-part-one-way   | a lock that stops the later comment alone                                                                  | PartsGoAlong             |                 |       |
+| action-finding-undone-here         | a deletion and a new addition before one sync                                                              | BackAloneInCopy          |                 |       |
+| action-finding-told-yet-stored     | a refused comment arrives again after the task came back                                                   | ToldOnlyOfLoss           |                 |       |
+| action-mutant-parts-later          | the comments go in a second transaction                                                                    | PartsGoAlong             |                 |       |
+| action-mutant-updates-alone        | a task that arrives deleted leaves its comments                                                            | PartsGoAlong             |                 |       |
+| action-mutant-missing-is-deleted   | a missing task counts as a deleted one                                                                     | EarlyPartStays           |                 |       |
+| action-mutant-says-kept            | the cloud says "kept" for a refused comment                                                                | LatePartTold             |                 |       |
+| action-mutant-copy-marks-parts     | the copy marks the comments too                                                                            | RefusalRestores          |                 |       |
+| action-mutant-reads-table          | the reading ignores the deleted task                                                                       | HiddenWithTask           |                 |       |
+| action-mutant-parts-come-back      | the comments come back with the task                                                                       | BackAlone                |                 |       |
+| action-mutant-no-index             | no unique index                                                                                            | OneNumber                |                 |       |
+| action-mutant-skips-deleted        | the highest number leaves out deleted tasks                                                                | NumberStays              |                 |       |
+| action-mutant-numbers-again        | a task that comes back gets a new number                                                                   | NumberStays              |                 |       |
+| action-mutant-sent-fields-alone    | the answer carries the sent fields alone                                                                   | NumberArrives            |                 |       |
+| action-witness-part-goes           | a deletion takes the comment of another person along                                                       | NeverPartGoes            |                 |       |
+| action-witness-early-part          | a comment arrives before its task                                                                          | NeverEarlyPart           |                 |       |
+| action-witness-late-part           | an author hears of a comment that came too late                                                            | NeverLatePart            |                 |       |
+| action-witness-refused-deletion    | a refused deletion shows the comments again                                                                | NeverRefusedDeletion     |                 |       |
+| action-witness-hidden              | a copy hides a comment that it holds                                                                       | NeverHidden              |                 |       |
+| action-witness-back                | a task comes back without its comment                                                                      | NeverBack                |                 |       |
+| action-witness-two-numbers         | two transactions read one highest number                                                                   | NeverTwoNumbers          |                 |       |
+| action-witness-after-deleted       | a number follows the one of a deleted task                                                                 | NeverAfterDeleted        |                 |       |
+| action-witness-number-alone        | a number arrives without news                                                                              | NeverNumberWithoutNews   |                 |       |
+| action-witness-partly-gone         | some comments went, and the task is still there                                                            | NeverPartlyGone          |                 |       |
 
 ## Action-to-code map
 
@@ -401,6 +468,8 @@ The liveness properties assume that a computer goes on starting syncs, that each
 | `Lands`, `AllGoes`                               | `take` in `app-client/src/browser/shared-copy.ts`, and `removeCopy` in `serve.ts`                                                                                                                                             |
 | `ClosesList`, `Decides`                          | the address `refused` in `shared-copy.ts`, and `wipe` in `serve.ts`                                                                                                                                                           |
 
+Of `OneAction.tla`, `Judgment`, `Meets` and `After` stand for the function of STA-679 that stores a whole action, and `Lay` and `Taken` for `AnswerTaker` in `shared-sync.ts`.
+
 Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app while a request is under way, and for two data servers on one folder.
 
 ## What is not modelled
@@ -419,6 +488,8 @@ Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app whil
 - An uninstall on the computer that lasts. The model lets the app write in each state in which the copy is open.
 - A first phase that pushes own rows for ever. `EntriesTravel` assumes that such requests end.
 - The two reads that find the news of a table, first the keys and then the entries. Both belong to one transaction, and Aurora DSQL answers a whole transaction from one moment, so one step stands for both. The code refuses an answer whose two reads differ.
+- In `OneAction.tla`, a comment that moves from one task to another, an entry that names one task in two fields, a comment whose author is not the sender, files, an entry that is too large, and an app's server that adds a comment to a task that the cloud never had. Such a comment can land in the same moment as its task, which arrives already deleted, and no lock helps because no task exists yet.
+- In `OneAction.tla`, a cut in the middle of the news. Entries that go along together therefore share one version there. In the code each needs a time of its own.
 - Real durations. One tick stands for the limit of five minutes, for a transaction, or for the floor of the position, as the constants say. The models show an order of steps, and not how likely the order is.
 - More than two computers and one browser, three entries, two tables, two fields and three writes.
 
@@ -429,7 +500,7 @@ You need Java 11 or later and `tla2tools.jar`. `../exchange-round/README.md` say
 ```sh
 ./gen-models.sh                          # regenerate models/*.cfg from the table in the script
 ./check-all.sh                           # every model, compared with expected.txt
-QUICK=1 ./check-all.sh                   # only the models tiered "quick" (about 21 minutes, which two hosted jobs share)
+QUICK=1 ./check-all.sh                   # only the models tiered "quick" (about 30 minutes, which three hosted jobs share)
 ./run.sh models/finding-fast-way-back.cfg   # one model, with TLC's full trace
 ```
 

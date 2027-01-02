@@ -6,7 +6,8 @@
  * does. Queries, value checks and the answers of a write come from the
  * platform's own code over SQLite in memory. The rule about who may change an
  * entry is the stand-in's own. {@link FakeSharedDataOptions.entries} puts the cloud's
- * own code and PGlite in the place of both.
+ * own code and PGlite in the place of both. The same holds for entries that belong
+ * together and for numbers.
  *
  * It keeps shared files in memory, under the platform's limits, and serves each
  * link with the platform's headers. A link ends after five minutes, and the
@@ -33,6 +34,7 @@ import { sharedFileHeaders } from "@starkeep/app-client/content-disposition";
 import {
   createAppSpecificFactory,
   queryParamsFrom,
+  type EntryLink,
   refuseMisplacedConditions,
   rowWriteResponse,
 } from "@starkeep/common-data-api";
@@ -47,6 +49,7 @@ import {
   FILE_TOO_LARGE,
   NOT_AUTHOR,
   NO_SUCH_FILE,
+  PARENT_DELETED,
   SHARED_ENTRY_MAX_BYTES,
   SHARED_FILES_MAX_BYTES,
   SHARED_FILE_CONFIRM_MINUTES,
@@ -59,6 +62,7 @@ import {
   EntryTooLarge,
   MockObjectStorageAdapter,
   NotTheAuthor,
+  ParentDeleted,
   appRowFields,
   classifySkippedWrite,
 } from "@starkeep/storage-adapter";
@@ -76,6 +80,10 @@ import type { FakeSharedEntries } from "./fake-shared-entries.js";
 /** A shared table, as a manifest's `appSharedData.tables` declares it. */
 export type FakeSharedTable = SyncableTableDeclaration & {
   readonly changeBy: "author" | "everyone";
+  /** The stand-in deletes an entry together with the one to which it belongs. */
+  readonly belongsTo?: readonly EntryLink[];
+  /** The stand-in numbers the entries in this field. */
+  readonly numberedBy?: string;
 };
 
 export interface FakePerson {
@@ -181,6 +189,44 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
       .get(...(values as (string | number)[])) as Row | undefined;
   }
 
+  const linksOf = (table: string) =>
+    options.tables.find((candidate) => candidate.name === table)?.belongsTo ?? [];
+
+  /** Whether an entry with these values belongs to a deleted one. */
+  const belongsToDeleted = (table: string, after: Row) =>
+    linksOf(table).some(({ table: parent, field }) => {
+      const key = infos.find((candidate) => candidate.name === parent)!.pkColumns[0]!;
+      return (heldOf(parent, { [key]: after[field] })?.["deleted_at"] ?? null) !== null;
+    });
+
+  /** Delete what belongs to a deleted entry. */
+  async function deleteParts(table: string, key: Row): Promise<void> {
+    const id = key[infos.find((candidate) => candidate.name === table)!.pkColumns[0]!] as string;
+    for (const { name, pkColumns } of infos) {
+      for (const { field } of linksOf(name).filter((link) => link.table === table)) {
+        const parts = db
+          .prepare(
+            `SELECT * FROM "${appSyncableTableName(appId, name)}"
+             WHERE "${field}" = ? AND deleted_at IS NULL`,
+          )
+          .all(id) as Row[];
+        for (const part of parts) {
+          await rows.deleteRow(name, Object.fromEntries(pkColumns.map((c) => [c, part[c]])));
+        }
+      }
+    }
+  }
+
+  /** The number that an entry keeps or gets, under the name of its field. Empty without one. */
+  function numberOf(table: string, held: Row | undefined): Row {
+    const field = options.tables.find((candidate) => candidate.name === table)?.numberedBy;
+    if (field === undefined) return {};
+    const highest = db
+      .prepare(`SELECT max("${field}") AS number FROM "${appSyncableTableName(appId, table)}"`)
+      .get() as { number: number | null };
+    return { [field]: held?.[field] ?? (highest.number ?? 0) + 1 };
+  }
+
   /** Whether an entry with these values is larger than the cloud takes. */
   function isTooLarge(table: string, after: Row): boolean {
     const info = infos.find((candidate) => candidate.name === table);
@@ -239,12 +285,20 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
       const limit = SHARED_ENTRY_MAX_BYTES / 1024;
       return refusal(400, `An entry may hold at most ${limit} KiB`, ENTRY_TOO_LARGE);
     }
+    if (method !== "DELETE" && goesOn && belongsToDeleted(table, { ...held, ...key, ...patch })) {
+      return refusal(409, new ParentDeleted().message, PARENT_DELETED);
+    }
+    const number = numberOf(table, held);
+    const added = { ...key, ...number, created_by: author ?? person.id };
     const result =
       method === "POST"
-        ? await rows.insertRow(table, { ...key, created_by: author ?? person.id }, { ifAbsent })
+        ? await rows.insertRow(table, added, { ifAbsent })
         : method === "PATCH"
-          ? await rows.updateRow(table, key, patch, { ifUpdatedAt })
+          ? await rows.updateRow(table, key, { ...patch, ...number }, { ifUpdatedAt })
           : await rows.deleteRow(table, key, { ifUpdatedAt });
+    if (method === "DELETE" && (heldOf(table, key)?.["deleted_at"] ?? null) !== null) {
+      await deleteParts(table, key);
+    }
     const answer = rowWriteResponse(method, result);
     return Response.json(answer.body, { status: answer.status });
   }
@@ -405,6 +459,7 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
         : await answerRows(request.method, name, url, body, person);
     } catch (err) {
       if (err instanceof NotTheAuthor) return refusal(403, err.message, NOT_AUTHOR);
+      if (err instanceof ParentDeleted) return refusal(409, err.message, err.code);
       if (err instanceof EntryTooLarge) return refusal(400, err.message, ENTRY_TOO_LARGE);
       return refusal(400, err instanceof Error ? err.message : String(err));
     }

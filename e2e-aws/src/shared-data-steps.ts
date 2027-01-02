@@ -162,7 +162,7 @@ async function memoryOfRequests(
 }
 
 /** A door that opens once `count` have come, and fails for one that waits alone. */
-function meeting(count: number, withinMs = MEETS_WITHIN_MS): () => Promise<void> {
+export function meeting(count: number, withinMs = MEETS_WITHIN_MS): () => Promise<void> {
   let open!: () => void;
   const all = new Promise<void>((done) => (open = done));
   let come = 0;

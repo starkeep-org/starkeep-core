@@ -15,6 +15,7 @@ case "$(basename "$cfg")" in
   sets-*) module=SharedSets;;
   browser-*) module=BrowserCopy;;
   ends-*) module=CopyEnds;;
+  action-*) module=OneAction;;
 esac
 mode=${2:-check}
 seconds=${3:-600}

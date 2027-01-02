@@ -1,10 +1,10 @@
 {
   "id": "huddle",
   "name": "Huddle",
-  "version": "0.1.0",
-  "description": "Platform test fixture: tasks and files that belong to groups.",
+  "version": "0.2.0",
+  "description": "Platform test fixture: tasks with numbers, entries that belong to them, and files, in groups.",
   "tier": "official",
-  "protocolMinVersion": "1.10.0",
+  "protocolMinVersion": "1.12.0",
   "targets": ["cloud"],
   "infraRequirements": {
     "appSharedData": {
@@ -15,16 +15,187 @@
           "changeBy": "everyone",
           "in": "groups",
           "columns": [
-            { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
-            { "name": "title", "type": "text", "notNull": true }
-          ]
+            {
+              "name": "id",
+              "type": "text",
+              "primaryKey": true,
+              "notNull": true
+            },
+            {
+              "name": "title",
+              "type": "text",
+              "notNull": true
+            },
+            {
+              "name": "number",
+              "type": "integer"
+            }
+          ],
+          "numberedBy": "number"
         },
         {
           "name": "labels",
           "changeBy": "everyone",
           "columns": [
-            { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
-            { "name": "title", "type": "text", "notNull": true }
+            {
+              "name": "id",
+              "type": "text",
+              "primaryKey": true,
+              "notNull": true
+            },
+            {
+              "name": "title",
+              "type": "text",
+              "notNull": true
+            }
+          ]
+        },
+        {
+          "name": "comments",
+          "changeBy": "author",
+          "in": "groups",
+          "belongsTo": [
+            {
+              "table": "tasks",
+              "field": "task_id"
+            },
+            {
+              "table": "tasks",
+              "field": "also_task_id"
+            }
+          ],
+          "columns": [
+            {
+              "name": "id",
+              "type": "text",
+              "primaryKey": true,
+              "notNull": true
+            },
+            {
+              "name": "words",
+              "type": "text"
+            },
+            {
+              "name": "task_id",
+              "type": "text"
+            },
+            {
+              "name": "also_task_id",
+              "type": "text"
+            },
+            {
+              "name": "mark_1",
+              "type": "text"
+            },
+            {
+              "name": "mark_2",
+              "type": "text"
+            },
+            {
+              "name": "mark_3",
+              "type": "text"
+            },
+            {
+              "name": "mark_4",
+              "type": "text"
+            },
+            {
+              "name": "mark_5",
+              "type": "text"
+            },
+            {
+              "name": "mark_6",
+              "type": "text"
+            },
+            {
+              "name": "mark_7",
+              "type": "text"
+            },
+            {
+              "name": "mark_8",
+              "type": "text"
+            },
+            {
+              "name": "mark_9",
+              "type": "text"
+            },
+            {
+              "name": "mark_10",
+              "type": "text"
+            },
+            {
+              "name": "mark_11",
+              "type": "text"
+            },
+            {
+              "name": "mark_12",
+              "type": "text"
+            },
+            {
+              "name": "mark_13",
+              "type": "text"
+            },
+            {
+              "name": "mark_14",
+              "type": "text"
+            },
+            {
+              "name": "mark_15",
+              "type": "text"
+            },
+            {
+              "name": "mark_16",
+              "type": "text"
+            },
+            {
+              "name": "mark_17",
+              "type": "text"
+            },
+            {
+              "name": "mark_18",
+              "type": "text"
+            },
+            {
+              "name": "mark_19",
+              "type": "text"
+            },
+            {
+              "name": "mark_20",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "name": "relations",
+          "changeBy": "everyone",
+          "in": "groups",
+          "belongsTo": [
+            {
+              "table": "tasks",
+              "field": "from_id"
+            },
+            {
+              "table": "tasks",
+              "field": "to_id"
+            }
+          ],
+          "columns": [
+            {
+              "name": "from_id",
+              "type": "text",
+              "primaryKey": true,
+              "notNull": true
+            },
+            {
+              "name": "to_id",
+              "type": "text",
+              "primaryKey": true,
+              "notNull": true
+            },
+            {
+              "name": "note",
+              "type": "text"
+            }
           ]
         }
       ]

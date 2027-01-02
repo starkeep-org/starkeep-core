@@ -182,6 +182,24 @@ pnpm --filter @starkeep/e2e-aws news-steps
 
 The run takes some minutes and deletes its entries at the end.
 
+## Entries that belong together (`src/linked-entry-steps.ts`)
+
+Two members add tasks at the same moment, and one of them deletes tasks with up to
+5,000 comments, on real AWS. The steps read the plan of each statement under the app's
+role, and measure one transaction with 250 comments of nearly 16 KiB. When Aurora DSQL
+takes no such transaction, the step fails and names the bytes, the time and the count
+that one transaction holds. A deletion in a group of 2,000 comments and 2,000 relations
+fails above a fixed number of database units. The test cloud needs Huddle, as above. Run
+the install again after a change of the indexes:
+
+```bash
+export STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95
+pnpm --filter @starkeep/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir fixtures/huddle
+pnpm --filter @starkeep/e2e-aws linked-entry-steps
+```
+
+Every step runs, also after one failed. The groups and the long comments go at the end.
+
 ## Files in groups (`src/file-steps.ts`)
 
 One member stores, opens and removes files in a group on real AWS. The steps try the

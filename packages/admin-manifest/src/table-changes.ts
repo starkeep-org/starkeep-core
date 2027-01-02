@@ -18,6 +18,8 @@ interface DeclaredTable {
   readonly name: string;
   /** Set in a shared table whose entries belong to groups. */
   readonly in?: string;
+  /** The field in which Starkeep numbers the entries of a shared table. */
+  readonly numberedBy?: string;
   readonly columns?: readonly TableField[];
 }
 
@@ -41,14 +43,28 @@ export interface StoredTable {
   readonly groups?: boolean;
   readonly columns: readonly TableField[];
   /**
+   * The fields that can hold no number twice, so Starkeep can number the entries
+   * in them. A table keeps such a field also after a version without it.
+   */
+  readonly numbered?: readonly string[];
+  /**
    * The fields that the app no longer declares, with each type that their
    * columns can hold. Empty for a column from an older platform, whose type has
    * no name in a manifest, so nobody knows of a harm.
    */
-  readonly kept?: ReadonlyArray<{ readonly name: string; readonly types: readonly string[] }>;
+  readonly kept?: ReadonlyArray<{
+    readonly name: string;
+    readonly types: readonly string[];
+    /** Whether no entry has a value in it, as after an install that stopped halfway. */
+    readonly empty?: boolean;
+  }>;
 }
 
-function tablesOf(manifest: TablesManifest): StoredTable[] {
+interface NextTable extends StoredTable {
+  readonly numberedBy?: string;
+}
+
+function tablesOf(manifest: TablesManifest): NextTable[] {
   const { appSpecificSyncable, appSharedData } = manifest.infraRequirements ?? {};
   return [
     ...(appSpecificSyncable?.tables ?? []).map((t) => ({ ...t, shared: false })),
@@ -57,6 +73,9 @@ function tablesOf(manifest: TablesManifest): StoredTable[] {
     name: t.name,
     shared: t.shared,
     ...(t.shared && t.in === "groups" ? { groups: true } : {}),
+    ...(t.shared && t.numberedBy !== undefined
+      ? { numberedBy: t.numberedBy, numbered: [t.numberedBy] }
+      : {}),
     columns: t.columns ?? [],
   }));
 }
@@ -159,8 +178,32 @@ export function tableChangeProblems(
         );
       }
     }
-    return problems;
+    return [...problems, ...numberProblems(app, at, old, table)];
   });
+}
+
+/**
+ * Starkeep numbers the entries in a field for as long as the field exists. A field
+ * that an app filled itself can hold one number twice, so it never becomes one.
+ */
+function numberProblems(app: string, at: string, old: StoredTable, next: NextTable): string[] {
+  const { numberedBy } = next;
+  const numbered = old.numbered ?? [];
+  const exists = (name: string) =>
+    [...old.columns, ...(old.kept ?? []).filter((f) => !f.empty)].some((f) => f.name === name);
+  return [
+    ...(numberedBy !== undefined && exists(numberedBy) && !numbered.includes(numberedBy)
+      ? [
+          `${app} cannot name "${numberedBy}" in ${at} for the numbers of Starkeep, because the field exists already and can hold one number twice. Add a new field instead.`,
+        ]
+      : []),
+    ...numbered
+      .filter((name) => name !== numberedBy && next.columns.some((f) => f.name === name))
+      .map(
+        (name) =>
+          `${app} must keep "numberedBy": "${name}" in ${at}, because Starkeep has numbered the entries in this field.`,
+      ),
+  ];
 }
 
 /** {@link tableChangeProblems} for an install that runs `installed`, before anybody asks its database. */

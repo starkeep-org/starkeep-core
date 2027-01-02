@@ -4,7 +4,7 @@ import {
   sharedTableStoredAs,
 } from "@starkeep/protocol-primitives";
 import { appSyncableTableInfo, type DeclaredColumn } from "./columns.js";
-import type { AppSyncableTableInfo } from "./types.js";
+import type { AppSyncableTableInfo, EntryLink } from "./types.js";
 
 /** A table of an app's shared data, of all users or of groups, as a manifest declares it. */
 export interface DeclaredSharedTable<C extends DeclaredColumn = DeclaredColumn> {
@@ -13,6 +13,9 @@ export interface DeclaredSharedTable<C extends DeclaredColumn = DeclaredColumn> 
   readonly changeBy: string;
   readonly offline?: boolean | undefined;
   readonly in?: "groups" | undefined;
+  readonly belongsTo?: readonly EntryLink[] | undefined;
+  readonly numberedBy?: string | undefined;
+  readonly holdsFiles?: boolean | undefined;
 }
 
 /** The author's column, as an installer creates it beside the declared ones. */
@@ -46,5 +49,8 @@ export function sharedTableInfo(table: DeclaredSharedTable): AppSyncableTableInf
     changeBy: table.changeBy,
     ...(table.offline === true ? { offline: true as const } : {}),
     ...(table.in === "groups" ? { in: table.in } : {}),
+    ...(table.belongsTo ? { belongsTo: table.belongsTo } : {}),
+    ...(table.numberedBy === undefined ? {} : { numberedBy: table.numberedBy }),
+    ...(table.holdsFiles === true ? { holdsFiles: true as const } : {}),
   };
 }

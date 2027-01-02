@@ -36,6 +36,7 @@ import { checkValue, type AppSyncableTableInfo } from "@starkeep/common-data-api
 import {
   EntryTooLarge,
   NotTheAuthor,
+  ParentDeleted,
   appRowFields,
   buildStoredRowRead,
   buildStoredRowsRead,
@@ -55,9 +56,10 @@ import type { DatabaseClient } from "../types.js";
 import { withOccRetry } from "../occ-retry.js";
 import { fromPgRows, pgConvertersFor } from "../pg-timestamps.js";
 import { ownerScopedCompiler, type PostgresCompiler } from "../query-builder.js";
-import { sharedTableName, storeSharedEntry } from "./apply-shared.js";
+import { sharedTableName } from "./store-entry.js";
 import { loadTablesOfSets } from "./namespace.js";
 import { markOf, nextMark, parseMark, serializeMark, type SharedMark } from "./shared-mark.js";
+import { storeWholeAction } from "./whole-action.js";
 
 /** One set of the person, with what the person may do in it. */
 export interface SetOfPerson {
@@ -86,13 +88,18 @@ export interface SharedExchangeInput {
     sets: readonly SetOfPerson[],
     ids: readonly string[],
   ) => Promise<SharedPeople>;
+  /** Gets the files that went along with a deletion in the set, after the commit. */
+  readonly filesGone?: (setId: string, ids: readonly string[]) => void;
   readonly now?: () => number;
 }
 
 /** What the judgment of a change needs to know about its set. */
-interface JudgedSet extends Pick<SharedExchangeInput, "appId" | "client" | "now"> {
+interface JudgedSet extends Pick<SharedExchangeInput, "appId" | "client" | "now" | "filesGone"> {
   readonly setId: string;
+  /** The tables of which browsers keep a copy. A change names one of them. */
   readonly tables: readonly AppSyncableTableInfo[];
+  /** Every table of the set. A deletion also reaches those without a copy. */
+  readonly allTables: readonly AppSyncableTableInfo[];
   readonly writer: SharedEntryWriter;
   readonly clock: HLCClock;
 }
@@ -116,7 +123,8 @@ export async function answerSharedExchange(
   input: SharedExchangeInput,
 ): Promise<SetsAnswer> {
   const { client, appId, clockOf, now } = input;
-  const tables = await tablesWithCopy(client, appId);
+  const all = await loadTablesOfSets(client, appId);
+  const tables = all && withCopy(all);
   // Without an entry in the registry, nobody knows which copies may go.
   const own = await input.setsOf(tables === null || tables.groups.length > 0);
   const sent = isObject(request) && Array.isArray(request["sets"]) ? request["sets"] : [];
@@ -138,7 +146,7 @@ export async function answerSharedExchange(
   // A set without its part ends no copy and no waiting change.
   const nothing = { member, sets: [] };
   const noTables = { member: [], sets: [] };
-  if (tables === null) return nothing;
+  if (all === null || tables === null) return nothing;
   if (isEmpty(tables)) return noTables;
   if (asked.length === 0) return nothing;
 
@@ -153,8 +161,10 @@ export async function answerSharedExchange(
       now,
       setId: set.id,
       tables: tablesOf(set, tables),
+      allTables: tablesOf(set, all),
       writer: set.writer,
       clock: await clockOf(set.id),
+      ...(input.filesGone ? { filesGone: input.filesGone } : {}),
     };
     for (const change of changes.slice(0, left)) {
       if (roomBytes <= 0) break;
@@ -211,15 +221,10 @@ async function readPeople(
 
 type TablesOfSets = NonNullable<Awaited<ReturnType<typeof loadTablesOfSets>>>;
 
-/**
- * The shared tables of which browsers keep a copy. Only the mark `true` counts.
- * Null means that the registry has no entry for the app, which says nothing
- * about marks.
- */
-async function tablesWithCopy(client: DatabaseClient, appId: string): Promise<TablesOfSets | null> {
-  const tables = await loadTablesOfSets(client, appId);
+/** The shared tables of which browsers keep a copy. Only the mark `true` counts. */
+function withCopy({ everyone, groups }: TablesOfSets): TablesOfSets {
   const marked = (of: AppSyncableTableInfo[]) => of.filter((table) => table.offline === true);
-  return tables && { everyone: marked(tables.everyone), groups: marked(tables.groups) };
+  return { everyone: marked(everyone), groups: marked(groups) };
 }
 
 const isEmpty = ({ everyone, groups }: TablesOfSets) => everyone.length + groups.length === 0;
@@ -304,6 +309,8 @@ function checkChange(entry: NamedEntry, { fields, added }: JsonObject): CheckedC
       unknown = true;
       return [];
     }
+    // The cloud alone numbers the entries.
+    if (name === table.numberedBy) return [];
     if (name !== "deleted_at")
       return [[name, { value: valueFor(table, name, field["value"]), at }] as const];
     const deletes = field["value"] !== null;
@@ -312,7 +319,7 @@ function checkChange(entry: NamedEntry, { fields, added }: JsonObject): CheckedC
   });
   // The whole change waits, because its author made it as one.
   if (unknown) throw new UnknownField();
-  if (values.length === 0) throw new InvalidChange();
+  if (Object.keys(fields).length === 0) throw new InvalidChange();
   return { ...entry, added, values: new Map(values) };
 }
 
@@ -391,38 +398,50 @@ async function readEntry(
 }
 
 /** Merge the fields that the person may change into the stored entry, each by its time. */
-function landChange(
+async function landChange(
   change: CheckedChange,
   input: JudgedSet,
 ): Promise<Pick<SharedAnswer, "result" | "refused" | "code" | "entry">> {
   const { client, appId, setId } = input;
   const qb = ownerScopedCompiler(setId);
-  return withOccRetry("shared.judge", async () => {
-    await client.query("BEGIN");
-    try {
-      const { wrote, ...answer } = await judgeStored(change, qb, input);
-      await client.query(wrote ? "COMMIT" : "ROLLBACK");
-      return { ...answer, entry: answer.entry && entryOf(appId, change.table, answer.entry) };
-    } catch (error) {
-      // The caller and the retry need the first error, also when the
-      // connection is gone and the ROLLBACK fails as well.
-      await client.query("ROLLBACK").catch(() => {});
-      throw error;
-    }
-  });
+  for (;;) {
+    const judged = await withOccRetry("shared.judge", async () => {
+      await client.query("BEGIN");
+      try {
+        const judgment = await judgeStored(change, qb, input);
+        await client.query(judgment.wrote ? "COMMIT" : "ROLLBACK");
+        return judgment;
+      } catch (error) {
+        // The caller and the retry need the first error, also when the
+        // connection is gone and the ROLLBACK fails as well.
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      }
+    });
+    const { wrote: _wrote, partsLeft, files = [], ...answer } = judged;
+    if (files.length > 0) input.filesGone?.(setId, files);
+    if (partsLeft) continue;
+    return { ...answer, entry: answer.entry && entryOf(appId, change.table, answer.entry) };
+  }
 }
 
-async function judgeStored(
-  { table, key, added, values }: CheckedChange,
-  qb: PostgresCompiler,
-  { client, appId, writer, clock }: JudgedSet,
-): Promise<{
+interface Judgment {
   readonly result: "kept" | "refused";
   readonly refused?: readonly string[];
   readonly code?: string;
   readonly entry: Row | null;
   readonly wrote: boolean;
-}> {
+  /** Whether the same change has to be judged again, because parts are left. */
+  readonly partsLeft?: boolean;
+  /** The files that went along. */
+  readonly files?: readonly string[];
+}
+
+async function judgeStored(
+  { table, key, added, values }: CheckedChange,
+  qb: PostgresCompiler,
+  { client, appId, allTables, writer, clock }: JudgedSet,
+): Promise<Judgment> {
   const run = runWith(client);
   const name = sharedTableName(appId, table);
   const stored = storedRowOf((await run(buildStoredRowRead(qb, name, key))).rows[0]);
@@ -497,25 +516,39 @@ async function judgeStored(
     }
   }
   const refused = fresh.filter((field) => !taken.includes(field));
-  const entry = merged
-    ? await storeSharedEntry(qb, run, {
-        appId,
-        table,
-        key,
-        held,
-        columns: merged.columns,
-        time: merged.time,
-        personId: writer.personId,
-        // The condition on `updated_at` holds the author that this function read.
-        anyAuthor: true,
-      })
-    : (held ?? null);
+  let entry: Row | null = held ?? null;
+  let files: readonly string[] = [];
+  if (merged) {
+    const change = {
+      appId,
+      table,
+      key,
+      held,
+      columns: merged.columns,
+      time: merged.time,
+      personId: writer.personId,
+      // The condition on `updated_at` holds the author that this function read.
+      anyAuthor: true,
+    };
+    try {
+      const stored = await storeWholeAction(qb, run, change, { tables: allTables, clock });
+      files = stored.files;
+      if (stored.entry === null) {
+        return { result: "kept", entry, wrote: true, partsLeft: true, files };
+      }
+      entry = stored.entry;
+    } catch (error) {
+      if (!(error instanceof ParentDeleted)) throw error;
+      return { result: "refused", refused: fresh, code: error.code, entry, wrote: false };
+    }
+  }
   return {
     ...(refused.length > 0
       ? { result: "refused", refused, ...(code === undefined ? {} : { code }) }
       : { result: "kept" }),
     entry,
     wrote: merged !== null,
+    files,
   };
 }
 
@@ -562,11 +595,12 @@ async function readNews(
   return withOccRetry("shared.news", async () => {
     await client.query("BEGIN");
     try {
-      const tables = await tablesWithCopy(client, appId);
-      if (tables === null) {
+      const all = await loadTablesOfSets(client, appId);
+      if (all === null) {
         await client.query("ROLLBACK");
         return null;
       }
+      const tables = withCopy(all);
       const bytes = Math.min(roomBytes, SHARED_EXCHANGE_MAX_NEWS_BYTES);
       const room: NewsRoom = { bytes, entries: SHARED_EXCHANGE_MAX_NEWS };
       const wall = now();

@@ -19,6 +19,7 @@ import {
   sharedTableToCreate,
   type AppSyncableTableInfo,
   type DeclaredSharedTable,
+  type EntryLink,
 } from "@starkeep/common-data-api";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import type { CompiledQuery } from "kysely";
@@ -160,17 +161,118 @@ export function sharedCopyTableName(appId: string, table: string): string {
 }
 
 /**
+ * What an app reads in place of a table whose entries belong to other ones: the
+ * same entries, without those of a deleted one. The copy marks the deleted entry
+ * alone. When the cloud refuses the deletion, everything shows again by itself.
+ */
+function sharedCopyViewName(appId: string, table: string): string {
+  return appSyncableTableName(appId, `${VIEW_PREFIX}${table}`);
+}
+const VIEW_PREFIX = "_starkeep_seen_";
+
+type CopiedTable = Pick<AppSyncableTableInfo, "name"> & {
+  readonly belongsTo?: readonly EntryLink[] | undefined;
+};
+
+/** The links of a table to tables that the copy holds too. */
+const linksInCopy = <T extends CopiedTable>(table: CopiedTable, copied: readonly T[]) =>
+  (table.belongsTo ?? []).flatMap(({ table: name, field }) => {
+    const parent = copied.find((one) => one.name === name);
+    return parent ? [{ parent, field }] : [];
+  });
+
+/** What an app's query reads for a table of the copy. `copied` holds every table of it. */
+export function sharedCopyReadName(
+  appId: string,
+  table: string,
+  copied: readonly CopiedTable[],
+): string {
+  const info = copied.find(({ name }) => name === table);
+  return info && linksInCopy(info, copied).length > 0
+    ? sharedCopyViewName(appId, table)
+    : sharedCopyTableName(appId, table);
+}
+
+/**
+ * Whether an entry with these values belongs to one that the copy holds as
+ * deleted. An entry that the copy lacks counts as one that has not arrived.
+ */
+export function belongsToDeleted(
+  db: RawDatabase,
+  appId: string,
+  setId: string,
+  table: AppSyncableTableInfo,
+  values: Readonly<Record<string, unknown>>,
+): boolean {
+  return linksInCopy(table, copiedTables(db, appId)).some(({ parent, field }) => {
+    const id = values[field] ?? null;
+    if (id === null) return false;
+    const query = qb
+      .selectFrom(sharedCopyTableName(appId, parent.name))
+      .select("deleted_at")
+      .where(COPY_SET_COLUMN, "=", setId)
+      .where(parent.pkColumns[0]!, "=", id);
+    return (runAll(db, query.compile())[0]?.["deleted_at"] ?? null) !== null;
+  });
+}
+
+/**
+ * Give an app the views of these tables and no others. An opening that finds them
+ * as they have to be writes nothing. A view shows also the columns that its table
+ * gets later.
+ */
+function renewViews(
+  db: RawDatabase,
+  appId: string,
+  copied: readonly (CopiedTable & Pick<DeclaredSharedTable, "columns">)[],
+): void {
+  const views = new Map<string, CompiledQuery>();
+  for (const table of copied) {
+    const links = linksInCopy(table, copied);
+    if (links.length === 0) continue;
+    let seen = qb
+      .selectFrom(`${sharedCopyTableName(appId, table.name)} as entry`)
+      .selectAll("entry");
+    for (const { parent, field } of links) {
+      const key = parent.columns.find((column) => column.primaryKey)!.name;
+      seen = seen.where(({ not, exists, selectFrom, lit }) =>
+        not(
+          exists(
+            selectFrom(`${sharedCopyTableName(appId, parent.name)} as parent`)
+              .select(lit(1).as("one"))
+              .whereRef(`parent.${COPY_SET_COLUMN}`, "=", `entry.${COPY_SET_COLUMN}`)
+              .whereRef(`parent.${key}`, "=", `entry.${field}`)
+              .where("parent.deleted_at", "is not", null),
+          ),
+        ),
+      );
+    }
+    const name = sharedCopyViewName(appId, table.name);
+    views.set(name, qb.schema.createView(name).as(seen).compile());
+  }
+  for (const [name, text] of inSchema(db, "view", sharedCopyViewName(appId, ""))) {
+    // SQLite keeps the text from the name on.
+    if (views.get(name)?.sql.endsWith(text.slice(text.indexOf('"')))) views.delete(name);
+    else run(db, qb.schema.dropView(name).compile());
+  }
+  for (const view of views.values()) run(db, view);
+}
+
+/**
  * Create the table of the copy for each shared table that an app marks for
- * browsers. The key starts with the set.
+ * browsers, and the view of each one whose entries belong to others. The key
+ * starts with the set.
  */
 export function createSharedCopyTables(
   db: RawDatabase,
   appId: string,
   tables: readonly (DeclaredSharedTable & Pick<SyncableTableDeclaration, "indexes">)[],
 ): void {
-  const marked = tables
-    .filter((table) => table.offline === true)
-    .map((table) => ({ ...sharedTableToCreate(table), name: sharedTableStoredAs(table.name) }));
+  const copied = tables.filter((table) => table.offline === true);
+  const marked = copied.map((table) => ({
+    ...sharedTableToCreate(table),
+    name: sharedTableStoredAs(table.name),
+  }));
   createAppSyncableTables(
     db,
     appId,
@@ -183,6 +285,7 @@ export function createSharedCopyTables(
       ],
     })),
   );
+  whole(db, () => renewViews(db, appId, copied));
 }
 
 /** The shared tables of which the installed version of the app wants a copy here. */
@@ -193,11 +296,19 @@ export function copiedTables(db: RawDatabase, appId: string): AppSyncableTableIn
 
 /** Every table of the copies that exists, also of an earlier version of the app. */
 function storedCopyTables(db: RawDatabase, appId: string): string[] {
-  const query = qb.selectFrom("sqlite_master").select("name").where("type", "=", "table").compile();
-  const prefix = sharedCopyTableName(appId, "");
+  return inSchema(db, "table", sharedCopyTableName(appId, "")).map(([name]) => name);
+}
+
+/** What the database holds with this start of its name: the name, and the text that created it. */
+function inSchema(db: RawDatabase, type: "table" | "view", prefix: string): [string, string][] {
+  const query = qb
+    .selectFrom("sqlite_master")
+    .select(["name", "sql"])
+    .where("type", "=", type)
+    .compile();
   return runAll(db, query)
-    .map((row) => String(row["name"]))
-    .filter((name) => name.startsWith(prefix));
+    .map((row): [string, string] => [String(row["name"]), String(row["sql"])])
+    .filter(([name]) => name.startsWith(prefix));
 }
 
 // ---- The record of a copy -------------------------------------------------------
@@ -405,6 +516,7 @@ function hasOwnChanges(db: RawDatabase, appId: string, setId: string): boolean {
 export function dropSharedCopies(db: RawDatabase, appId: string): void {
   whole(db, () => {
     removeSharedCopies(db, appId);
+    renewViews(db, appId, []);
     for (const table of storedCopyTables(db, appId)) {
       run(db, qb.schema.dropTable(table).compile());
     }

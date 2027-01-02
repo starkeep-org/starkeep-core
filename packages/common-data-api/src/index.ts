@@ -29,6 +29,7 @@ export { parseAppSyncableTables } from "@starkeep/sync-engine";
 export type {
   AppSyncableColumnInfo,
   AppSyncableTableInfo,
+  EntryLink,
   AppSyncableNamespace,
   AppSyncableNamespaceStore,
   AppSyncableApplier,

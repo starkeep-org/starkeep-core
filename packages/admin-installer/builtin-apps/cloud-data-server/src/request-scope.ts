@@ -407,6 +407,10 @@ export async function decideNewGroup(
   return groupScope(appId, groupId, personId, "owner");
 }
 
+/** What the person may do in a group that the person's own list names, for an exchange. */
+export const decideListedGroup = ({ appId, personId }: SetScope, group: AppGroup): GroupScope =>
+  groupScope(appId, group.id, personId, group.can);
+
 const groupScope = (appId: string, groupId: string, personId: string, can: AppGroup["can"]) =>
   ({
     appId,

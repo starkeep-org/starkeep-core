@@ -15,6 +15,7 @@ import {
 } from "@starkeep/common-data-api";
 import {
   APP_DATA_SCHEMA,
+  NUMBER_INDEX_SUFFIX,
   OWNER_COLUMN,
   cloudAppTableName,
   sharedTableStoredAs,
@@ -42,14 +43,24 @@ export function quotedAppTable(appId: string, table: string): string {
  * table. A hash keeps two long names apart.
  */
 export function appTableObjectName(table: string, ...parts: string[]): string {
-  const full = [table, ...parts].join("$");
-  if (full.length <= MAX_NAME_LENGTH) return full;
+  return shortened([table, ...parts].join("$"), MAX_NAME_LENGTH);
+}
+
+function shortened(full: string, length: number): string {
+  if (full.length <= length) return full;
   const hash = createHash("sha256").update(full).digest("hex").slice(0, 12);
-  return `${full.slice(0, MAX_NAME_LENGTH - hash.length - 1)}$${hash}`;
+  return `${full.slice(0, length - hash.length - 1)}$${hash}`;
+}
+
+/** The unique index for the numbers in `field` of `table`. The end of the name stays in a long one. */
+export function numberIndexName(table: string, field: string): string {
+  const room = MAX_NAME_LENGTH - NUMBER_INDEX_SUFFIX.length;
+  return `${shortened(`${table}$${field}`, room)}${NUMBER_INDEX_SUFFIX}`;
 }
 
 interface StoredIndex {
   readonly name: string;
+  readonly unique: boolean;
   readonly keys: readonly string[];
   /** The columns that the index holds beside its keys. */
   readonly included: readonly string[];
@@ -67,8 +78,14 @@ async function indexesOf<DB>(db: Kysely<DB>, table: string): Promise<StoredIndex
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = ${APP_DATA_SCHEMA} AND c.relname = ${table} AND a.attnum > 0
   `.execute(db);
-  const { rows: indexes } = await sql<{ name: string; columns: string; keys: number }>`
-    SELECT x.relname AS name, i.indkey::text AS columns, i.indnkeyatts AS keys
+  const { rows: indexes } = await sql<{
+    name: string;
+    unique: boolean;
+    columns: string;
+    keys: number;
+  }>`
+    SELECT x.relname AS name, i.indisunique AS unique, i.indkey::text AS columns,
+      i.indnkeyatts AS keys
     FROM pg_index i
     JOIN pg_class c ON c.oid = i.indrelid
     JOIN pg_class x ON x.oid = i.indexrelid
@@ -81,22 +98,54 @@ async function indexesOf<DB>(db: Kysely<DB>, table: string): Promise<StoredIndex
       .split(" ")
       .map((number) => names.get(number) ?? "");
     const keys = Number(index.keys);
-    return { name: index.name, keys: all.slice(0, keys), included: all.slice(keys) };
+    const { name, unique } = index;
+    return { name, unique, keys: all.slice(0, keys), included: all.slice(keys) };
   });
 }
 
 const listed = (columns: readonly string[]) => columns.map((c) => `"${c}"`).join(", ");
 
 /**
- * Give a table of app shared data the index for the news of an exchange: the time
- * of each entry, with the key and the writer beside it, so that the question for
- * news reads no entry. The key stands outside the index's own key, which takes
- * 8 columns and 1 KiB at most on DSQL.
+ * Give `table` an index on `keys` that also holds the columns of `beside`, so that
+ * a question for these columns alone reads no entry. They stand outside the index's
+ * own key, which takes 8 columns and 1 KiB at most on DSQL.
  *
- * The two indexes that every other table has go, because no read of the platform
- * needs them here and each one costs every write. One that the app itself declares
- * stays. Until DSQL has built the new index, an exchange answers the same and costs
- * more.
+ * The plain indexes of `replaced` go, because each index costs every write. A unique
+ * one stays, because it also refuses a second entry. Until DSQL has built the new
+ * index, a question gets the same answer and costs more.
+ */
+async function indexWith<DB>(
+  db: Kysely<DB>,
+  table: string,
+  name: string,
+  keys: readonly string[],
+  beside: readonly string[],
+  replaced: ReadonlyArray<readonly string[]>,
+): Promise<void> {
+  const indexes = await indexesOf(db, table);
+  const has = ({ keys: k, included }: StoredIndex) =>
+    k.join(" ") === keys.join(" ") && beside.every((column) => included.includes(column));
+  if (!indexes.some(has)) {
+    await sql
+      .raw(
+        `CREATE INDEX ASYNC IF NOT EXISTS "${appTableObjectName(table, name)}" ` +
+          `ON ${APP_DATA_SCHEMA}."${table}"(${listed(keys)}) INCLUDE (${listed(beside)})`,
+      )
+      .execute(db);
+  }
+  const old = replaced.map((list) => list.join(" "));
+  for (const index of indexes) {
+    if (index.unique || index.included.length > 0) continue;
+    if (!old.includes(index.keys.join(" "))) continue;
+    await sql.raw(`DROP INDEX IF EXISTS ${APP_DATA_SCHEMA}."${index.name}"`).execute(db);
+  }
+}
+
+/**
+ * Give a table of app shared data the index for the news of an exchange: the time
+ * of each entry, with the key and the writer beside it. The two indexes that every
+ * other table has go, because no read of the platform needs them here. One that the
+ * app itself declares stays.
  */
 export async function indexNews<DB>(
   db: Kysely<DB>,
@@ -105,25 +154,31 @@ export async function indexNews<DB>(
   declared: ReadonlyArray<readonly string[]>,
 ): Promise<void> {
   const keys = [OWNER_COLUMN, "updated_at"];
-  const beside = [...keyColumns, "node_id"];
-  const indexes = await indexesOf(db, table);
-  const has = ({ keys: k, included }: StoredIndex) =>
-    k.join(" ") === keys.join(" ") && beside.every((column) => included.includes(column));
-  if (!indexes.some(has)) {
-    await sql
-      .raw(
-        `CREATE INDEX ASYNC IF NOT EXISTS "${appTableObjectName(table, "news")}" ` +
-          `ON ${APP_DATA_SCHEMA}."${table}"(${listed(keys)}) INCLUDE (${listed(beside)})`,
-      )
-      .execute(db);
-  }
   // The new index also serves an app that declares one by the time alone.
-  const byWriter = [OWNER_COLUMN, "node_id", "updated_at"].join(" ");
-  const kept = declared.some((list) => list.join(" ") === byWriter);
-  const replaced = [keys.join(" "), ...(kept ? [] : [byWriter])];
-  for (const index of indexes) {
-    if (index.included.length > 0 || !replaced.includes(index.keys.join(" "))) continue;
-    await sql.raw(`DROP INDEX IF EXISTS ${APP_DATA_SCHEMA}."${index.name}"`).execute(db);
+  const byWriter = [OWNER_COLUMN, "node_id", "updated_at"];
+  const kept = declared.some((list) => list.join(" ") === byWriter.join(" "));
+  const replaced = kept ? [keys] : [keys, byWriter];
+  await indexWith(db, table, "news", keys, [...keyColumns, "node_id"], replaced);
+}
+
+/**
+ * Give a table whose entries belong to others the index by which a deletion finds
+ * them, for each of `fields`: the key of each entry, and whether it is deleted. The
+ * primary key answers for the field that leads it, because DSQL keeps each column
+ * of the table there. The index also serves an app that declares one on the field
+ * alone. Without it, a deletion finds the same entries and costs more.
+ */
+export async function indexLinks<DB>(
+  db: Kysely<DB>,
+  table: string,
+  keyColumns: readonly string[],
+  fields: readonly string[],
+): Promise<void> {
+  for (const field of new Set(fields)) {
+    if (field === keyColumns[0]) continue;
+    const keys = [OWNER_COLUMN, field];
+    const beside = [...keyColumns.filter((column) => column !== field), "deleted_at"];
+    await indexWith(db, table, `${field}$parts`, keys, beside, [keys]);
   }
 }
 
@@ -152,6 +207,90 @@ export async function createMissingIndexes<DB>(
       )
       .execute(db);
   }
+}
+
+/** How long an install waits for the index of a new field, and how often it looks. */
+const NUMBER_INDEX_WAIT_MS = 5 * 60 * 1000;
+const NUMBER_INDEX_LOOK_MS = 500;
+
+/**
+ * Give `field` of `table` the unique index that keeps the numbers of each group,
+ * or of all users, apart, and wait until the database enforces it. DSQL builds the
+ * index in the background and refuses no number before the end, so no entry may get
+ * a number earlier. An index that never gets ready goes, and the next install
+ * builds it anew.
+ */
+export async function ensureNumberIndex<DB>(
+  db: Kysely<DB>,
+  table: string,
+  field: string,
+  waitMs = NUMBER_INDEX_WAIT_MS,
+): Promise<void> {
+  const name = numberIndexName(table, field);
+  await sql
+    .raw(
+      `CREATE UNIQUE INDEX ASYNC IF NOT EXISTS "${name}" ` +
+        `ON ${APP_DATA_SCHEMA}."${table}"("${OWNER_COLUMN}", "${field}")`,
+    )
+    .execute(db);
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const { rows } = await sql<{ valid: boolean }>`
+      SELECT i.indisvalid AS valid
+      FROM pg_index i
+      JOIN pg_class x ON x.oid = i.indexrelid
+      JOIN pg_namespace n ON n.oid = x.relnamespace
+      WHERE n.nspname = ${APP_DATA_SCHEMA} AND x.relname = ${name}
+    `.execute(db);
+    if (rows[0]?.valid === true) return;
+    if (Date.now() >= deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, NUMBER_INDEX_LOOK_MS));
+  }
+  await sql
+    .raw(`DROP INDEX IF EXISTS ${APP_DATA_SCHEMA}."${name}"`)
+    .execute(db)
+    .catch(() => {});
+  throw new Error(
+    `The cloud database did not finish the index for the numbers in "${field}" of ${table}. ` +
+      `Nothing got a number yet. Install the app again.`,
+  );
+}
+
+/**
+ * The fields of the app's tables that can hold no number twice, by the name of the
+ * table in `app_data`. The index says so, and not the registry, because a version
+ * of the app without the field leaves the index. Only a unique one counts, because
+ * the name of an app's own index on a field `number` ends alike.
+ */
+export async function numberedFields<DB>(
+  db: Kysely<DB>,
+  appId: string,
+): Promise<ReadonlyMap<string, string[]>> {
+  const { rows } = await sql<{
+    table: string;
+    field: string;
+    number: number;
+    columns: string;
+    keys: number;
+  }>`
+    SELECT c.relname AS table, a.attname AS field, a.attnum AS number,
+      i.indkey::text AS columns, i.indnkeyatts AS keys
+    FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indrelid
+    JOIN pg_class x ON x.oid = i.indexrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute a ON a.attrelid = c.oid
+    WHERE n.nspname = ${APP_DATA_SCHEMA} AND c.relname LIKE ${`${cloudAppTableName(appId, "")}%`}
+      AND i.indisunique AND x.relname LIKE ${`%${NUMBER_INDEX_SUFFIX}`}
+      AND a.attname <> ${OWNER_COLUMN} AND a.attnum > 0
+  `.execute(db);
+  const fields = new Map<string, string[]>();
+  for (const { table, field, number, columns, keys } of rows) {
+    // As in `indexesOf`, the key columns come first.
+    if (!String(columns).split(" ").slice(0, Number(keys)).includes(String(number))) continue;
+    fields.set(table, [...(fields.get(table) ?? []), field]);
+  }
+  return fields;
 }
 
 /** A table of `app_data`, with the roles that may insert into it. */

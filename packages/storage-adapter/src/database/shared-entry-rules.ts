@@ -7,6 +7,7 @@ import {
   AUTHOR_COLUMN,
   ENTRY_TOO_LARGE,
   NOT_AUTHOR,
+  PARENT_DELETED,
   READ_ONLY,
   SHARED_ENTRY_MAX_BYTES,
   sharedEntryBytes,
@@ -58,6 +59,15 @@ export class NotTheAuthor extends Error {
   }
 }
 
+/** The entry belongs to one that somebody deleted, so it has no place. */
+export class ParentDeleted extends Error {
+  override readonly name = "ParentDeleted";
+  readonly code = PARENT_DELETED;
+  constructor() {
+    super("Somebody deleted what this entry belongs to");
+  }
+}
+
 /** The write would make the entry larger than one entry may be. */
 export class EntryTooLarge extends Error {
   override readonly name = "EntryTooLarge";
@@ -75,7 +85,7 @@ export class UnknownChangeRule extends Error {
   }
 }
 
-type SharedTable = AppRowTable & { readonly name: string };
+type SharedTable = AppRowTable & { readonly name: string; readonly numberedBy?: string };
 type WriteOp = "insert" | "update" | "delete";
 
 /**
@@ -169,14 +179,19 @@ export function sharedEntryKey(
   return key;
 }
 
-/** The columns that a write names, without the key and the author. An app may name one `constructor`. */
+/**
+ * The columns that a write names, without the key, and without the author and the
+ * number, which Starkeep alone sets. An app may name one `constructor`.
+ */
 export function sharedEntryValues(
   entry: NamedWrite,
   key: Readonly<Record<string, unknown>>,
+  { numberedBy }: Pick<SharedTable, "numberedBy">,
 ): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(entry.row ?? {}).filter(
-      ([column]) => column !== AUTHOR_COLUMN && !Object.hasOwn(key, column),
+      ([column]) =>
+        column !== AUTHOR_COLUMN && column !== numberedBy && !Object.hasOwn(key, column),
     ),
   );
 }
