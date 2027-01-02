@@ -43,9 +43,10 @@ type Row = Record<string, unknown>;
 
 /**
  * How many entries one transaction deletes beside the one that the person names.
- * DSQL changes at most 10 MB in a transaction, and one entry holds up to 16 KiB.
+ * DSQL changes at most 10 MB in a transaction, which leaves 40,000 bytes for each of
+ * them: up to 16 KiB of values, the time of each field, and an entry in each index.
  */
-export const PARTS_AT_ONCE = 500;
+export const PARTS_AT_ONCE = 250;
 
 /** What one transaction stored. */
 export interface StoredAction {

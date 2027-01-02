@@ -186,7 +186,7 @@ The run takes some minutes and deletes its entries at the end.
 
 Two members add tasks at the same moment, and one of them deletes tasks with up to
 5,000 comments, on real AWS. The steps read the plan of each statement under the app's
-role, and measure one transaction with 500 comments of nearly 16 KiB. When Aurora DSQL
+role, and measure one transaction with 250 comments of nearly 16 KiB. When Aurora DSQL
 takes no such transaction, the step fails and names the bytes, the time and the count
 that one transaction holds. A deletion in a group of 2,000 comments and 2,000 relations
 fails above a fixed number of database units. The test cloud needs Huddle, as above. Run

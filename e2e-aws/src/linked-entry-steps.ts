@@ -535,8 +535,8 @@ export async function linkedEntrySteps(
       const row = { id: "template", words: "Twice", task_id: task };
       assert.equal(await add(kim, group, "comments", row), "ok");
       await copies(group, "template", [
-        { task_id: task, also_task_id: task, count: 250 },
-        { task_id: null, also_task_id: task, count: 200 },
+        { task_id: task, also_task_id: task, count: 0.5 * PARTS_AT_ONCE },
+        { task_id: null, also_task_id: task, count: 0.4 * PARTS_AT_ONCE },
       ]);
       assert.equal(await removeTask(group, task), "ok");
       assert.equal(await liveIn(group), 0);
@@ -597,6 +597,7 @@ export async function linkedEntrySteps(
 
     for (const [count, kind] of [
       [MANY_COMMENTS, "ordinary"],
+      [2 * PARTS_AT_ONCE, "longest"],
       [MANY_LONG_COMMENTS, "longest"],
     ] as const) {
       await run(`one request deletes a task with ${count} ${kind} comments`, async () => {

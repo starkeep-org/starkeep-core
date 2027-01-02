@@ -222,8 +222,8 @@ describe("the entries that belong to a deleted one", () => {
   });
 
   it.each([
-    [400, 450],
-    [450, 1_200],
+    [0.8 * PARTS_AT_ONCE, 0.9 * PARTS_AT_ONCE],
+    [0.9 * PARTS_AT_ONCE, 1_200],
   ])("go all although %i of %i name the deleted one in both fields", async (both, all) => {
     await add(ANNA, "tasks", { id: "t1" });
     await pg.query(
@@ -277,7 +277,7 @@ describe("the entries that belong to a deleted one", () => {
 
     commits = 10;
     await expect(remove(ANNA, "tasks", { id: "t1" })).resolves.toEqual({ changes: 1 });
-    expect(commits).toBe(12);
+    expect(commits).toBe(10 + Math.ceil(1_200 / PARTS_AT_ONCE) - 1);
     expect(await live("tasks")).toEqual([]);
     expect(await live("comments")).toEqual([]);
     const times = (await rowsOf("comments")).map((r) => r["updated_at"]);

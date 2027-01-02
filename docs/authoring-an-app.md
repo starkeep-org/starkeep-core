@@ -761,6 +761,10 @@ other table needs it too.
 
 - **Delete the task alone.** Send no call for the comments and the files. A person who
   may delete the task needs no right to delete each comment.
+- **A task with more than 250 comments goes in several steps,** and the task itself goes
+  last. Until then, other people see it with fewer comments. When the call fails on the
+  way, send the same deletion again, and it goes on with the rest. A browser's copy does
+  this by itself at the next sync.
 - **Expect the reason `parent-deleted`,** a 409, for a new comment on a deleted task, and
   for a comment that moves to one. Keep the person's text on the page.
 - **A comment whose task is not there counts as early,** not as wrong. Starkeep stores
