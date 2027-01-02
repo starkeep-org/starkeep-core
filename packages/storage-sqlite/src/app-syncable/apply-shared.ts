@@ -182,7 +182,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     const { op } = entry;
     const skipped = judgeSharedWrite(table, { op, key, values, conditions }, writer, stored);
     if (skipped !== null) return { changes: 0, skipped };
-    const after: Record<string, unknown> = { ...held, ...values };
+    const after: Record<string, unknown> = { ...held, ...key, ...values };
     const lives = op !== "delete" && (after["deleted_at"] ?? null) === null;
     if (lives && belongsToDeleted(this.db, entry.appId, this.setId, table, after)) {
       throw new ParentDeleted();

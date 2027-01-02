@@ -146,6 +146,24 @@ describe("the copy", () => {
     expect(await ids("comments")).toEqual(["c3", "c4", "c5"]);
   });
 
+  it("refuses a new entry whose key names an entry that it holds as deleted", async () => {
+    const field = (name: string) => ({ ...text(name), primaryKey: true, notNull: true });
+    const relations: DeclaredSharedTable = {
+      ...LINKS,
+      name: "relations",
+      columns: [field("from_id"), field("to_id")],
+    };
+    installShared(db, [TASKS, COMMENTS, LINKS, relations]);
+    openCopy(db, "anna");
+    entries = entriesOf(db, ANNA);
+    await entries.deleteRow("tasks", { id: "t1" });
+    await expect(
+      entries.insertRow("relations", { from_id: "t2", to_id: "t1" }),
+    ).rejects.toMatchObject({ code: "parent-deleted" });
+    await entries.insertRow("relations", { from_id: "t2", to_id: "t9" });
+    expect((await query("relations")).rows).toMatchObject([{ from_id: "t2", to_id: "t9" }]);
+  });
+
   it("takes no number from the app", async () => {
     await entries.insertRow("tasks", { id: "t3", title: "t", number: 9 });
     await entries.updateRow("tasks", { id: "t3" }, { number: 8 });
