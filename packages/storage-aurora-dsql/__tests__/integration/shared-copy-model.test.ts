@@ -76,10 +76,14 @@ const ask = () => buildSharedRequest(computer, OWNER)!;
 const answer = ({ request }: Request) =>
   answerSharedExchange(request, {
     appId: APP,
-    setId: EVERYONE_SET_ID,
-    writer: { personId: "ben", mayWrite: true, mayDeleteAny: false },
+    sets: [
+      {
+        id: EVERYONE_SET_ID,
+        writer: { personId: "ben", mayWrite: true, mayDeleteAny: false },
+      },
+    ],
     client,
-    clock: cloudClock,
+    clockOf: async () => cloudClock,
     roomBytes: Infinity,
     now: () => now,
   });

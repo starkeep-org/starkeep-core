@@ -14,6 +14,7 @@
  * connects as the DSQL admin PG role.
  */
 
+import { randomUUID } from "node:crypto";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import type { AppSharedTable, FileAccess, LabelKey, SyncableTable } from "@starkeep/admin-manifest";
@@ -33,6 +34,7 @@ import {
   cloudAppTableName,
   pgMetadataTableName,
   sharedTableStoredAs,
+  FIRST_DATA_ID,
 } from "@starkeep/protocol-primitives";
 import {
   FILE_RECORDS_TABLE,
@@ -53,6 +55,7 @@ import {
   appTableObjectName,
   cloudAppTablesFrom,
   createMissingIndexes,
+  indexNews,
   quotedAppTable,
 } from "./cloud-app-tables";
 import { createDsqlPool, DSQL_CONNECT_TIMEOUT_MS } from "./dsql-pool";
@@ -554,7 +557,8 @@ export async function runAppInstallDdl(
       // `node_id` (denormalized from updated_at by the applier) and
       // `deleted_at` columns for inline-HLC change tracking, plus an index on
       // `updated_at` for efficient pull scans and one on (node_id,
-      // updated_at) for the responder's per-node coverage watermark.
+      // updated_at) for the responder's per-node coverage watermark. Shared
+      // tables have one index for the news in place of these two (`indexNews`).
       //
       // Every table also leads with the owner column, `user_id`, first in its
       // primary key and in every index: each user's rows are a library of
@@ -641,10 +645,19 @@ export async function runAppInstallDdl(
         // expensive question cheap to ask; these are what make it cheap to
         // answer, and without a matching one a new filter or a grouped count
         // is a full scan.
-        await createMissingIndexes(db, cloudAppTableName(appId, table.name), [
-          [OWNER_COLUMN, "updated_at"],
-          [OWNER_COLUMN, "node_id", "updated_at"],
-          ...table.indexes.map((index) => [OWNER_COLUMN, ...index.columns]),
+        const stored = cloudAppTableName(appId, table.name);
+        // `null` is the app's own file records, which belong to one person each.
+        const shared = (table.entry?.registry ?? "tables_json") !== "tables_json";
+        const declared = table.indexes.map((index) => [OWNER_COLUMN, ...index.columns]);
+        if (shared) await indexNews(db, stored, pks, declared);
+        await createMissingIndexes(db, stored, [
+          ...(shared
+            ? []
+            : [
+                [OWNER_COLUMN, "updated_at"],
+                [OWNER_COLUMN, "node_id", "updated_at"],
+              ]),
+          ...declared,
         ]);
         await grantOwnTable(table.name);
       }
@@ -784,19 +797,21 @@ export async function runAppInstallDdl(
         if (appSyncableFilesEnabled) {
           tablesInfo.push(FILE_RECORDS_TABLE_INFO);
         }
-        const sharedIn = (registry: ReturnType<typeof registryOf>) => {
+        const sharedIn = async (registry: SharedTableList) => {
           const tables = sharedTables.filter((table) => registryOf(table) === registry);
           if (tables.length === 0) return null;
+          const dataId = await dataIdsOf(db, appId, registry);
           return JSON.stringify(
-            tables.map((table) =>
-              withLaterFields(sharedTableInfo(table), sharedTableStoredAs(table.name, table.in)),
-            ),
+            tables.map((table) => ({
+              ...withLaterFields(sharedTableInfo(table), sharedTableStoredAs(table.name, table.in)),
+              data: dataId(table.name),
+            })),
           );
         };
         const everyShared: Record<string, unknown> = {
-          shared_tables_json: sharedIn("shared_tables_json"),
+          shared_tables_json: await sharedIn("shared_tables_json"),
           shared_files_enabled: sharedFiles,
-          group_tables_json: sharedIn("group_tables_json"),
+          group_tables_json: await sharedIn("group_tables_json"),
           group_files_enabled: groupFiles,
         };
         const shared = Object.fromEntries(
@@ -1010,7 +1025,9 @@ async function deletePublicShares(db: Kysely<DdlDb>, appId: string): Promise<voi
  * kept-data record. Only `cli:delete-app-data` calls it, and only for an app that
  * is not installed.
  *
- * The record goes last, so a failure part-way leaves it and a rerun finishes.
+ * The record goes last, so a failure part-way leaves it and a rerun finishes. It
+ * gets new IDs for the data first. A reinstall after such a failure takes them
+ * over, so that a device can tell a copy of the deleted entries from new ones.
  * The tables are those that the app's role may write, so a table that a later
  * manifest no longer declared goes too, and so do the app's watermarks.
  */
@@ -1019,6 +1036,7 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
   await retryOnTransientDbError(`delete app data ${appId}`, async () => {
     const db = await makeDb(opts);
     try {
+      await renewDataIds(db, appId);
       for (const { name, writers } of await readAppTables(db)) {
         if (!writers.includes(pgRole)) continue;
         await sql.raw(`DROP TABLE IF EXISTS ${APP_DATA_SCHEMA}."${name}"`).execute(db);
@@ -1150,12 +1168,66 @@ const SHARED_REGISTRY_COLUMNS = [
   "group_files_enabled",
 ];
 
+/** The columns of a registry row that list shared tables, each table with the ID of its data. */
+const SHARED_TABLE_LISTS = ["shared_tables_json", "group_tables_json"] as const;
+type SharedTableList = (typeof SHARED_TABLE_LISTS)[number];
+
 /**
  * The registry column that names a shared table. Tables with groups have one of
  * their own, so code that serves the entries of all users never learns of them.
  */
-function registryOf(table: Pick<AppSharedTable, "in">): "shared_tables_json" | "group_tables_json" {
+function registryOf(table: Pick<AppSharedTable, "in">): SharedTableList {
   return table.in === "groups" ? "group_tables_json" : "shared_tables_json";
+}
+
+/**
+ * The ID of the data in each shared table of an app: from the registry entry, else
+ * from the record of kept data, else a new one. A table of theirs without an ID
+ * is from before the IDs.
+ */
+async function dataIdsOf(
+  db: Kysely<DdlDb>,
+  appId: string,
+  list: SharedTableList,
+): Promise<(table: string) => string> {
+  const known = new Map<string, string>();
+  for (const registry of [CLOUD_TABLES.retainedAppData, CLOUD_TABLES.appSyncableNamespaces]) {
+    if (!(await platformTableExists(db, registry))) continue;
+    for (const { name, data } of (await sharedTablesIn(db, registry, appId, list)) ?? []) {
+      known.set(name, data ?? FIRST_DATA_ID);
+    }
+  }
+  return (table) => known.get(table) ?? randomUUID();
+}
+
+/** Give the kept data of an app new IDs, before its tables go. */
+async function renewDataIds(db: Kysely<DdlDb>, appId: string): Promise<void> {
+  const held = await sharedRegistryColumns(db);
+  for (const list of SHARED_TABLE_LISTS) {
+    if (!held.includes(list)) continue;
+    const tables = await sharedTablesIn(db, CLOUD_TABLES.retainedAppData, appId, list);
+    if (tables === null) continue;
+    await db
+      .updateTable(CLOUD_TABLES.retainedAppData)
+      .set({ [list]: JSON.stringify(tables.map((table) => ({ ...table, data: randomUUID() }))) })
+      .where("app_id", "=", appId)
+      .execute();
+  }
+}
+
+async function sharedTablesIn(
+  db: Kysely<DdlDb>,
+  registry: string,
+  appId: string,
+  list: SharedTableList,
+): Promise<AppSyncableTableInfo[] | null> {
+  const row = await db
+    .selectFrom(registry)
+    .select(list)
+    .where("app_id", "=", appId)
+    .executeTakeFirst();
+  const json = row?.[list];
+  return typeof json === "string" ? (JSON.parse(json) as AppSyncableTableInfo[]) : null;
 }
 
 /** A cloud uninstall's kept data, as `platform.retained_app_data` records it. */

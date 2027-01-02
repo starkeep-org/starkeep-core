@@ -301,6 +301,23 @@ describe("POST sign-out", () => {
   });
 });
 
+describe("POST sign-out for one member", () => {
+  const signOut = (userId: string) =>
+    routes.POST(req({ cookie: `${TOKEN_COOKIE}=${idToken}`, body: { userId } }), ctx("sign-out"));
+
+  it("clears the cookies of this member's session", async () => {
+    const res = await signOut("user-1");
+    expect(res.status).toBe(200);
+    expect(cookiesOf(res).every((c) => c.includes("Max-Age=0"))).toBe(true);
+  });
+
+  it("leaves the session of another member, who signed in meanwhile (ACCESS-1246)", async () => {
+    const res = await signOut("user-2");
+    expect(res.status).toBe(409);
+    expect(cookiesOf(res)).toEqual([]);
+  });
+});
+
 describe("GET probe", () => {
   it("reports a signed-in caller", async () => {
     const res = await routes.GET(
@@ -330,6 +347,144 @@ describe("GET token", () => {
 
   it("401s an anonymous caller rather than minting anything", async () => {
     expect((await routes.GET(req({ method: "GET" }), ctx("token"))).status).toBe(401);
+  });
+});
+
+/** Each way in which the pool gives no word about the session. */
+const SILENT: [string, () => Response][] = [
+  [
+    "cannot be reached",
+    () => {
+      throw new TypeError("fetch failed");
+    },
+  ],
+  ["fails", () => Response.json({ __type: "InternalErrorException" }, { status: 500 })],
+  [
+    "has too many requests",
+    () => Response.json({ __type: "TooManyRequestsException" }, { status: 400 }),
+  ],
+];
+
+describe.each(SILENT)("while the user pool %s (ACCESS-1248)", (_, answer) => {
+  const cookie = `${SESSION_COOKIE}=refresh-abc`;
+  beforeEach(() => stubCognito(answer));
+
+  it("no route says that the session ended, or clears a cookie", async () => {
+    const answers = [
+      await routes.GET(req({ method: "GET", cookie }), ctx()),
+      await routes.GET(req({ method: "GET", cookie }), ctx("token")),
+      await routes.POST(req({ cookie }), ctx("refresh")),
+      await routes.POST(
+        req({ cookie, body: { publicKey: "k", userId: "user-1" } }),
+        ctx("browser-key"),
+      ),
+    ];
+    expect(answers.map(({ status }) => status)).toEqual([503, 503, 503, 503]);
+    expect(await answers[3]!.json()).toMatchObject({ code: "SESSION_UNKNOWN" });
+    expect(answers.flatMap(cookiesOf)).toEqual([]);
+  });
+
+  it("a sign-out still clears the cookies", async () => {
+    const res = await routes.POST(req({ cookie, body: { userId: "user-1" } }), ctx("sign-out"));
+    expect(res.status).toBe(200);
+    expect(cookiesOf(res).every((c) => c.includes("Max-Age=0"))).toBe(true);
+  });
+});
+
+describe("while the user pool's keys cannot be read (ACCESS-1248)", () => {
+  it("no route says that the session ended", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation(async (url: string) =>
+          String(url).includes("jwks.json")
+            ? new Response("", { status: 503 })
+            : Response.json({ AuthenticationResult: { IdToken: idToken, AccessToken: "access" } }),
+        ),
+    );
+    const cookie = `${TOKEN_COOKIE}=${idToken}; ${SESSION_COOKIE}=refresh-abc`;
+    const probe = await routes.GET(req({ method: "GET", cookie }), ctx());
+    const refresh = await routes.POST(req({ cookie }), ctx("refresh"));
+    expect([probe.status, refresh.status]).toEqual([503, 503]);
+    expect(cookiesOf(refresh)).toEqual([]);
+  });
+});
+
+describe("while the user pool takes requests and never answers (ACCESS-1248)", () => {
+  // Each request ends with its own time limit alone, which the test makes short.
+  beforeEach(() => {
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const limit = new AbortController();
+      setTimeout(() => limit.abort(new DOMException("", "TimeoutError")), 5);
+      return limit.signal;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+          }),
+      ),
+    );
+  });
+  afterEach(() => void vi.restoreAllMocks());
+  const cookie = () => `${TOKEN_COOKIE}=${idToken}; ${SESSION_COOKIE}=refresh-abc`;
+
+  it("the probe says that nobody knows", async () => {
+    expect((await routes.GET(req({ method: "GET", cookie: cookie() }), ctx())).status).toBe(503);
+  });
+
+  it("a sign-out ends the session (ACCESS-1247)", async () => {
+    const res = await routes.POST(
+      req({ cookie: cookie(), body: { userId: "user-1" } }),
+      ctx("sign-out"),
+    );
+    expect(res.status).toBe(200);
+    expect(cookiesOf(res).every((c) => c.includes("Max-Age=0"))).toBe(true);
+  });
+});
+
+describe("a sign-out while the user pool's keys cannot be read", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () => new Response("", { status: 503 })),
+    );
+  });
+  const signOut = (userId: string, token: string) =>
+    routes.POST(
+      req({ cookie: `${token}${SESSION_COOKIE}=refresh-abc`, body: { userId } }),
+      ctx("sign-out"),
+    );
+  const clears = (res: Response) =>
+    res.status === 200 && cookiesOf(res).every((c) => c.includes("Max-Age=0"));
+
+  it("leaves the session of another member, whom the token names (ACCESS-1246)", async () => {
+    const spent = await signJwt(key, idClaims({ exp: Math.floor(Date.now() / 1000) - 60 }));
+    for (const token of [idToken, spent]) {
+      const res = await signOut("user-2", `${TOKEN_COOKIE}=${token}; `);
+      expect(res.status).toBe(409);
+      expect(cookiesOf(res)).toEqual([]);
+    }
+  });
+
+  it("clears the cookies of this member, and without a token that names anybody", async () => {
+    for (const token of [`${TOKEN_COOKIE}=${idToken}; `, `${TOKEN_COOKIE}=broken; `, ""]) {
+      expect(clears(await signOut("user-1", token))).toBe(true);
+    }
+  });
+});
+
+describe("a session that the user pool ended", () => {
+  it("gets the same words as no session at all", async () => {
+    stubCognito(() => Response.json({ __type: "NotAuthorizedException" }, { status: 400 }));
+    const cookie = `${SESSION_COOKIE}=spent`;
+    const probe = await routes.GET(req({ method: "GET", cookie }), ctx());
+    expect([probe.status, await probe.json()]).toEqual([200, { signedIn: false }]);
+    const body = { publicKey: "k", userId: "user-1" };
+    expect((await routes.POST(req({ cookie, body }), ctx("browser-key"))).status).toBe(401);
   });
 });
 

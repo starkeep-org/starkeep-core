@@ -1457,6 +1457,40 @@ Scenario: [SYNC-072] A member in a private window uses an offline-ready app onli
   And the app does not open in that window once the network drops
 ```
 
+```gherkin
+@cloud
+Scenario: [SYNC-1251] A member whose browser deleted its copy gets the shared entries back at the next visit with a connection
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the browser's storage > loads what the cloud holds after the browser deleted it (SYNC-1251)"
+  # Note: SYNC-071 states the same for the member's own rows.
+  Given a member's browser deleted the copy of an app, as Safari may do after seven days without a visit
+  When the member opens the app with a connection
+  Then the app shows every shared entry that the cloud holds
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-1252] A member in a private window that refuses storage uses shared entries online as usual
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the browser's storage > leaves every call to the data proxy when the browser refuses it (SYNC-1252)"
+  Given a member opens an app in a private window that refuses offline storage
+  When the member reads and changes shared entries
+  Then each read and each change goes to the cloud and succeeds while the window has a connection
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-1277] A member with a slow connection sees the shared entries of the last visit after about one second
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the opening > shows the copy after one second when the session gets no answer (SYNC-1277)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the opening > closes the copy again when a late answer names another person (SYNC-1277)"
+  # Note: Until the answer arrives, the page shows the entries of the last person who signed in to the app in this browser. ACCESS-1246 states what happens to them.
+  Given a member used an app in a browser before, and the cloud takes several seconds to confirm the session
+  When the member opens the app
+  Then the app shows the entries of the last visit after about one second
+  And the page goes on without a reload once the cloud confirms the member's session
+```
+
 Behaviors owned elsewhere:
 
 - What an offline-ready app receives, and its offline storage states: APP-DEV-132 to APP-DEV-138 in [app-development.md](app-development.md).

@@ -130,7 +130,7 @@ const RECORD_LIVE_SINCE: Migration = defineMigration({
 });
 
 /**
- * The copies of shared entries on a computer (STA-463): the shared tables that
+ * The copies of shared entries in a browser (STA-463): the shared tables that
  * each app declares, one row for each copy, and the changes that the cloud
  * refused.
  */
@@ -180,10 +180,66 @@ const APP_SHARED_COPIES: Migration = defineMigration({
   ],
 });
 
+/**
+ * The names of a set's people in a browser, when they came, and which stored
+ * data of the cloud the entries of each table come from (STA-463).
+ */
+const APP_SHARED_PEOPLE: Migration = defineMigration({
+  id: "0006_app_shared_people",
+  steps: [
+    {
+      kind: "addColumn",
+      table: "platform_app_shared_copies",
+      column: "people_at",
+      type: "TEXT",
+    },
+    {
+      kind: "addColumn",
+      table: "platform_app_shared_copies",
+      column: "data_json",
+      type: "TEXT",
+    },
+    {
+      kind: "createTable",
+      table: "platform_app_shared_people",
+      sql: qb.schema
+        .createTable("platform_app_shared_people")
+        .ifNotExists()
+        .addColumn("app_id", "text", (c) => c.notNull())
+        .addColumn("set_id", "text", (c) => c.notNull())
+        .addColumn("person_id", "text", (c) => c.notNull())
+        .addColumn("name", "text")
+        .addColumn("place", "integer")
+        .addColumn("answered", "integer", (c) => c.notNull())
+        .addPrimaryKeyConstraint("pk_platform_app_shared_people", [
+          "app_id",
+          "set_id",
+          "person_id",
+        ] as never[])
+        .compile().sql,
+    },
+  ],
+});
+
+/** The groups of the person, on the record of the copy for all users of the app (STA-675). */
+const APP_SHARED_GROUPS: Migration = defineMigration({
+  id: "0007_app_shared_groups",
+  steps: [
+    {
+      kind: "addColumn",
+      table: "platform_app_shared_copies",
+      column: "groups_json",
+      type: "TEXT",
+    },
+  ],
+});
+
 export const LOCAL_MIGRATIONS: readonly Migration[] = [
   defineMigration({ id: BASELINE_ID, steps: [{ kind: "baseline" }] }),
   COMMON_DATA,
   FIELD_HLCS,
   RECORD_LIVE_SINCE,
   APP_SHARED_COPIES,
+  APP_SHARED_PEOPLE,
+  APP_SHARED_GROUPS,
 ];

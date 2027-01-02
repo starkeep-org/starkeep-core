@@ -12,19 +12,21 @@
  */
 import type { MinimalRequest } from "../data-proxy.js";
 import {
+  SessionUnknownError,
   clearCookies,
   cookiePath,
-  mintIdToken,
+  mintOrUnknown,
   poolConfig,
   readCookie,
+  refreshSession,
   requestHostMode,
   sessionCookieName,
   signOutAddress,
   tokenCookie,
+  unsafeNamedPerson,
 } from "./session.js";
-import { refreshTokens } from "./cognito.js";
 import { readAppAccess, registerBrowserKey } from "../browser-keys.js";
-import { verifyIdToken } from "./verify.js";
+import { SESSION_UNKNOWN } from "../session-unknown.js";
 
 export interface SessionRouteOptions {
   appId: string;
@@ -118,19 +120,13 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
     const refreshToken = readCookie(req, sessionCookieName(mode));
     if (!refreshToken) return json({ error: "Not authenticated" }, 401);
 
-    let minted;
-    try {
-      minted = await refreshTokens(cfg, refreshToken);
-    } catch {
-      // The refresh token is spent. Clear both cookies so the browser stops
-      // presenting a credential that will keep failing.
-      return json({ error: "Session expired" }, 401, clearCookies(appId, mode));
-    }
-    const claims = await verifyIdToken(minted.idToken, cfg);
-    if (!claims) return json({ error: "Session expired" }, 401, clearCookies(appId, mode));
+    const minted = await refreshSession(cfg, refreshToken);
+    // The refresh token is spent. Clear both cookies so the browser stops
+    // presenting a credential that will keep failing.
+    if (!minted) return json({ error: "Session expired" }, 401, clearCookies(appId, mode));
 
-    return json({ signedIn: true, email: claims.email }, 200, [
-      tokenCookie(appId, minted.idToken, minted.expiresIn, mode),
+    return json({ signedIn: true, email: minted.claims.email }, 200, [
+      tokenCookie(appId, minted.token, minted.expiresIn, mode),
     ]);
   }
 
@@ -140,8 +136,33 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
    * it the next "Sign in" would skip the password. Neither revokes the refresh
    * token — AdminUserGlobalSignOut is the tool for that, and it is an operator
    * action rather than something a page should be able to trigger.
+   *
+   * The offline copy names its member, `{ userId }`. The session of another
+   * member, who signed in to the app in another tab, stays and gets a 409.
    */
-  function signOut(req: MinimalRequest): Response {
+  async function signOut(req: MinimalRequest): Promise<Response> {
+    let userId: unknown;
+    try {
+      userId = (JSON.parse(await req.text()) as { userId?: unknown } | null)?.userId;
+    } catch {
+      // A page that names no member sends no body.
+    }
+    if (typeof userId === "string") {
+      let cookies: string[] = [];
+      let signedIn: string | null;
+      try {
+        const minted = await mintOrUnknown(req, appId);
+        signedIn = minted?.claims.sub ?? null;
+        if (minted?.setCookie) cookies = [minted.setCookie];
+      } catch (error) {
+        if (!(error instanceof SessionUnknownError)) throw error;
+        // A sign-out needs no sign-in service. The unchecked name can only refuse it.
+        signedIn = unsafeNamedPerson(req);
+      }
+      if (signedIn !== null && signedIn !== userId) {
+        return json({ error: "Another account is signed in" }, 409, cookies);
+      }
+    }
     return json(
       { signedIn: false, signOutUrl: signOutAddress(appId) },
       200,
@@ -157,7 +178,7 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
    * because the platform answers them on a request of its own.
    */
   async function probe(req: MinimalRequest): Promise<Response> {
-    const minted = await mintIdToken(req, appId);
+    const minted = await mintOrUnknown(req, appId);
     if (!minted) return json({ signedIn: false });
     const access =
       new URL(req.url, "http://probe.invalid").searchParams.get("include") === "access"
@@ -182,7 +203,7 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
    * an hour; the refresh token stays server-side.
    */
   async function token(req: MinimalRequest): Promise<Response> {
-    const minted = await mintIdToken(req, appId);
+    const minted = await mintOrUnknown(req, appId);
     if (!minted) return json({ error: "Not authenticated" }, 401);
     const remaining = Math.max(0, minted.claims.exp - Math.floor(Date.now() / 1000));
     return json(
@@ -213,16 +234,27 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
       return json({ error: "Body is not valid JSON" }, 400);
     }
     if (typeof publicKey !== "string") return json({ error: "publicKey is required" }, 400);
-    const minted = await mintIdToken(req, appId);
+    const minted = await mintOrUnknown(req, appId);
     if (!minted) return json({ error: "Not authenticated" }, 401);
     const cookies = minted.setCookie ? [minted.setCookie] : [];
     if (userId !== undefined && userId !== minted.claims.sub) {
       return json({ error: "Another account is signed in" }, 409, cookies);
     }
     const result = await registerBrowserKey(appId, { userToken: minted.token, publicKey });
-    return result.ok
-      ? json({ keyId: result.keyId }, 200, cookies)
+    if (result.ok) return json({ keyId: result.keyId }, 200, cookies);
+    // The session is good, so a 401 of the platform names a fault between the two servers.
+    return result.status === 401
+      ? json({ error: result.error, code: SESSION_UNKNOWN }, 503, cookies)
       : json({ error: result.error }, result.status, cookies);
+  }
+
+  /** A 503 without a cookie when the user pool is silent. The page tries again. */
+  async function answering(answer: Promise<Response>): Promise<Response> {
+    return answer.catch((error: unknown) => {
+      if (!(error instanceof SessionUnknownError)) throw error;
+      const body = { error: "The sign-in service did not answer. Try again." };
+      return json({ ...body, code: SESSION_UNKNOWN }, 503);
+    });
   }
 
   async function action(ctx: RouteContext): Promise<string> {
@@ -234,11 +266,11 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
       if (crossOrigin(req)) return json({ error: "Cross-origin request refused" }, 403);
       switch (await action(ctx)) {
         case "refresh":
-          return refresh(req);
+          return answering(refresh(req));
         case "sign-out":
           return signOut(req);
         case "browser-key":
-          return browserKey(req);
+          return answering(browserKey(req));
         default:
           return json({ error: "Unknown session action" }, 404);
       }
@@ -246,9 +278,9 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
     async GET(req, ctx) {
       switch (await action(ctx)) {
         case "":
-          return probe(req);
+          return answering(probe(req));
         case "token":
-          return token(req);
+          return answering(token(req));
         default:
           return json({ error: "Unknown session action" }, 404);
       }

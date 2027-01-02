@@ -16,9 +16,9 @@ import {
 import { SqliteAppSyncableApplier } from "../src/app-syncable/apply.js";
 import {
   createAppSyncableTables,
-  registerAppSyncableNamespace,
   type SyncableTableDeclaration,
 } from "../src/app-syncable/tables.js";
+import { registerAppSyncableNamespace } from "../src/app-syncable/register.js";
 
 const TASKS = appSyncableTableName("todo", "tasks");
 const at = (s: number, nodeId = "kim") => serializeHLC({ wallTime: s, counter: 0, nodeId });

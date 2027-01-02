@@ -51,6 +51,24 @@ export class CognitoError extends Error {
   }
 }
 
+/** Codes that Cognito sends with a 400 although the request was good. */
+const BUSY_CODES = ["TooManyRequestsException", "LimitExceededException", "ThrottlingException"];
+
+/**
+ * Whether the pool refused the request. A network error, a failure of Cognito and too many
+ * requests say nothing about the session.
+ */
+export function isPoolRefusal(error: unknown): boolean {
+  if (!(error instanceof CognitoError) || error.status >= 500 || error.status === 429) return false;
+  return !BUSY_CODES.includes(error.code ?? "");
+}
+
+/**
+ * How long one request waits for the pool. A sign-out can need the pool's keys and a new
+ * token, and the browser gives the whole sign-out ten seconds.
+ */
+export const POOL_TIMEOUT_MS = 4_000;
+
 async function callCognito(
   cfg: Pick<PoolConfig, "region">,
   operation: string,
@@ -63,6 +81,7 @@ async function callCognito(
       "X-Amz-Target": `AWSCognitoIdentityProviderService.${operation}`,
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(POOL_TIMEOUT_MS),
   });
 
   const text = await res.text();

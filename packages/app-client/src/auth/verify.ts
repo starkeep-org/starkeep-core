@@ -11,7 +11,7 @@
  * the result; a verifier that throws turns "this token is bad" into "this
  * service is broken", and on the auth path those must not look alike.
  */
-import type { PoolConfig } from "./cognito.js";
+import { POOL_TIMEOUT_MS, type PoolConfig } from "./cognito.js";
 
 export interface VerifiedClaims {
   sub: string;
@@ -48,7 +48,7 @@ export function issuerFor(cfg: PoolConfig): string {
 }
 
 async function fetchKeySet(cfg: PoolConfig): Promise<KeySet> {
-  const res = await fetch(jwksUrl(cfg));
+  const res = await fetch(jwksUrl(cfg), { signal: AbortSignal.timeout(POOL_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`JWKS fetch failed: ${res.status}`);
   const body = (await res.json()) as { keys?: Jwk[] };
   const keys = new Map<string, CryptoKey>();
@@ -83,6 +83,9 @@ function getKeySet(cfg: PoolConfig, forceRefresh = false): Promise<KeySet> {
   return pending;
 }
 
+/** The pool's keys could not be read, so nobody knows whether a token is good. */
+export class PoolKeysUnavailableError extends Error {}
+
 /** Test seam and operational escape hatch; not part of the verification path. */
 export function clearJwksCache(): void {
   keySets.clear();
@@ -111,6 +114,18 @@ export async function verifyIdToken(
   token: string,
   cfg: PoolConfig,
 ): Promise<VerifiedClaims | null> {
+  return judgeIdToken(token, cfg).catch(() => null);
+}
+
+/**
+ * The verdict of {@link verifyIdToken}, for a caller that must not read an outage as the
+ * end of a session. Throws {@link PoolKeysUnavailableError} without the pool's keys.
+ */
+export async function judgeIdToken(token: string, cfg: PoolConfig): Promise<VerifiedClaims | null> {
+  const keysOf = (forceRefresh = false) =>
+    getKeySet(cfg, forceRefresh).catch((cause: unknown) => {
+      throw new PoolKeysUnavailableError("The user pool's keys could not be read", { cause });
+    });
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
@@ -123,12 +138,12 @@ export async function verifyIdToken(
     const kid = header.kid;
     if (typeof kid !== "string") return null;
 
-    let keySet = await getKeySet(cfg);
+    let keySet = await keysOf();
     let key = keySet.keys.get(kid);
     if (!key) {
       // Unknown `kid` — the pool may have rotated. One re-fetch, then give up,
       // so a forged header cannot drive unbounded JWKS traffic.
-      keySet = await getKeySet(cfg, true);
+      keySet = await keysOf(true);
       key = keySet.keys.get(kid);
       if (!key) return null;
     }
@@ -157,7 +172,8 @@ export async function verifyIdToken(
       email: typeof payload.email === "string" ? payload.email : undefined,
       exp,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof PoolKeysUnavailableError) throw error;
     return null;
   }
 }
@@ -167,9 +183,20 @@ export async function verifyIdToken(
  * expiry to be worth re-minting. Never use this to authorize anything.
  */
 export function unsafeDecodeExp(token: string): number | null {
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  const payload = decodeJson(parts[1]);
-  const exp = payload?.exp;
+  const exp = unsafeDecode(token)?.exp;
   return typeof exp === "number" ? exp : null;
+}
+
+/**
+ * The person whom an unchecked token names. Only for a refusal while the pool's keys
+ * cannot be read. Never use this to authorize anything.
+ */
+export function unsafeDecodeSub(token: string): string | null {
+  const sub = unsafeDecode(token)?.sub;
+  return typeof sub === "string" ? sub : null;
+}
+
+function unsafeDecode(token: string): Record<string, unknown> | null {
+  const parts = token.split(".");
+  return parts.length === 3 ? decodeJson(parts[1]!) : null;
 }

@@ -12,6 +12,9 @@ case "$(basename "$cfg")" in
   repair-*) module=OutboundRepair;;
   cloudrows-*) module=CloudRows;;
   repeat-*) module=RepeatedRows;;
+  sets-*) module=SharedSets;;
+  browser-*) module=BrowserCopy;;
+  ends-*) module=CopyEnds;;
 esac
 mode=${2:-check}
 seconds=${3:-600}

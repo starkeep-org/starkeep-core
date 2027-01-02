@@ -2926,7 +2926,12 @@ Scenario: [ACCESS-258] An app developer whose installed app does not ask for an 
 Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no copy of the member's data in that browser
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > deletes the copy on sign-out, so the next open starts empty (ACCESS-243)"
-  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the copy without a network while the cloud lacks a change, unless told to discard it (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the changes that the cloud refuses, unless told to discard them (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is nothing while a change that the cloud refused stands on the list (ACCESS-243, APP-DATA-1276)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the groups of a person > stay at a sign-out whose own sync lost a change, also when a group with an older loss goes (ACCESS-243)"
+  # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "a sign-out after an earlier sync lost a change > names the change until the person gives it up (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > takes no change from another tab while the session ends, so none counts as done and gets lost (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > ends the session also when the browser refuses the deletion, and deletes the copy at the next sign-out (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > ships a write made during the sign-out's round before it deletes the copy (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers a sign-out whose rounds outlast the deadline with the waiting count, and deletes nothing afterwards (ACCESS-243)"
@@ -2939,8 +2944,23 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
   Given a member uses an offline-ready app in a browser
   When the member signs out of the app
   Then the browser holds no copy of the member's rows or records for the app
-  And changes that had not reached the cloud reach it before the copy is deleted, when the network is up
-  And with no network, the app tells the member how many changes would be lost and signs out only if the member confirms
+  And changes that had not reached the cloud reach it before the copy is deleted
+  And when the cloud refuses a change, the app tells the member how many changes would be lost and signs out only if the member confirms
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1278] A member cannot sign out of an app in the browser without a connection
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the session and the copy without a network, also when told to discard the changes (ACCESS-1278)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the session and the copy when the connection goes after the changes left (ACCESS-1278)"
+  # Test: packages/app-client/__tests__/shell/league.spec.ts › "signs out with a connection alone, and keeps a waiting change until then (ACCESS-1278, ACCESS-1247)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of other people at the next contact, when the answer to a sign-out got lost (ACCESS-1278)"
+  # Note: Only the app's server can end the session, because no script can touch the sign-in cookie. When the connection goes after the server ended the session and before its answer arrives, the app says the same, and the next contact signs the member out as in ACCESS-1245.
+  Given a member uses an offline-ready app in a browser without a connection
+  When the member signs out of the app
+  Then the app says that a sign-out needs a connection
+  And the member stays signed in, and the browser keeps the copy and the waiting changes
 ```
 
 ```gherkin
@@ -2950,7 +2970,7 @@ Scenario: [ACCESS-257] A second member who signs in to an offline-ready app in t
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)"
   # Coverage: partial. The fake cloud keeps one data set for every member, so the test checks only rows that never reached the cloud; no test checks that the cloud sends the second member none of the first member's rows.
   # Note: The browser keeps one copy per app and member (option 6A). Another member's copy never opens beside this one, and a sign-out deletes the signed-out member's copy alone.
-  Given a member signed out of an offline-ready app in a browser with no network, and kept the changes the cloud had not received
+  Given a member used an offline-ready app in a browser, and the cloud has not received some of the member's changes
   When a second member signs in to the app in the same browser
   Then the app shows only the second member's rows and records
   And the second member's sign-out leaves the first member's waiting changes in the browser
@@ -3053,6 +3073,141 @@ Scenario: [ACCESS-252] A member's offline-ready app answers common records from 
   Then the app sends those requests to the cloud, and they fail while the browser is offline
   And the app's own rows still answer from the browser's copy
   And once the copy has learned the app's access, the copy answers common records offline from then on, across reloads
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1242] A member whom an owner took off a project finds the project gone from the browser after the next contact, and every other project as before
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a right that changed while the browser had no connection > takes one group from the browser, and leaves the others (ACCESS-1242)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "the groups of a person > leave the browser when the owner takes the person off, and no other group leaves (ACCESS-1242)"
+  # Note: Nobody can take back what the member has seen. The app says nothing about the changes that went with the project.
+  Given a member's browser holds the projects "Trip to Boston" and "Garden", and a changed task waits for the cloud in each
+  And the owner of "Trip to Boston" took the member off the project
+  When the browser reaches the cloud
+  Then the app shows nothing of "Trip to Boston", also after the browser loses the connection again
+  And the change to "Trip to Boston" reaches nobody
+  And "Garden" shows all its tasks, and its people find the member's change
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1243] An app developer's browser copy never receives an entry of a group that the member may not read
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a request that a changed page builds itself > brings nothing of a group to which the person never belonged, and changes nothing (ACCESS-1243)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a request that a changed page builds itself > brings nothing of a group whose owner took the person off the list, and changes nothing (ACCESS-1243)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a request that a changed page builds itself > brings nothing of a group that its owner deleted, and changes nothing (ACCESS-1243)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a request that a changed page builds itself > brings nothing of a group of another app in which the person can write, and changes nothing (ACCESS-1243)"
+  # Note: The rule holds for a request that a changed page builds itself and signs with the browser's own key.
+  Given an app developer's app keeps an offline copy for a member in a browser
+  When the copy asks the cloud for the entries of <group>, or sends a change to one
+  Then the answer names no such group, and brings no entry of it
+  And no entry of the group changes
+
+  Examples:
+    | group                                                     |
+    | another person's group to which the member never belonged |
+    | a group whose owner took the member off the list          |
+    | a group that its owner deleted                            |
+    | a group of another app in which the member can write      |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1244] A member who may no longer use an app keeps no shared entry of it in the browser
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry when the person may no longer use the app (ACCESS-1244)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copies of two people's browsers > lose every entry when the person may no longer use the app (ACCESS-1244)"
+  # Note: Without a connection, nothing can reach the browser, so the copy stays readable until the next contact.
+  Given a member's browser holds the shared entries of an app, with a change that waits
+  And a cloud operator takes the app away from the member
+  When the member's browser next reaches the cloud
+  Then the browser holds no shared entry of the app, and the waiting change is gone
+  And the cloud took no change
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1245] A member whose session ended leaves no other member's entry in the browser
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of other people once nobody is signed in (ACCESS-1245)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "an opening in a second tab > shows the entries again after a new sign-in, also in the first tab (ACCESS-1245)"
+  # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "takes the entries away at the next sync when the session ended after a registration (ACCESS-1245)"
+  Given a member's session ended, and the browser holds the shared entries of an app
+  And one entry has a change of the member that the cloud does not have
+  When the app reaches the cloud
+  Then the app shows no shared entry, and the browser keeps the entry with the waiting change alone
+  And the change reaches the cloud after the member signs in again
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1246] A member who signs in after another person in one browser sees nothing of this person's copy
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of the first person's copy when a second person opens the app (ACCESS-1246)"
+  # Test: packages/app-client/__tests__/auth-routes.test.ts › "a sign-out while the user pool's keys cannot be read > leaves the session of another member, whom the token names (ACCESS-1246)"
+  # Note: A sign-out in the other person's tab leaves the member's session.
+  Given another person left an app open in a tab of a browser, and the browser holds the shared entries that this person could read
+  When the member signs in to the app in the same browser
+  Then the member sees the entries that the member's own account may read
+  And the tab of the other person shows no shared entry any more
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1247] A member who signs out of an app leaves no shared entry in the browser
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out, after the waiting changes reached the cloud (ACCESS-1247)"
+  # Test: packages/app-client/__tests__/shell/league.spec.ts › "signs out with a connection alone, and keeps a waiting change until then (ACCESS-1278, ACCESS-1247)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out while the sign-in service is silent, unless a change waits (ACCESS-1247, ACCESS-1248)"
+  # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "lets the person give a waiting change up at a sign-out in an outage of the sign-in service (ACCESS-1247)"
+  # Test: packages/app-client/__tests__/auth-routes.test.ts › "while the user pool takes requests and never answers (ACCESS-1248) > a sign-out ends the session (ACCESS-1247)"
+  # Note: ACCESS-243 states the same for the member's own rows, and ACCESS-1278 what happens without a connection. A sign-in service that does not answer stops no sign-out, because the app's server alone ends the session.
+  Given a member uses an app with a connection, and a change of a shared entry has not reached the cloud yet
+  When the member signs out of the app
+  Then the change reaches the cloud
+  And the browser holds no entry of the app, and no open tab shows one
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-1248] A member keeps every project and every waiting change in the browser while the cloud cannot answer
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it is too busy"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it cannot read the list of groups"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it cannot read which apps the person may use"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it loses the connection in the middle of the answer"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-groups-browser.test.ts › "a cloud that cannot answer (ACCESS-1248) > takes no group and no waiting change when it has the app no more, until an operator installs it again"
+  # Test: packages/app-client/__tests__/auth-routes.test.ts › "while the user pool cannot be reached (ACCESS-1248) > no route says that the session ended, or clears a cookie"
+  # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > calls a platform that does not know the member's good token a fault, not the end of the session (ACCESS-1248)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy at a sign-out while the sign-in service is silent, unless a change waits (ACCESS-1247, ACCESS-1248)"
+  # Test: packages/app-client/__tests__/integration/worker-session.test.ts › "keeps the entries when the cloud cannot check a session that the app's server confirms (ACCESS-1248)"
+  # Note: A sign-in service that does not answer counts as such a failure too. The app's server says that it does not know, because the browser removes other people's entries at the word that a session ended (ACCESS-1245).
+  Given a member's browser holds the copies of two projects, and a renamed task waits for the cloud
+  And <failure>
+  When the browser's copy tries to sync
+  Then the app still shows both projects and the new name
+  And after the cloud answers again, the people in the project find the new name
+
+  Examples:
+    | failure                                                   |
+    | the cloud answers that it is too busy                     |
+    | the cloud cannot read the list of the member's groups     |
+    | the cloud cannot read which apps the member may use       |
+    | the connection drops in the middle of the answer          |
+    | a cloud operator is installing the app in the cloud again |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-1249] A member's browser never receives an entry of a table that the app keeps out of the offline copy
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > never was an entry of a table without the mark (ACCESS-1249)"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/shared-exchange.test.ts › "what leaves the cloud > is nothing about a table without the mark, not even that it exists"
+  Given an app marks its games for offline copies and leaves its messages without the mark
+  When a member's browser makes its copy
+  Then the browser's storage holds the games and no message
+  And the member reads the messages with a connection alone
 ```
 
 ```gherkin
@@ -3552,12 +3707,12 @@ Scenario Outline: [ACCESS-634] An app developer's app gets a not-found answer fo
 @cloud @local @mobile
 Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything except the app's own signed-in page in the cloud
   # Intent: confirmed
-  # Suboptimal: Phones, offline copies, jobs and outside clients gain access in later versions.
+  # Suboptimal: Phones, jobs and outside clients gain access in later versions.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a group of an app > answers no door but the app's server, also with the mark (ACCESS-635)"
   # Test: packages/storage-aurora-dsql/__tests__/integration/shared-exchange.test.ts › "what leaves the cloud > is nothing about a group, whatever a changed program asks for (ACCESS-635)"
-  # Note: ACCESS-1273 states what the sync of a member's computer carries.
+  # Note: ACCESS-1273 states what the sync of a member's computer carries. The page may keep a copy in the browser of the tables that the app marks (ACCESS-1249).
   Given an app developer's app keeps shared entries that a member may read, for all users and in a group that the member owns
   When <caller> asks for the shared entries or the group, or tries to change one
   Then the answer refuses the caller or says that no such address exists
@@ -3567,7 +3722,6 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
     | caller                                                |
     | the member's computer, signed in to the account       |
     | the member's phone app                                |
-    | an offline copy in the member's browser               |
     | a scheduled job that runs for the member              |
     | an outside client with the member's consent           |
     | a visitor who holds one of the member's public links  |
@@ -3690,7 +3844,7 @@ Scenario: [ACCESS-779] A cloud operator who deletes a member's account leaves th
 Scenario: [ACCESS-1273] A member's computer syncs the member's own rows of an app and receives no entry of other people
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/shared-data-cloud-required.test.ts › "shared entries on a computer > stay in the cloud while the app's personal rows sync (ACCESS-1273)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers a sync that asks for shared entries without any, at every door (ACCESS-1273)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers shared entries in a sync to a browser's copy alone (ACCESS-635, ACCESS-1273)"
   # Note: The owner decided on 2027-01-01 that app shared data stays off a computer's connection to the cloud. APP-DATA-637 states what the app on the computer learns.
   Given an app keeps the member's own drafts and a list of todos that all its users share
   And the app runs on the member's computer, which is signed in to the account

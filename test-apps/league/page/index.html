@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>League</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./league.css" />
+  </head>
+  <body>
+    <h1>League</h1>
+    <p><span id="people"></span> <button type="button" id="sign-out">Sign out</button></p>
+    <p id="waiting" role="status"></p>
+    <p id="status" role="status"></p>
+    <ul id="refused" aria-label="Changes that Starkeep did not take"></ul>
+    <section aria-labelledby="results-title">
+      <h2 id="results-title">Results</h2>
+      <form id="add-result">
+        <label>Points <input name="points" type="number" step="1" required /></label>
+        <button>Add result</button>
+      </form>
+      <ul id="results"></ul>
+    </section>
+    <section aria-labelledby="todos-title">
+      <h2 id="todos-title">Todos</h2>
+      <form id="add-todo">
+        <label>Todo <input name="title" required /></label>
+        <button>Add todo</button>
+      </form>
+      <ul id="todos"></ul>
+    </section>
+    <script type="module" src="./league.ts"></script>
+  </body>
+</html>

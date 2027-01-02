@@ -40,6 +40,7 @@ import {
   REGISTER_TIMEOUT_MS,
   registerKey,
   saveKeyId,
+  type Registration,
   type StoredBrowserKey,
 } from "./key.js";
 import {
@@ -50,8 +51,9 @@ import {
   parseAppAccess,
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
+import { endSession, type SessionEnd } from "./sign-out.js";
 import { markWiped, type SyncUpstream } from "./store.js";
-import { createBrowserNode, syncBothChannels, type BrowserNode } from "./node.js";
+import { createBrowserNode, mayUseCommonData, syncBothChannels, type BrowserNode } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
 
 /** What the page sends the worker. */
@@ -80,7 +82,10 @@ export type WorkerCommand =
   | { type: "access"; access: unknown }
   /** The tables of every version of the app that a tab has open. */
   | { type: "tables"; declaration: AppSyncableDeclaration }
-  | { type: "wipe"; id: number; discardPending: boolean }
+  /** `leave`: end the app's session too, before the copy goes. */
+  | { type: "wipe"; id: number; discardPending: boolean; leave: boolean }
+  /** The app's server named another person or nobody: shared entries leave the copy. */
+  | { type: "session-ended"; id: number }
   /** Hold the notice connection, or close it, as the copy's tabs show or hide. */
   | { type: "notices"; on: boolean }
   /** The round a `round-wanted` asked for ended. */
@@ -88,7 +93,16 @@ export type WorkerCommand =
 
 /** What the worker answers. */
 export type WorkerEvent =
-  | { type: "opened"; storage: "persistent" | "memory" }
+  /**
+   * `loaded`: the copy answers every table, also those that the app's users keep
+   * together. `sharedAlone`: as in the event of this name.
+   */
+  | {
+      type: "opened";
+      storage: "persistent" | "memory";
+      loaded: boolean;
+      sharedAlone: boolean;
+    }
   /**
    * The open failed. `storage`: the browser refused the file system on every
    * try, as some private windows do.
@@ -96,6 +110,7 @@ export type WorkerEvent =
   | { type: "failed"; error: string; reason?: "storage" }
   | { type: "answer"; id: number; answer: OfflineAnswer | null }
   | { type: "synced"; id: number; outcome: SyncOutcome }
+  | { type: "session-ended"; id: number }
   /**
    * `failed`: the deletion itself failed, as when the browser refuses to
    * delete the pool, and the copy may be partly deleted. The worker holds no
@@ -107,18 +122,29 @@ export type WorkerEvent =
       wiped: boolean;
       pending: number;
       failed?: string;
+      /** The app's session ended. */
+      left?: SessionEnd;
+      /** Nothing was deleted, because the app's session could not end. */
+      refused?: "no-connection";
       /** How the last round before the answer ended, when one ran. */
       outcome?: SyncOutcome;
     }
   | { type: "pending"; pending: number }
+  /** A shared entry, a right, a name or the list of refused changes differs from before. */
+  | { type: "entries-changed"; loaded: boolean }
+  /** Whether the copy holds entries that the app's users keep together, and nothing else. */
+  | { type: "shared-alone"; alone: boolean }
+  /** Entries that had to leave could not, so the worker deleted the copy and holds none. */
+  | { type: "removed" }
   /** A notice or a catch-up asks the leader for a round; the leader answers `round-done`. */
   | { type: "round-wanted"; id: number }
   /** The channels the notice connection covers now; empty when it covers none. */
   | { type: "notice-coverage"; channels: string[] };
 
 /**
- * How a round ended. `signed-out`: the cloud no longer knows the member's
- * session (401), or the browser's session belongs to another member (409).
+ * How a round ended. `signed-out`: the app's server no longer knows the member's
+ * session (401), registers no key for an account without the app (403), or has the
+ * session of another member (409).
  * `refused`: the cloud knows the member and refused the copy's
  * changes (403), as it refuses a push that the app's access forbids; signing
  * in again changes nothing.
@@ -188,18 +214,26 @@ let registerTimeoutMs = REGISTER_TIMEOUT_MS;
 let wipeDeadlineMs = WIPE_DEADLINE_MS;
 /** The sign-outs under way, one after another: a second one waits for the first. */
 let wipes: Promise<unknown> = Promise.resolve();
+/** Settles when the app's server answered a sign-out and the copy went or stays. */
+let leaving: Promise<void> | null = null;
 
 function post(event: WorkerEvent): void {
   (self as unknown as Worker).postMessage(event);
 }
 
-function pending(node: BrowserNode): number {
+/** The waiting changes of own rows and common records. */
+function ownPending(node: BrowserNode): number {
   return Number(readFact(node.adapter.getRawDatabase(), PENDING_KEY) ?? "0");
 }
 
-function setPending(node: BrowserNode, value: number): void {
+/** Every waiting change. A shared entry counts once, however often it changed. */
+function pending(node: BrowserNode): number {
+  return ownPending(node) + (node.shared?.waiting() ?? 0);
+}
+
+function setOwnPending(node: BrowserNode, value: number): void {
   writeFact(node.adapter.getRawDatabase(), PENDING_KEY, String(value));
-  post({ type: "pending", pending: value });
+  post({ type: "pending", pending: pending(node) });
 }
 
 async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<void> {
@@ -252,6 +286,11 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
       }
     },
     ...(access ? { access } : {}),
+    onSharedChange: () => {
+      if (!open) return;
+      post({ type: "entries-changed", loaded: loaded(open.node) });
+      post({ type: "pending", pending: pending(open.node) });
+    },
     sign: (channel, signedPath, body) =>
       exchangeHeaders({ key, channel, appId: cmd.appId, path: signedPath, body }),
   });
@@ -265,9 +304,14 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     remove,
     notices: cmd.notices,
   };
-  post({ type: "opened", storage });
+  post({ type: "opened", storage, loaded: loaded(node), sharedAlone: sharedAlone(node) });
   post({ type: "pending", pending: pending(node) });
 }
+
+const loaded = ({ shared }: BrowserNode) => shared?.loaded() ?? true;
+
+const sharedAlone = (node: BrowserNode) =>
+  node.shared !== null && node.view === null && !mayUseCommonData(node);
 
 function outcomeOf(err: unknown): SyncOutcome {
   if ((err as { name?: unknown } | null)?.name === "SyncVersionMismatchError") {
@@ -288,7 +332,7 @@ function outcomeOf(err: unknown): SyncOutcome {
 }
 
 /** The key registration under way, which a round and a ticket request share. */
-let registering: Promise<"registered" | "signed-out" | "offline"> | null = null;
+let registering: Promise<Registration["status"]> | null = null;
 
 /**
  * Register the key, and remember its id. A signed-out member's registration
@@ -296,7 +340,7 @@ let registering: Promise<"registered" | "signed-out" | "offline"> | null = null;
  * hung registration never reads as a sign-out. A round and a ticket request
  * that need the key at the same time share one registration.
  */
-function register(current: Open): Promise<"registered" | "signed-out" | "offline"> {
+function register(current: Open): Promise<Registration["status"]> {
   registering ??= (async () => {
     try {
       const result = await registerKey(
@@ -322,6 +366,9 @@ async function syncOnce(): Promise<SyncOutcome> {
   const current = open;
   const { node } = current;
   if (syncing) return syncing;
+  const hadKey = Boolean(current.key.keyId);
+  /** Whether the app's server confirmed the session in this sync, by a registration. */
+  let confirmed = false;
   const round = async (): Promise<SyncOutcome> => {
     try {
       // A key with no id registers first, as on the first round of a copy
@@ -329,11 +376,14 @@ async function syncOnce(): Promise<SyncOutcome> {
       if (!current.key.keyId) {
         const registered = await register(current);
         if (registered !== "registered") return registered;
+        confirmed = true;
       }
-      const { sent, complete, driveError } = await syncBothChannels(node, pending(node));
+      const round = await syncBothChannels(node, ownPending(node));
+      const { sent, complete, driveError, sharedError } = round;
       // Writes made during the round stay counted.
-      if (sent > 0) setPending(node, Math.max(0, pending(node) - sent));
+      if (sent > 0) setOwnPending(node, Math.max(0, ownPending(node) - sent));
       if (driveError !== undefined) return outcomeOf(driveError);
+      if (sharedError !== undefined) return outcomeOf(sharedError);
       return complete ? "complete" : "partial";
     } catch (err) {
       return outcomeOf(err);
@@ -341,20 +391,60 @@ async function syncOnce(): Promise<SyncOutcome> {
   };
   syncing = (async () => {
     try {
-      const fresh = !current.key.keyId;
-      const outcome = await round();
+      let outcome = await round();
       // The cloud forgets a key no exchange used for 30 days (ACCESS-245), and
       // answers 401; registering it again renews it. A key this round just
       // registered, or failed to, needs no second try.
-      if (outcome !== "signed-out" || fresh) return outcome;
-      const again = await register(current).catch(outcomeOf);
-      if (again !== "registered") return again;
-      return await round();
+      if (outcome === "signed-out" && hadKey) {
+        const again = await register(current).catch(outcomeOf);
+        if (again === "registered") {
+          confirmed = true;
+          outcome = await round();
+        } else outcome = again;
+      }
+      // Only the app's server says that a session ended. It has just confirmed this one,
+      // so a 401 has another reason, such as a server of the cloud that cannot read the
+      // sign-in service's keys, and the next sync asks again (ACCESS-1248).
+      if (outcome === "signed-out" && confirmed) outcome = "failed";
+      return await ended(current, outcome);
     } finally {
       syncing = null;
+      // An answer can end a waiting change without another difference.
+      if (open === current) post({ type: "pending", pending: pending(node) });
     }
   })();
   return syncing;
+}
+
+/**
+ * What a round's end means for the shared entries. Without a session of this
+ * copy's person, the entries of other people leave. When entries that had to leave
+ * could not, as on a full disk, the whole copy goes, and the next one loads what
+ * the cloud holds.
+ */
+async function ended(current: Open, outcome: SyncOutcome): Promise<SyncOutcome> {
+  if (outcome === "signed-out") closeShared(current);
+  if (open === current && current.node.shared?.removalFailed) {
+    await removeCopy(current);
+    post({ type: "removed" });
+  }
+  return outcome;
+}
+
+function closeShared({ node }: Open): void {
+  try {
+    node.shared?.close();
+  } catch (err) {
+    console.error("[offline] the shared entries could not leave the copy:", err);
+  }
+}
+
+/** Close the copy and delete its files. The key stays. */
+async function removeCopy(current: Open): Promise<void> {
+  dropNotices();
+  open = null;
+  await current.node.close();
+  if (current.remove) await current.remove();
 }
 
 /**
@@ -454,10 +544,13 @@ function dropNotices(): void {
 
 type WipeResult = Omit<Extract<WorkerEvent, { type: "wiped" }>, "type" | "id">;
 
-async function wipe(discardPending: boolean): Promise<WipeResult> {
+async function wipe(discardPending: boolean, leave: boolean): Promise<WipeResult> {
   const current = open;
   if (!current) return { wiped: true, pending: 0 };
-  let left = 0;
+  /** What the person would lose with the copy. */
+  let lost = 0;
+  let left: SessionEnd | null = null;
+  let stay = () => {};
   let last: SyncOutcome | undefined;
   try {
     const rounds = (async () => {
@@ -472,26 +565,49 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
     // because the cloud holds everything in it.
     await Promise.race([rounds, new Promise((r) => (timer = setTimeout(r, wipeDeadlineMs)))]);
     clearTimeout(timer);
-    left = pending(current.node);
-    if (left > 0 && !discardPending) {
-      return { wiped: false, pending: left, ...(last ? { outcome: last } : {}) };
+    // A refused change stands only on the copy's list, until the person closes its line.
+    // An address move asks nobody, so it counts the waiting changes alone.
+    lost = pending(current.node) + (leave ? (current.node.shared?.refusals() ?? 0) : 0);
+    if (lost > 0 && !discardPending) {
+      return {
+        wiped: false,
+        pending: lost,
+        ...(leave && last === "offline" ? { refused: "no-connection" as const } : {}),
+        ...(last ? { outcome: last } : {}),
+      };
     }
-    dropNotices();
-    open = null;
-    await current.node.close();
-    if (current.remove) await current.remove();
+    // A sync without an answer does not decide here: while the sign-in service is silent,
+    // the app's server can still end the session.
+    if (leave) {
+      // A change that came now would go with the copy after the page showed it as done.
+      leaving = new Promise((resolve) => (stay = resolve));
+      left = await endSession(current.sessionBase, current.userId);
+      if (!left) {
+        return {
+          wiped: false,
+          pending: lost,
+          refused: "no-connection",
+          ...(last ? { outcome: last } : {}),
+        };
+      }
+    }
+    await removeCopy(current);
     await deleteKey(current.appId, current.userId);
     await markWiped(current.appId, current.userId);
-    return { wiped: true, pending: left };
+    return { wiped: true, pending: lost, ...(left ? { left } : {}) };
   } catch (err) {
     // Answer, or the page's sign-out never returns.
     dropNotices();
     open = null;
     return {
       wiped: false,
-      pending: left,
+      pending: lost,
       failed: err instanceof Error ? err.message : String(err),
+      ...(left ? { left } : {}),
     };
+  } finally {
+    leaving = null;
+    stay();
   }
 }
 
@@ -512,26 +628,36 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         await openNode(cmd);
         return;
       case "request": {
+        if (leaving && writes(cmd.request)) await leaving;
         if (!open) return post({ type: "answer", id: cmd.id, answer: null });
+        const shared = await open.node.shared?.answer(cmd.request);
+        if (shared) return post({ type: "answer", id: cmd.id, answer: shared });
         const answer = await answerFromReplica(
           open.node.view,
           cmd.request,
           open.node.commonRecords,
         );
         if (answer && writes(cmd.request) && answer.status < 300) {
-          setPending(open.node, pending(open.node) + 1);
+          setOwnPending(open.node, ownPending(open.node) + 1);
         }
         return post({ type: "answer", id: cmd.id, answer });
       }
       case "sync":
         return post({ type: "synced", id: cmd.id, outcome: await syncOnce() });
+      case "session-ended":
+        if (open) await ended(open, "signed-out");
+        return post({ type: "session-ended", id: cmd.id });
       case "access": {
         const access = parseAppAccess(cmd.access);
-        if (open && access) open.node.setAccess(access);
+        if (open && access) {
+          open.node.setAccess(access);
+          post({ type: "shared-alone", alone: sharedAlone(open.node) });
+        }
         return;
       }
       case "tables":
         await open?.node.addTables(cmd.declaration);
+        if (open) post({ type: "shared-alone", alone: sharedAlone(open.node) });
         return;
       case "notices":
         setNotices(cmd.on);
@@ -542,7 +668,7 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         return;
       case "wipe": {
         // Two tabs' sign-outs never delete the copy twice; the second finds it gone.
-        const run = wipes.then(() => wipe(cmd.discardPending));
+        const run = wipes.then(() => wipe(cmd.discardPending, cmd.leave));
         wipes = run.catch(() => {});
         return post({ type: "wiped", id: cmd.id, ...(await run) });
       }

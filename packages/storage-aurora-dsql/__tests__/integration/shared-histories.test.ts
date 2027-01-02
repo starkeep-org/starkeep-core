@@ -32,7 +32,7 @@ const shortest = (wrong: readonly Wrong[]) =>
 
 describe.each(Object.entries(SETS))("shared entries: %s", (name, set) => {
   it(`end alike after every history of up to ${DEPTH} actions`, async () => {
-    const world = await World.open(await takeDatabase(), set.rule, set.offsets);
+    const world = await World.open(await takeDatabase(), set);
     const started = Date.now();
     const { histories, wrong } = await everyHistory(world, set, DEPTH);
     if (DEPTH > 2) {
@@ -46,7 +46,7 @@ describe.each(Object.entries(SETS))("shared entries: %s", (name, set) => {
   }, 7_200_000);
 
   it(`end alike after ${LONG} longer histories`, async () => {
-    const world = await World.open(await takeDatabase(), set.rule, set.offsets);
+    const world = await World.open(await takeDatabase(), set);
     const start = await world.save();
     const wrong: Wrong[] = [];
     for (let seed = 1; seed <= LONG; seed += 1) {

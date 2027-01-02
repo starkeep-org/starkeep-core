@@ -166,6 +166,22 @@ The run takes about 20 minutes, mostly for the numbers of CloudWatch. The groups
 go at the end, also when a step fails, and their entries stay in the database.
 Uninstall Huddle and delete its kept data to remove them.
 
+## The news of an exchange (`src/news-steps.ts`)
+
+An offline copy asks the cloud for its news at each sync, mostly without any. The
+steps fail when this question costs more database units than a fixed number, in five
+groups with 400 entries in each of two tables. One of the tables has two key columns.
+Run them after a change of the exchange's queries or of the indexes of app shared data.
+The test cloud needs the fixture app Gazette:
+
+```bash
+export STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=<prefix>
+pnpm --filter @starkeep/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir fixtures/gazette
+pnpm --filter @starkeep/e2e-aws news-steps
+```
+
+The run takes some minutes and deletes its entries at the end.
+
 ## Files in groups (`src/file-steps.ts`)
 
 One member stores, opens and removes files in a group on real AWS. The steps try the

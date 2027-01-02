@@ -14,7 +14,9 @@ import {
   offlineConsent,
   OFFLINE_COPY_CONSENT,
   SHARED_ADDRESS_COPY_CONSENT,
+  SHARED_ADDRESS_ENTRIES_CONSENT,
   SHARED_ADDRESS_MOVE_CONSENT,
+  sharedAddressMoveConsent,
   type ConsentManifest,
 } from "../src/consent-text";
 
@@ -87,6 +89,63 @@ describe("offlineConsent (APP-LIFE-297)", () => {
     expect(SHARED_ADDRESS_MOVE_CONSENT).toBe(
       "Other apps on the shared address can read members' offline copies.",
     );
+  });
+
+  it("names each table of all users that browsers keep, and who else can read it (APP-LIFE-1254)", () => {
+    const appSharedData = {
+      tables: [
+        { name: "games", changeBy: "everyone" as const, offline: true },
+        { name: "results", changeBy: "author" as const, offline: true },
+        { name: "messages", changeBy: "everyone" as const },
+      ],
+    };
+    const league = {
+      id: "league",
+      infraRequirements: { offline: { replica: true }, appSharedData },
+    };
+    const copies = "Each user's browser keeps a copy of games, results, so the app works offline.";
+    expect(offlineConsent(league, "own")).toEqual([copies]);
+    expect(offlineConsent(league, "shared")).toEqual([copies, SHARED_ADDRESS_ENTRIES_CONSENT]);
+    expect(SHARED_ADDRESS_ENTRIES_CONSENT).toBe(
+      "Other apps on the shared address can read this copy, with the entries that other people added.",
+    );
+    const both = {
+      ...league,
+      infraRequirements: { ...league.infraRequirements, appSpecificSyncable: { tables: [{}] } },
+    };
+    expect(offlineConsent(both, "own")).toEqual([OFFLINE_COPY_CONSENT, copies]);
+    expect(sharedAddressMoveConsent(offline, league)).toBe(
+      "Other apps on the shared address can read members' offline copies, with the entries that other people added.",
+    );
+    expect(sharedAddressMoveConsent(offline)).toBe(SHARED_ADDRESS_MOVE_CONSENT);
+
+    const unmarked = structuredClone(league);
+    unmarked.infraRequirements.appSharedData.tables[1]!.offline = false;
+    expect(consentDiffers(unmarked, league)).toBe(true);
+    expect(consentDiffers(league, structuredClone(league))).toBe(false);
+  });
+
+  it("names the tables of groups in the same way, also before a move (APP-LIFE-1255)", () => {
+    const tasks = { name: "tasks", changeBy: "everyone" as const, in: "groups" as const };
+    const todo = (offline?: boolean) => ({
+      id: "todo",
+      infraRequirements: {
+        offline: { replica: true },
+        appSpecificSyncable: { tables: [{}] },
+        appSharedData: { tables: [{ ...tasks, offline }] },
+      },
+    });
+    expect(offlineConsent(todo(true), "shared")).toEqual([
+      OFFLINE_COPY_CONSENT,
+      "Each user's browser keeps a copy of tasks, so the app works offline.",
+      SHARED_ADDRESS_ENTRIES_CONSENT,
+    ]);
+    expect(offlineConsent(todo(), "shared")).toEqual([
+      OFFLINE_COPY_CONSENT,
+      SHARED_ADDRESS_COPY_CONSENT,
+    ]);
+    expect(sharedAddressMoveConsent(todo(true))).toContain("the entries that other people added");
+    expect(sharedAddressMoveConsent(todo())).toBe(SHARED_ADDRESS_MOVE_CONSENT);
   });
 
   it("leaves out the exposure when no address is in view", () => {

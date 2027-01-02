@@ -8,6 +8,10 @@
  * of fields, no rows and no sync. A computer's list of actions that it has not
  * told the cloud yet arrives whole with a sync, and the last action that the rule
  * allows wins each field.
+ *
+ * A world of a group is the same with a group's entries. The admin is the group's
+ * owner there, the two others can write, and a person off the list loses the group
+ * alone. A right to read alone refuses everything that the rule would take.
  */
 import { DatabaseSync } from "node:sqlite";
 import type { PGlite } from "@electric-sql/pglite";
@@ -23,24 +27,26 @@ import {
   type HLCClock,
   type SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
-import type { RawDatabase } from "@starkeep/storage-adapter";
+import { writerInGroup, type RawDatabase } from "@starkeep/storage-adapter";
 import {
   LOCAL_MIGRATIONS,
   SqliteSharedEntryApplier,
   buildSharedRequest,
   createSharedCopyTables,
+  endClosedCopies,
   getSharedNamespace,
   listSharedRefusals,
+  loadedGroups,
   migrateLocalStore,
   sharedCopyAccess,
   sharedCopyTableName,
   takeSharedAnswer,
   takeSharedRefusal,
   upsertAppSyncableNamespace,
-  type SentSharedRequest,
+  type SentSharedSets,
 } from "@starkeep/storage-sqlite";
 import { DsqlSharedEntryApplier } from "../src/app-syncable/apply-shared.js";
-import { loadSharedNamespace } from "../src/app-syncable/namespace.js";
+import { loadGroupNamespace, loadSharedNamespace } from "../src/app-syncable/namespace.js";
 import { answerSharedExchange } from "../src/app-syncable/shared-exchange.js";
 import type { DatabaseClient } from "../src/types.js";
 import {
@@ -50,7 +56,7 @@ import {
 } from "./shared-entries-cloud.js";
 
 const APP = "league";
-const SET = EVERYONE_SET_ID;
+const GROUP = "set-00000000-0000-4000-8000-000000000001";
 const MINUTE = 60_000;
 const START = 1_800_000_000_000;
 /** Minutes that a clock may run ahead before the cloud gives a change its own time. */
@@ -83,6 +89,9 @@ interface State {
   readonly step: number;
   readonly rule: "author" | "everyone";
   readonly access: readonly boolean[];
+  readonly readsAlone: readonly boolean[];
+  readonly data: number;
+  readonly older: boolean;
   readonly cloud: { readonly entries: Row[]; readonly marks: Row[] };
   readonly clocks: readonly (ClockState | undefined)[];
   readonly copies: readonly (readonly Row[][])[];
@@ -90,7 +99,7 @@ interface State {
   readonly truth: Truth;
 }
 interface Flight {
-  readonly sent: SentSharedRequest;
+  readonly sent: SentSharedSets;
   /** Null when the cloud refused the app. */
   readonly answer: SharedExchangeAnswer | null;
   /** The actions of the computer at the time of the request. */
@@ -107,14 +116,17 @@ interface Truth {
   readonly waiting: readonly (readonly Action[])[];
   /** Every action on a computer, to know which one a later one replaced. */
   readonly all: readonly Action[];
+  /** The actions that the cloud took and that somebody deleted with all data. */
+  readonly deleted: readonly number[];
   /** The computers that lost their copy once, and their list of refused changes with it. */
   readonly lostCopy: readonly boolean[];
 }
 
-const table = (changeBy: string): DeclaredSharedTable => ({
+const table = (changeBy: string, ofGroup: boolean): DeclaredSharedTable => ({
   name: "todos",
   changeBy,
   offline: true,
+  ...(ofGroup ? { in: "groups" as const } : {}),
   columns: [
     { name: "id", type: "text", primaryKey: true, notNull: true },
     { name: "x", type: "integer" },
@@ -133,6 +145,7 @@ const LOCAL_TABLES = [
   sharedCopyTableName(APP, "todos"),
   "platform_app_shared_copies",
   "platform_app_shared_refusals",
+  "platform_app_shared_people",
 ];
 
 export class World {
@@ -140,6 +153,12 @@ export class World {
   private step = 0;
   private rule: "author" | "everyone" = "everyone";
   private access: boolean[] = [true, true, true];
+  /** Who can only read the group. */
+  private readsAlone: boolean[] = [false, false, false];
+  /** Which data the cloud holds. Each deletion begins another one. */
+  private data = 1;
+  /** Whether the cloud's version of the app does not know the field `y` yet. */
+  private older = false;
   private clocks: HLCClock[] = [];
   private clockStates: (ClockState | undefined)[] = [];
   private inFlight: (Flight | null)[] = [null, null, null];
@@ -149,6 +168,7 @@ export class World {
     refused: [],
     waiting: [[], [], []],
     all: [],
+    deleted: [],
     lostCopy: [false, false, false],
   };
   private readonly client: DatabaseClient;
@@ -157,21 +177,26 @@ export class World {
     private readonly pg: PGlite,
     private readonly computers: readonly RawDatabase[],
     private readonly offsets: readonly number[],
+    private readonly ofGroup: boolean,
   ) {
     this.client = guardedClient(pg);
   }
 
-  static async open(pg: PGlite, rule: World["rule"], offsets: readonly number[] = [0, 0, 0]) {
-    await installSharedTables(pg, APP, [table(rule)]);
+  static async open(
+    pg: PGlite,
+    { rule, offsets = [0, 0, 0], ofGroup = false }: (typeof SETS)[string],
+  ): Promise<World> {
+    await installSharedTables(pg, APP, [table(rule, ofGroup)]);
+    const followsNone = table("everyone", ofGroup);
     const computers = PEOPLE.map(() => {
       const db = new DatabaseSync(":memory:") as unknown as RawDatabase;
       migrateLocalStore(db as never, { migrations: LOCAL_MIGRATIONS });
       // A changed program follows no rule, so the copy knows none.
-      createSharedCopyTables(db, APP, [table("everyone")]);
-      upsertAppSyncableNamespace(db, APP, [], false, [sharedTableInfo(table("everyone"))]);
+      createSharedCopyTables(db, APP, [followsNone]);
+      upsertAppSyncableNamespace(db, APP, [], false, [sharedTableInfo(followsNone)]);
       return db;
     });
-    const world = new World(pg, computers, offsets);
+    const world = new World(pg, computers, offsets, ofGroup);
     world.rule = rule;
     world.useClocks([]);
     for (const key of [0, 1]) await world.online(A, key, "add", 0);
@@ -183,6 +208,13 @@ export class World {
       taken: [0, 1].map((key) => ({ id: -1 - key, by: A, key, t: 0, x: 0, y: 0, d: 0 as const })),
     };
     return world;
+  }
+
+  private get setId(): string {
+    return this.ofGroup ? GROUP : EVERYONE_SET_ID;
+  }
+  private get cloudTable(): string {
+    return `app_data.league___starkeep_${this.ofGroup ? "group" : "set"}_todos`;
   }
 
   // ---- Going back to an earlier point ----
@@ -212,8 +244,11 @@ export class World {
       step: this.step,
       rule: this.rule,
       access: [...this.access],
+      readsAlone: [...this.readsAlone],
+      data: this.data,
+      older: this.older,
       cloud: {
-        entries: await rows("app_data.league___starkeep_set_todos"),
+        entries: await rows(this.cloudTable),
         marks: await rows("app_data.league___starkeep_node_watermarks"),
       },
       clocks: [...this.clockStates],
@@ -229,10 +264,14 @@ export class World {
     this.minute = state.minute;
     this.step = state.step;
     this.access = [...state.access];
+    this.readsAlone = [...state.readsAlone];
     this.inFlight = [...state.inFlight];
     this.truth = state.truth;
     this.useClocks(state.clocks);
-    if (this.rule !== state.rule) await this.setRule(state.rule);
+    if (this.rule !== state.rule || this.data !== state.data || this.older !== state.older) {
+      this.older = state.older;
+      await this.register(state.rule, state.data);
+    }
     const text = (value: unknown) =>
       value === null || typeof value === "number"
         ? String(value)
@@ -246,7 +285,7 @@ export class World {
         )
         .join("");
     await this.pg.exec(
-      refill("app_data.league___starkeep_set_todos", state.cloud.entries) +
+      refill(this.cloudTable, state.cloud.entries) +
         refill("app_data.league___starkeep_node_watermarks", state.cloud.marks),
     );
     for (const [i, db] of this.computers.entries()) {
@@ -260,23 +299,59 @@ export class World {
     return this.clocks[3 + (this.step % 2)]!;
   }
 
-  private async setRule(rule: World["rule"]): Promise<void> {
-    this.rule = rule;
-    await registerSharedTables(this.pg, APP, [table(rule)]);
+  private async register(rule: World["rule"], data: number): Promise<void> {
+    [this.rule, this.data] = [rule, data];
+    // The first data has no ID, as on a cloud from before the IDs.
+    const { columns, ...rest } = table(rule, this.ofGroup);
+    const known = columns.filter(({ name }) => !this.older || name !== "y");
+    await registerSharedTables(
+      this.pg,
+      APP,
+      [{ ...rest, columns: known }],
+      data === 1 ? undefined : `${data}`,
+    );
   }
 
+  private async setOlder(older: boolean): Promise<void> {
+    this.older = older;
+    await this.register(this.rule, this.data);
+  }
+
+  /** An uninstall in the cloud, "Delete data" and a new install. */
+  private async deleteData(): Promise<void> {
+    await this.pg.exec(
+      `DELETE FROM ${this.cloudTable}; DELETE FROM app_data.league___starkeep_node_watermarks`,
+    );
+    await this.register(this.rule, this.data + 1);
+    const { deleted, taken } = this.truth;
+    const gone = [...deleted, ...taken.map(({ id }) => id)];
+    this.truth = { ...this.truth, authors: {}, taken: [], deleted: gone };
+  }
+
+  /** The person's session ends, and the person signs in again. */
+  private signOutAndIn(who: Person): void {
+    endClosedCopies(this.computers[who]!);
+  }
+
+  private rightOf(who: Person) {
+    return who === C ? "owner" : this.readsAlone[who] ? "read" : "write";
+  }
   private writer(who: Person) {
+    if (this.ofGroup) return writerInGroup(PEOPLE[who], this.rightOf(who));
     return { personId: PEOPLE[who], mayWrite: true, mayDeleteAny: who === C };
   }
 
   /** A change in the browser, which the cloud judges at once. */
   private async online(who: Person, key: number, kind: ActionKind, value: number): Promise<void> {
     const clock = this.cloudClock();
-    const namespace = (await loadSharedNamespace(this.client, APP))!;
+    const namespace = (await (this.ofGroup ? loadGroupNamespace : loadSharedNamespace)(
+      this.client,
+      APP,
+    ))!;
     const applier = new DsqlSharedEntryApplier(
       this.client,
       namespace,
-      SET,
+      this.setId,
       this.writer(who),
       clock,
     );
@@ -284,36 +359,66 @@ export class World {
       namespace: { get: () => namespace, list: () => [namespace] },
       applier,
       clock,
-      userId: () => SET,
+      userId: () => this.setId,
     })({ subjectType: "app", subjectId: APP })!;
     await write(entries, key, kind, value).catch(() => {});
-    this.arrive({ id: value, by: who, key, t: this.minute, ...effect(kind, value) });
+    const action = { id: value, by: who, key, t: this.minute, ...effect(kind, value) };
+    this.arrive(action);
   }
 
   private async exchange(who: Person, onlyOne = false): Promise<Flight | null> {
-    const owner = { appId: APP, setId: SET, personId: PEOPLE[who] };
-    const built = buildSharedRequest(this.computers[who]!, owner)!;
-    const changes = onlyOne ? built.sent.changes.slice(0, 1) : built.sent.changes;
-    const sent = { ...built.sent, changes };
+    const person = { appId: APP, personId: PEOPLE[who] };
+    const built = buildSharedRequest(this.computers[who]!, person)!;
+    const all = built.sent.sets.get(this.setId);
+    const changes = (all?.changes ?? []).slice(0, onlyOne ? 1 : undefined);
+    const sets = new Map(built.sent.sets);
+    if (all) sets.set(this.setId, { ...all, changes });
+    const sent = { ...built.sent, sets };
     const offered = this.truth.waiting[who]!;
-    if (!this.access[who]) return { sent, answer: null, offered, arrived: [] };
-    const answer = await answerSharedExchange(
-      JSON.parse(JSON.stringify({ sets: [{ ...built.request.sets[0], changes }] })),
-      {
-        appId: APP,
-        setId: SET,
-        writer: this.writer(who),
-        client: this.client,
-        clock: this.cloudClock(),
-        roomBytes: Infinity,
-        now: () => START + this.minute * MINUTE,
-      },
+    if (!this.access[who] && !this.ofGroup) return { sent, answer: null, offered, arrived: [] };
+    const asked = built.request.sets.map((set) =>
+      set.id === this.setId ? { ...set, changes } : set,
     );
-    const landed = answer.sets[0]!.answers.filter(({ result }) => result !== "clock");
+    const everyone = { id: EVERYONE_SET_ID, writer: { ...this.writer(who), mayDeleteAny: false } };
+    const members = PEOPLE.map((id, i) => ({ id, can: this.rightOf(i as Person) }));
+    const owner = PEOPLE[C];
+    const people = members.filter(({ id }) => id !== owner) as { id: string; can: "read" }[];
+    const group = { id: GROUP, can: this.rightOf(who), owner, people } as const;
+    const answer = await answerSharedExchange(JSON.parse(JSON.stringify({ sets: asked })), {
+      appId: APP,
+      setsOf: async () =>
+        this.ofGroup
+          ? [
+              everyone,
+              ...(this.access[who] ? [{ id: GROUP, writer: this.writer(who), group }] : []),
+            ]
+          : [{ id: EVERYONE_SET_ID, writer: this.writer(who) }],
+      client: this.client,
+      clockOf: async () => this.cloudClock(),
+      roomBytes: Infinity,
+      now: () => START + this.minute * MINUTE,
+    });
+    const landed = this.answersIn(answer).filter(
+      ({ result }) => result !== "clock" && result !== "later",
+    );
     const keys = landed.map(({ key }) => KEYS.indexOf(key["id"] as never));
     const arriving = offered.filter(({ key }) => keys.includes(key));
-    for (const action of arriving) this.arrive(action);
+    const added = changes.filter((one) => one.added).map(({ key }) => key["id"]);
+    for (const key of new Set(arriving.map((action) => action.key))) {
+      // The actions of one entry travel as one change, and the cloud judges them together.
+      const change = arriving.filter((action) => action.key === key);
+      const late = this.isLate(key, change);
+      for (const action of change) this.arrive(action, { adds: added.includes(KEYS[key]), late });
+    }
     return { sent, answer, offered, arrived: arriving.map(({ id }) => id) };
+  }
+
+  private partOf(answer: SharedExchangeAnswer) {
+    if ("error" in answer) throw new Error(answer.error);
+    return answer.sets.find(({ id }) => id === this.setId);
+  }
+  private answersIn(answer: SharedExchangeAnswer) {
+    return this.partOf(answer)?.answers ?? [];
   }
 
   // ---- A computer ----
@@ -323,9 +428,9 @@ export class World {
     const clock = this.clocks[who]!;
     const entries = createAppSpecificFactory({
       namespace: { get: (id) => getSharedNamespace(db, id), list: () => [] },
-      applier: new SqliteSharedEntryApplier(db, SET, this.writer(who), clock),
+      applier: new SqliteSharedEntryApplier(db, this.setId, this.writer(who), clock),
       clock,
-      userId: () => SET,
+      userId: () => this.setId,
     })({ subjectType: "app", subjectId: APP })!;
     await write(entries, key, kind, value);
 
@@ -353,32 +458,36 @@ export class World {
     };
   }
 
-  /** The answer arrives. The return value counts what moved. */
-  private take(who: Person, { sent, answer, offered, arrived }: Flight): number {
+  /** The answer arrives. `moved` counts what changed a place. */
+  private take(who: Person, { sent, answer, offered, arrived }: Flight) {
     const db = this.computers[who]!;
-    const owner = { appId: APP, setId: SET, personId: PEOPLE[who] };
+    const owner = { appId: APP, personId: PEOPLE[who] };
     const setWaiting = (waiting: readonly Action[]) => {
       this.truth = {
         ...this.truth,
         waiting: this.truth.waiting.map((w, i) => (i === who ? waiting : w)),
       };
     };
-    if (answer === null) {
-      takeSharedRefusal(db, owner);
+    const outcome =
+      answer === null
+        ? { more: false, refused: takeSharedRefusal(db, owner) }
+        : takeSharedAnswer(db, owner, sent, answer, this.clocks[who]!);
+    if (
+      answer === null ||
+      !("sets" in answer && answer.member.some(({ id }) => id === this.setId))
+    ) {
       setWaiting([]);
       this.inFlight[who] = null;
       const lostCopy = this.truth.lostCopy.map((lost, i) => lost || i === who);
       this.truth = { ...this.truth, lostCopy };
-      return 0;
+      return { moved: 0, more: false };
     }
-    takeSharedAnswer(db, owner, sent, answer, this.clocks[who]!);
-    if ("error" in answer) throw new Error(answer.error);
-    const part = answer.sets[0]!;
-    const far = part.answers
+    const answers = this.answersIn(answer);
+    const far = answers
       .filter(({ result }) => result === "clock")
       .map(({ key }) => KEYS.indexOf(key["id"] as never));
     // The time of the cloud's answer counts from now on, and the order of the actions stays.
-    const cloudNow = part.answers.find(({ result }) => result === "clock")?.now ?? START;
+    const cloudNow = answers.find(({ result }) => result === "clock")?.now ?? START;
     const givenAt = (cloudNow - START) / MINUTE;
     const given = offered.filter(({ key }) => far.includes(key)).map(({ id }) => id);
     setWaiting(
@@ -388,24 +497,27 @@ export class World {
           : action,
       ),
     );
-    return sent.changes.length + part.news.length;
+    const changes = sent.sets.get(this.setId)?.changes ?? [];
+    const moved = changes.length + (this.partOf(answer)?.news.length ?? 0);
+    return { moved, more: outcome.more || far.length > 0 };
   }
 
   private async sync(who: Person, onlyOne = false): Promise<number> {
     this.inFlight[who] = null;
     let moved = 0;
-    for (let round = 0; round < 2; round += 1) {
-      const flight = (await this.exchange(who, onlyOne))!;
-      moved += this.take(who, flight);
-      if (!flight.answer || "error" in flight.answer) break;
-      if (!flight.answer.sets[0]!.answers.some(({ result }) => result === "clock")) break;
+    for (let round = 0; round < 3; round += 1) {
+      const taken = this.take(who, (await this.exchange(who, onlyOne))!);
+      moved += taken.moved;
+      if (!taken.more) break;
     }
     return moved;
   }
 
   // ---- The list of actions ----
 
-  private arrive(action: Action): void {
+  /** `adds`: the change brings a whole new entry. Any other one needs an entry in the cloud. */
+  private arrive(action: Action, { adds = true, late = false } = {}): void {
+    const readsAlone = this.readsAlone[action.by]!;
     // A change whose answer got lost goes again. One that the cloud refused may
     // pass by then, because the rule changed, and the last judgment counts.
     const refused = this.truth.refused.filter(({ id }) => id !== action.id);
@@ -414,18 +526,39 @@ export class World {
     if (truth.taken.some(({ id }) => id === action.id)) return;
     const authors = key in truth.authors ? truth.authors : { ...truth.authors, [key]: by };
     const allowed =
-      this.rule === "everyone" ||
-      authors[key] === by ||
-      (by === C && action.d === 1 && !("x" in action) && !("y" in action));
-    const counted = action.far ? { ...action, t: this.minute + action.t / 1e6 } : action;
-    this.truth = allowed
-      ? { ...truth, authors, taken: [...truth.taken, counted] }
-      : { ...truth, refused: [...truth.refused, action] };
+      !readsAlone &&
+      (adds || key in truth.authors) &&
+      (this.rule === "everyone" ||
+        authors[key] === by ||
+        (by === C && action.d === 1 && !("x" in action) && !("y" in action)));
+    const counted = this.counted(action);
+    this.truth =
+      allowed && !late
+        ? { ...truth, authors, taken: [...truth.taken, counted] }
+        : { ...truth, refused: [...truth.refused, action] };
+  }
+
+  /** The cloud counts a time from a clock that runs far ahead as its own present time. */
+  private counted(action: Action): Action {
+    return action.far ? { ...action, t: this.minute + action.t / 1e6 } : action;
+  }
+
+  /** A deleted entry takes another deletion, or a later change that adds the entry again. */
+  private isLate(key: number, change: readonly Action[]): boolean {
+    const { value, at } = this.latest(key);
+    const last = change.filter(({ d }) => d !== undefined).at(-1);
+    if (value.d !== 1 || last?.d === 1) return false;
+    return last === undefined || this.counted(last).t <= at.d;
   }
 
   /** What an entry must hold by the list of actions, or null for none. */
   private expected(key: number) {
     if (!(key in this.truth.authors)) return null;
+    return { ...this.latest(key).value, by: PEOPLE[this.truth.authors[key]!] };
+  }
+
+  /** The latest value of each field among the actions that the cloud took, with its time. */
+  private latest(key: number) {
     const value: Record<Field, number | null> = { x: null, y: null, d: 0 };
     const at: Record<Field, number> = { x: -1, y: -1, d: -1 };
     for (const action of this.truth.taken.filter((a) => a.key === key)) {
@@ -436,7 +569,7 @@ export class World {
         value[field] = set;
       }
     }
-    return { ...value, by: PEOPLE[this.truth.authors[key]!] };
+    return { value, at };
   }
 
   // ---- The checks ----
@@ -454,14 +587,16 @@ export class World {
     return this.view(rows);
   }
   private async cloudView() {
-    const { rows } = await this.pg.query<Row>("SELECT * FROM app_data.league___starkeep_set_todos");
+    const { rows } = await this.pg.query<Row>(`SELECT * FROM ${this.cloudTable}`);
     return this.view(rows);
   }
 
   /** A value of a refused action, which nobody else may ever see. */
   async refusedValueSeen(): Promise<string | null> {
     const cloud = await this.cloudView();
-    for (const { by, x, y } of this.truth.refused) {
+    for (const { id, by, x, y } of this.truth.refused) {
+      // The others read it before the deletion, and the repetition came after.
+      if (this.truth.deleted.includes(id)) continue;
       const places = [
         cloud,
         ...([A, B, C] as const).filter((p) => p !== by).map((p) => this.copyOf(p)),
@@ -476,6 +611,8 @@ export class World {
 
   /** Let everybody sync until nothing moves, and compare. Null when all is right. */
   async settle(loose: boolean): Promise<string | null> {
+    // A change with a field that the cloud lacks waits for the cloud's update.
+    if (this.older) await this.setOlder(false);
     let moved = 0;
     for (let round = 0; round < 3; round += 1) {
       moved = 0;
@@ -505,7 +642,24 @@ export class World {
         return `entry ${key + 1} is ${JSON.stringify(have)}, and the actions say ${JSON.stringify(want)}`;
       }
     }
-    return loose ? null : this.missingRefusal();
+    return this.falseRefusal(cloud) ?? (loose ? null : this.missingRefusal());
+  }
+
+  /** A list names no value that everybody reads. Each action brings a value of its own. */
+  private falseRefusal(cloud: Awaited<ReturnType<World["cloudView"]>>): string | null {
+    for (const who of [A, B, C]) {
+      const owner = { appId: APP, setId: this.setId, personId: PEOPLE[who] };
+      for (const { key, changes } of listSharedRefusals(this.computers[who]!, owner)) {
+        const entry = cloud[KEYS.indexOf(key["id"] as never)];
+        if (entry?.d !== 0) continue;
+        for (const field of ["x", "y"] as const) {
+          if (changes[field] && changes[field] === entry[field]) {
+            return `${PEOPLE[who]}'s list names ${field}=${entry[field]}, which the cloud holds`;
+          }
+        }
+      }
+    }
+    return null;
   }
 
   /** A refused action stands in the list of its computer, unless a later one replaced it. */
@@ -513,7 +667,7 @@ export class World {
     for (const action of this.truth.refused) {
       const { by, key } = action;
       if (this.truth.lostCopy[by] || !this.truth.all.some(({ id }) => id === action.id)) continue;
-      const owner = { appId: APP, setId: SET, personId: PEOPLE[by] };
+      const owner = { appId: APP, setId: this.setId, personId: PEOPLE[by] };
       const listed = listSharedRefusals(this.computers[by]!, owner);
       for (const field of ["x", "y"] as const) {
         const value = action[field];
@@ -535,8 +689,12 @@ export class World {
     computer: (who: Person, key: number, kind: ActionKind): Step => ({
       name: `${PEOPLE[who]} ${kind} ${key + 1}`,
       may: (world) => {
-        const owner = { appId: APP, setId: SET, personId: PEOPLE[who] };
-        if (sharedCopyAccess(world.computers[who]!, owner, "todos") !== "open") return false;
+        const owner = { appId: APP, setId: world.setId, personId: PEOPLE[who] };
+        const db = world.computers[who]!;
+        if (sharedCopyAccess(db, owner, "todos") !== "open") return false;
+        // A changed program follows no rule, but the copy knows the right.
+        const listed = world.ofGroup ? loadedGroups(db, owner) : [];
+        if (!listed || listed.some(({ can }) => can === "read")) return false;
         const row = world.copyOf(who)[key];
         return kind === "add" ? row?.d === 1 || (key === 2 && !row) : row?.d === 0;
       },
@@ -580,13 +738,35 @@ export class World {
     rule: (rule: World["rule"]): Step => ({
       name: `the rule becomes ${rule}`,
       may: (world) => world.rule !== rule,
-      run: (world) => world.setRule(rule),
+      run: (world) => world.register(rule, world.data),
+    }),
+    version: (older: boolean): Step => ({
+      name: `the cloud gets the ${older ? "older" : "newer"} version`,
+      may: (world) => world.older !== older,
+      run: (world) => world.setOlder(older),
+    }),
+    deletion: (): Step => ({
+      name: "the data is deleted",
+      may: async (world) => (await world.cloudView()).some((row) => row !== null),
+      run: (world) => world.deleteData(),
+    }),
+    signOut: (who: Person): Step => ({
+      name: `${PEOPLE[who]} signs out and in`,
+      may: () => true,
+      run: async (world) => world.signOutAndIn(who),
     }),
     access: (who: Person): Step => ({
       name: `${PEOPLE[who]} loses or gets the app`,
       may: () => true,
       run: async (world) => {
         world.access[who] = !world.access[who];
+      },
+    }),
+    right: (who: Person): Step => ({
+      name: `${PEOPLE[who]} loses or gets the right to write`,
+      may: () => true,
+      run: async (world) => {
+        world.readsAlone[who] = !world.readsAlone[who];
       },
     }),
   };
@@ -625,12 +805,31 @@ async function write(
 
 // ---- The sets of actions ------------------------------------------------------------
 
-const { computer, browser, sync, syncOne, send, answer, rule, access } = World.steps;
+const {
+  computer,
+  browser,
+  sync,
+  syncOne,
+  send,
+  answer,
+  rule,
+  access,
+  version,
+  deletion,
+  signOut,
+  right,
+} = World.steps;
 const FAR = 1440;
 
 export const SETS: Record<
   string,
-  { rule: "author" | "everyone"; offsets?: number[]; loose?: boolean; steps: Step[] }
+  {
+    rule: "author" | "everyone";
+    offsets?: readonly number[];
+    loose?: boolean;
+    ofGroup?: boolean;
+    steps: Step[];
+  }
 > = {
   author: {
     rule: "author",
@@ -681,6 +880,61 @@ export const SETS: Record<
       browser(C, 0, "x"),
       access(B),
       ...[sync(A), sync(B), send(B), answer(B)],
+    ],
+  },
+  "a group, its list and its rights": {
+    rule: "everyone",
+    ofGroup: true,
+    steps: [
+      ...(["x", "del"] as const).map((kind) => computer(A, 0, kind)),
+      ...(["x", "y", "del", "add"] as const).map((kind) => computer(B, 0, kind)),
+      computer(B, 2, "add"),
+      browser(C, 0, "x"),
+      browser(B, 0, "x"),
+      access(B),
+      right(B),
+      signOut(B),
+      ...[sync(A), sync(B), syncOne(B), send(B), answer(B)],
+    ],
+  },
+  "a group whose entries belong to their authors": {
+    rule: "author",
+    ofGroup: true,
+    steps: [
+      ...(["x", "del"] as const).map((kind) => computer(A, 0, kind)),
+      ...(["x", "del"] as const).map((kind) => computer(B, 0, kind)),
+      computer(B, 2, "add"),
+      ...(["del", "x"] as const).map((kind) => computer(C, 0, kind)),
+      access(B),
+      right(A),
+      rule("everyone"),
+      ...[sync(A), sync(B), sync(C), send(A), answer(A)],
+    ],
+  },
+  "deleted data and a sign-out": {
+    rule: "everyone",
+    steps: [
+      ...(["x", "del", "add"] as const).map((kind) => computer(A, 0, kind)),
+      ...(["add", "x"] as const).map((kind) => computer(A, 2, kind)),
+      ...(["x", "y"] as const).map((kind) => computer(B, 0, kind)),
+      computer(B, 1, "del"),
+      deletion(),
+      signOut(A),
+      signOut(B),
+      ...[sync(A), sync(B), syncOne(A), send(A), answer(A)],
+    ],
+  },
+  "a field that the cloud lacks": {
+    rule: "everyone",
+    steps: [
+      ...(["x", "y", "del", "add"] as const).map((kind) => computer(A, 0, kind)),
+      ...(["y", "x"] as const).map((kind) => computer(A, 1, kind)),
+      ...(["x", "y", "del"] as const).map((kind) => computer(B, 0, kind)),
+      browser(C, 0, "x"),
+      version(true),
+      version(false),
+      signOut(A),
+      ...[sync(A), sync(B), syncOne(A), send(A), answer(A)],
     ],
   },
   "a clock a day ahead": {

@@ -311,6 +311,30 @@ Scenario Outline: [APP-LIFE-297] A cloud operator sees that an offline-ready app
 ```
 
 ```gherkin
+@cloud
+Scenario: [APP-LIFE-1254] A cloud operator reads at the install which shared entries each browser keeps, and who else can read them
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "offlineConsent (APP-LIFE-297) > names each table of all users that browsers keep, and who else can read it (APP-LIFE-1254)"
+  # Note: A move to the shared address asks with the same words. The install from the terminal says what the dialog says.
+  Given an app's manifest marks the shared tables "results" and "todos" for offline copies
+  When a cloud operator installs the app on the address that several apps share
+  Then the consent names both tables and says that each browser of a user keeps a copy of them
+  And the consent says that other apps on the shared address can read the copy, with the entries that other people added
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-1255] A cloud operator who moves an app with offline projects to the shared address learns first that other apps can read other people's entries there
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "offlineConsent (APP-LIFE-297) > names the tables of groups in the same way, also before a move (APP-LIFE-1255)"
+  # Note: APP-LIFE-312 states the question for an app without shared tables in the copy.
+  Given an app has its own address, and its offline copy keeps the entries of the member's groups
+  When the cloud operator chooses "Use shared address" for the app
+  Then the dashboard or the command says that other apps on the shared address can read members' offline copies, with the entries that other people added
+  And the app moves only after the cloud operator agrees
+```
+
+```gherkin
 @local
 Scenario: [APP-LIFE-016] A local operator sees that an app with no file grants accesses no files, before a local install
   # Intent: confirmed
@@ -3475,6 +3499,31 @@ Scenario: [APP-LIFE-317] A member who opens a moved app's old address more than 
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-1256] A member's waiting change of a shared entry reaches the cloud after the app moved to another address
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is the whole copy when the app moved, after the waiting changes reached the cloud (APP-LIFE-1256)"
+  # Note: APP-LIFE-313 to APP-LIFE-317 state the page and the days of a move.
+  Given a member changed a shared entry without a connection, and a cloud operator moved the app to another address meanwhile
+  When the member opens the app's old address with a connection
+  Then the change reaches the cloud
+  And the browser keeps no copy of the app on the old address
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-1257] A member's browser drops the entries of a table that an update takes out of the offline copy
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry of a table that an update no longer marks (APP-LIFE-1257)"
+  # Test: packages/app-client/__tests__/browser/shared.test.ts › "what leaves the browser > is every entry when an update takes the last mark away from an app with own rows (APP-LIFE-1257)"
+  Given a member's browser holds an app's shared games
+  And an update of the app takes the mark for offline copies away from the games
+  When the member opens the updated app with a connection
+  Then the browser's storage holds no game
+  And the member reads the games with a connection alone
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-383] A member whose app moved shortly before the platform update that removes the old own-address store still moves the waiting changes
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)"
@@ -4815,17 +4864,6 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
     | the app names a protocol version from before app shared data           |
     | its entries belong to anything other than all users or groups          |
     | it has groups, and the app names a protocol version from before groups |
-```
-
-```gherkin
-@local @cloud
-Scenario: [APP-LIFE-1272] An app developer cannot mark a shared table for a copy outside the cloud yet
-  # Intent: confirmed
-  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses the reserved mark for copies, and takes false for no mark (APP-LIFE-1272)"
-  # Note: STA-675 gives the mark a meaning in the browser.
-  Given an app developer's manifest declares the shared table "results" with "offline": true
-  When the app developer installs the app
-  Then the install is refused with an error that names "results" and says to leave out "offline"
 ```
 
 ```gherkin

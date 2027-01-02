@@ -1500,7 +1500,7 @@ describe("the offline copy", () => {
     const result = validateManifest(withOffline({ replica: true }, []));
     expect(result.valid).toBe(false);
     expect(result.errors).toContain(
-      "infraRequirements.offline.replica needs a table in appSpecificSyncable.",
+      'infraRequirements.offline.replica needs a table in appSpecificSyncable, or one in appSharedData with "offline": true.',
     );
   });
 
@@ -1739,6 +1739,13 @@ describe("app shared data", () => {
       ...over,
     });
   }
+  /** An app without tables of its own whose browsers keep a copy. */
+  const withCopies = (tables: unknown[], protocolMinVersion = "1.11.0") =>
+    withShared(
+      { tables },
+      { protocolMinVersion },
+      { appSpecificSyncable: { tables: [] }, offline: { replica: true } },
+    );
   const errorsOf = (raw: unknown) => {
     const result = validateManifest(raw);
     expect(result.valid).toBe(result.errors.length === 0);
@@ -1847,11 +1854,6 @@ describe("app shared data", () => {
           { protocolMinVersion: "1.8.0" },
         ),
         `${at}["todos"].in needs protocolMinVersion "1.9.0" or later (got "1.8.0")`,
-      ],
-      [
-        "a copy outside the cloud",
-        withShared({ tables: [{ ...todos, in: "groups", offline: true }] }, now),
-        `${at}["todos"]: leave out "offline"`,
       ],
       [
         "a column with the name under which an entry carries its group",
@@ -1965,11 +1967,19 @@ describe("app shared data", () => {
     }
   });
 
-  it("refuses the reserved mark for copies, and takes false for no mark (APP-LIFE-1272)", () => {
-    const where = 'infraRequirements.appSharedData.tables["results"]';
-    const marked = withShared({ tables: [todos, { ...results, offline: true }] });
-    expect(errorsOf(marked)).toEqual([
-      `${where}: leave out "offline". Starkeep keeps no copy of shared entries outside the cloud yet`,
+  it("takes the mark for copies in the browser from an app with an offline copy (APP-DEV-1258)", () => {
+    const where = 'infraRequirements.appSharedData.tables["results"].offline';
+    const tables = [todos, { ...results, offline: true }];
+    expect(errorsOf(withCopies(tables))).toEqual([]);
+    expect(errorsOf(withCopies([{ ...todos, in: "groups", offline: true }]))).toEqual([]);
+    expect(errorsOf(withShared({ tables }, { protocolMinVersion: "1.11.0" }))).toEqual([
+      `${where} needs infraRequirements.offline.replica. A browser keeps the table in the app's offline copy`,
+    ]);
+    expect(errorsOf(withCopies(tables, "1.10.0"))).toEqual([
+      `${where} needs protocolMinVersion "1.11.0" or later (got "1.10.0"), so an older platform refuses the app by its version`,
+    ]);
+    expect(errorsOf(withCopies([todos]))).toEqual([
+      'infraRequirements.offline.replica needs a table in appSpecificSyncable, or one in appSharedData with "offline": true.',
     ]);
     expect(errorsOf(withShared({ tables: [{ ...results, offline: false }] }))).toEqual([]);
     expect(errorsOf(withShared({ tables: [{ ...results, offline: "true" }] }))).toEqual([

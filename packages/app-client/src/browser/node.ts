@@ -9,6 +9,11 @@
  *   browser key's Drive exchange to the app's granted types, so the node keeps
  *   every record it receives.
  *
+ * The app's own channel also carries the entries that the users of the app keep
+ * together, for an app that marks such a table with `offline` (STA-675). Each
+ * exchange that pushes no own row takes them along, so they cost no request more
+ * (`shared-copy.ts`).
+ *
  * Both channels elide every file: a record's row and metadata arrive without
  * its bytes, and file reads stay online. Both post to
  * `<base>/apps/<appId>/sync/exchange`, Drive's with the channel header, since
@@ -26,11 +31,15 @@ import {
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
 import {
+  countSharedCopies,
+  emptyLog,
   registerAppSyncableNamespace,
+  removeSharedCopies,
   SqliteAppSyncableApplier,
   SqliteAppSyncableNamespaceStore,
   SqliteDatabaseAdapter,
   type AppSyncableDeclaration,
+  type SentSharedSets,
   type SqliteDriver,
 } from "@starkeep/storage-sqlite";
 import {
@@ -42,6 +51,7 @@ import {
 import {
   createChannelSyncStateStore,
   createHttpSyncTransport,
+  createSharedEntriesTransport,
   createSqliteSyncStateStore,
   createSqliteUploadQueueStore,
   createSyncEngine,
@@ -50,6 +60,7 @@ import {
   type SyncResult,
 } from "@starkeep/sync-engine";
 import type { ObjectStorageAdapter } from "@starkeep/storage-adapter";
+import { createSharedCopyOfBrowser, type SharedCopyOfBrowser } from "./shared-copy.js";
 import { readFact, writeFact } from "./sql.js";
 
 /** Drive's app id, whose channel carries the common records. */
@@ -115,14 +126,28 @@ export interface BrowserNodeOptions {
    * common-record routes go to the data proxy.
    */
   access?: AppAccess;
+  /** A shared entry, a right, a name or the list of refused changes differs from before. */
+  onSharedChange?: () => void;
+}
+
+/** What one sync of the app's own channel did. */
+export interface AppChannelSync {
+  readonly result: SyncResult;
+  /** Why the shared entries did not sync, after the own rows did. */
+  readonly sharedError?: unknown;
 }
 
 export interface BrowserNode {
   /** The replica's HLC node id, which a change notice names when this copy's exchange made the change. */
   readonly nodeId: string;
   readonly adapter: SqliteDatabaseAdapter;
-  /** The row API over the replica, as the data servers serve it. */
-  readonly view: AppSpecificOperations;
+  /**
+   * The row API over the replica, as the data servers serve it. Null for an app
+   * that keeps no rows of a single person.
+   */
+  readonly view: AppSpecificOperations | null;
+  /** The entries that the users of the app keep together, or null for an app that marks none. */
+  readonly shared: SharedCopyOfBrowser | null;
   /**
    * Give the open replica the tables and fields of `declaration` that it lacks,
    * as when a tab with a newer version of the app opens beside this copy's tab.
@@ -137,8 +162,10 @@ export interface BrowserNode {
   readonly commonRecords: CommonRecordRouteContext | null;
   /** Check later writes against `access`, and keep it for the next open. */
   setAccess(access: AppAccess): void;
-  /** The app's own channel, or null without a cloud. */
+  /** The app's own channel, or null without a cloud. {@link syncApp} runs its syncs. */
   readonly appEngine: SyncEngine | null;
+  /** One sync of the app's own channel, with the shared entries, or null without a cloud. */
+  readonly syncApp: (() => Promise<AppChannelSync>) | null;
   /** Drive's channel, or null without a cloud. */
   readonly driveEngine: SyncEngine | null;
   /**
@@ -175,10 +202,12 @@ export interface ChannelsRound {
   readonly complete: boolean;
   /** Why Drive's channel failed, after the app's own channel ended its part. */
   readonly driveError?: unknown;
+  /** Why the shared entries did not sync. */
+  readonly sharedError?: unknown;
 }
 
 /** Whether the app's installed access, as far as the copy knows it, names any common data. */
-function mayUseCommonData(node: BrowserNode): boolean {
+export function mayUseCommonData(node: BrowserNode): boolean {
   const common = node.commonRecords;
   return !common || common.grants().readableTypes.size > 0 || common.declaredLabelKeys().size > 0;
 }
@@ -199,18 +228,20 @@ function mayUseCommonData(node: BrowserNode): boolean {
  */
 export async function syncBothChannels(node: BrowserNode, waiting: number): Promise<ChannelsRound> {
   const common = waiting > 0 ? await node.waitingCommonChanges(waiting) : 0;
-  const app = await node.appEngine!.sync();
+  const { result: app, sharedError } = await node.syncApp!();
+  const failure = sharedError === undefined ? {} : { sharedError };
   const ownSent = changesSent(app) ? waiting - common : 0;
-  const ownAlone = { sent: ownSent, complete: app.complete };
+  const ownAlone = { sent: ownSent, complete: app.complete, ...failure };
   if (common === 0 && !mayUseCommonData(node)) return ownAlone;
   try {
     const drive = await node.driveEngine!.sync();
     const allSent = changesSent(app) && changesSent(drive);
-    return { sent: allSent ? waiting : ownSent, complete: app.complete && drive.complete };
+    const complete = app.complete && drive.complete;
+    return { sent: allSent ? waiting : ownSent, complete, ...failure };
   } catch (err) {
     const noCommonData = err instanceof SyncRefusedError && err.cloudCode === NO_COMMON_DATA;
     if (noCommonData && common === 0) return ownAlone;
-    return { sent: ownSent, complete: false, driveError: err };
+    return { sent: ownSent, complete: false, driveError: err, ...failure };
   }
 }
 
@@ -224,6 +255,11 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   await adapter.init();
   const raw = adapter.getRawDatabase();
   registerAppSyncableNamespace(raw, o.appId, o.declaration);
+  if (!o.declaration.shared?.some((table) => table.offline === true)) {
+    // An update of the app took the last mark away, so the entries leave the copy.
+    if (countSharedCopies(raw, o.appId).kept) removeSharedCopies(raw, o.appId);
+    emptyLog(raw);
+  }
   const all = new SqliteAppSyncableNamespaceStore(raw);
   const only = {
     get: (id: string) => (id === o.appId ? all.get(id) : null),
@@ -263,12 +299,33 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
         : {}),
     });
 
-  const appEngine = o.cloudOrigin
+  // A new version of the app in a second tab can bring the first shared table.
+  let shared: SharedCopyOfBrowser | null = null;
+  const openShared = (declaration: AppSyncableDeclaration) => {
+    if (shared || !declaration.shared?.some((table) => table.offline === true)) return;
+    shared = createSharedCopyOfBrowser({
+      db: raw,
+      appId: o.appId,
+      personId: o.userId,
+      nodeId,
+      onChange: () => o.onSharedChange?.(),
+    });
+  };
+  openShared(o.declaration);
+
+  const appTransport = o.cloudOrigin
+    ? createSharedEntriesTransport<SentSharedSets>(transport(o.appId), {
+        request: (first) => shared?.part.request(first) ?? null,
+        take: (sent, answer) => shared!.part.take(sent, answer),
+        refused: () => shared?.part.refused(),
+      })
+    : null;
+  const appEngine = appTransport
     ? createSyncEngine({
         localDatabaseAdapter: adapter,
         localObjectStorage: NO_FILES,
         remoteObjectStorage: NO_FILES,
-        transport: transport(o.appId),
+        transport: appTransport,
         clock,
         syncState: createChannelSyncStateStore(raw, driveState, o.appId),
         syncCommonRecords: false,
@@ -300,6 +357,7 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
     userId: () => o.userId,
   });
   const openView = () => {
+    if (only.get(o.appId)?.tables.length === 0) return null;
     const opened = appSpecific({ subjectType: "app", subjectId: o.appId });
     if (!opened) throw new Error(`${o.appId} declares no app-specific tables`);
     return opened;
@@ -326,6 +384,7 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
     },
     async addTables(declaration) {
       registerAppSyncableNamespace(raw, o.appId, declaration);
+      openShared(declaration);
       // A view knows the tables of the moment when it opened.
       view = openView();
       // The replica can hold rows of a table that the declaration at its open
@@ -338,6 +397,26 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
     },
     setAccess,
     appEngine,
+    get shared() {
+      return shared;
+    },
+    syncApp: appEngine
+      ? async () => {
+          let result: SyncResult | undefined;
+          const own = async () => (result = await appEngine.sync());
+          // An app without shared entries syncs as if this step were not there.
+          if (!shared) return { result: await own() };
+          try {
+            await appTransport!.sync(own, { aborted: false });
+          } catch (sharedError) {
+            if (!result) throw sharedError;
+            return { result, sharedError };
+          }
+          // The cloud may say nothing about the shared entries, as during a reinstall.
+          const complete = result!.complete && appTransport!.inStep;
+          return { result: { ...result!, complete } };
+        }
+      : null,
     driveEngine,
     async waitingCommonChanges(limit) {
       const reported = (await driveState.getPeerWatermarks())[nodeId];

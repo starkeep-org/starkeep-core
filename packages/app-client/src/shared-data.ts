@@ -12,8 +12,15 @@
  * every call about such a table.
  *
  * Call these functions on your app's server, with the token of the signed-in
- * person. The entries live in the cloud only. On a computer, every call reports
- * `cloudRequired`. A call throws when no answer arrives, as `fetch` does.
+ * person. On a computer, every call there reports `cloudRequired`, because the
+ * entries live in the cloud.
+ *
+ * A browser can keep a copy of the tables with `"offline": true`. Your page calls
+ * the same functions from `@starkeep/app-client/browser/shared-data` and names the
+ * copy, also without a connection. The cloud may refuse a change later, and
+ * {@link listRefusedChanges} names each change that it did not take.
+ *
+ * A call throws when no answer arrives, as `fetch` does.
  */
 
 import {
@@ -23,13 +30,14 @@ import {
   GROUP_EXISTS,
   NOT_AUTHOR,
   NOT_OWNER,
+  NOT_STORED,
   READ_ONLY,
 } from "@starkeep/protocol-primitives";
-import { loadAppCredentials, type AppCredentials } from "./credentials";
+import type { AppCredentials } from "./credentials";
 import { isGroupId } from "./group-id";
-import { signedFetch, USER_TOKEN_HEADER } from "./sign";
+import { signedAsk } from "./signed-ask";
 
-/** The signed-in person a call acts for. */
+/** The signed-in person for whom your app's server calls. */
 export interface SharedDataCaller {
   userToken: string | null;
   creds?: AppCredentials;
@@ -40,14 +48,26 @@ export interface SharedDataCaller {
   group?: string;
 }
 
+/** A page of your app, which reads and changes the browser's copy. */
+export interface CopyCaller {
+  /** The client of `openOfflineData`. */
+  copy: { fetch(path: string, init?: RequestInit): Promise<Response> };
+  /** As in {@link SharedDataCaller}. */
+  group?: string;
+}
+
+/** For whom a call acts. */
+type EntriesCaller = SharedDataCaller | CopyCaller;
+
 /**
- * Why the cloud refused a call.
+ * Why a call was refused.
  *
  * - `not-author`: another person added the entry, and the table's rule is "author".
  * - `changed`: the entry changed since the read that `ifUpdatedAt` names.
  * - `missing`: no entry has the key, or somebody deleted it.
  * - `too-large`: the entry would hold more than 16 KiB. `error` names the limit.
  * - `not-allowed`: the person's account may not use the app.
+ * - `not-stored`: the browser could not keep the change, as on a full disk.
  * - `read-only`: the person can only read the group.
  * - `not-owner`: only the owner of the group may change its people or delete it.
  * - `no-group`: the group does not exist for the person. Its owner took the person off
@@ -61,6 +81,7 @@ export type SharedDataRefusal =
   | "missing"
   | "too-large"
   | "not-allowed"
+  | "not-stored"
   | "read-only"
   | "not-owner"
   | "no-group"
@@ -72,6 +93,7 @@ const REASONS: Readonly<Record<string, SharedDataRefusal>> = {
   [`403 ${NOT_AUTHOR}`]: "not-author",
   [`403 ${APP_NOT_ALLOWED}`]: "not-allowed",
   [`400 ${ENTRY_TOO_LARGE}`]: "too-large",
+  [`507 ${NOT_STORED}`]: "not-stored",
   [`403 ${READ_ONLY}`]: "read-only",
   [`403 ${NOT_OWNER}`]: "not-owner",
   [`409 ${GROUP_EXISTS}`]: "group-exists",
@@ -128,9 +150,8 @@ export const SET = `/app-data/sets/${EVERYONE_SET_ID}`;
 /** The address of a group. */
 export const groupPath = (group: string) => `/app-data/sets/${encodeURIComponent(group)}`;
 /** The address of what the caller names: a group, or all users of the app. */
-export const setPath = ({ group }: SharedDataCaller) =>
-  group === undefined ? SET : groupPath(group);
-const tablePath = (table: string, caller: SharedDataCaller) =>
+export const setPath = ({ group }: EntriesCaller) => (group === undefined ? SET : groupPath(group));
+const tablePath = (table: string, caller: EntriesCaller) =>
   `${setPath(caller)}/db/${encodeURIComponent(table)}`;
 
 /** A request that changes something, or one that needs a body. */
@@ -139,25 +160,26 @@ interface Write {
   body?: unknown;
 }
 
-/** One signed request for a person. `appServer` marks it as one of the app's own server code. */
+/** One request for a person, signed or to the browser's copy. `appServer` marks it as one of the app's own server code. */
 export async function ask(
   appId: string,
   path: string,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   write?: Write,
   { appServer = false }: { appServer?: boolean } = {},
 ): Promise<{ status: number; body: unknown }> {
-  const creds = caller.creds ?? (await loadAppCredentials(appId));
-  if (!creds) throw new Error(`${appId} is not installed on this surface`);
-  const res = await signedFetch(creds, path, {
+  const init = {
     method: write?.method ?? "GET",
-    appServer,
-    headers: {
-      ...(caller.userToken ? { [USER_TOKEN_HEADER]: caller.userToken } : {}),
-      ...(write?.body === undefined ? {} : { "Content-Type": "application/json" }),
-    },
+    headers:
+      write?.body === undefined
+        ? ({} as Record<string, string>)
+        : { "Content-Type": "application/json" },
     ...(write?.body === undefined ? {} : { body: JSON.stringify(write.body) }),
-  });
+  };
+  const res =
+    "copy" in caller
+      ? await caller.copy.fetch(path, init)
+      : await signedAsk(appId, path, caller, { ...init, appServer });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
@@ -166,8 +188,7 @@ export async function ask(
  * another address: `groups` stands for all groups of the person, and
  * `set-everyone` for the entries of all users.
  */
-export const namesNoGroup = ({ group }: SharedDataCaller) =>
-  group !== undefined && !isGroupId(group);
+export const namesNoGroup = ({ group }: EntriesCaller) => group !== undefined && !isGroupId(group);
 
 /** The answer about a group that is not there for the person. */
 export const NO_GROUP = {
@@ -181,24 +202,24 @@ export const NO_GROUP = {
 export async function call<T>(
   appId: string,
   path: string,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   read: (body: unknown) => T,
   write?: Write,
 ): Promise<SharedDataResult<T>> {
   if (namesNoGroup(caller)) return NO_GROUP;
   const { status, body } = await ask(appId, path, caller, write);
-  return status < 300
-    ? { ok: true, value: read(body) }
-    : refusalOf(status, body, caller.group !== undefined);
+  return status < 300 ? { ok: true, value: read(body) } : refusalOf(status, body, caller);
 }
 
-function refusalOf(status: number, body: unknown, ofGroup: boolean): SharedDataResult<never> {
+function refusalOf(status: number, body: unknown, caller: EntriesCaller): SharedDataResult<never> {
+  const ofGroup = caller.group !== undefined;
   const { code, skipped, error } = (body ?? {}) as Record<string, unknown>;
   // A row's 404 says "missing". Any other 404 means that the server does not
   // know the address: a computer's data server, or a cloud without the app's
   // shared tables.
   const unknownAddress = status === 404 && skipped !== "missing";
-  const inCloud = process.env.STARKEEP_APP_CLIENT_MODE === "cloud";
+  // A page has no environment, and a copy has the cloud behind it.
+  const inCloud = "copy" in caller || process.env.STARKEEP_APP_CLIENT_MODE === "cloud";
   if ((status === 501 && code === "cloud-required") || (unknownAddress && !inCloud)) {
     return { ok: false, cloudRequired: true };
   }
@@ -231,7 +252,7 @@ function refusalOf(status: number, body: unknown, ofGroup: boolean): SharedDataR
 export async function listSharedEntries(
   appId: string,
   table: string,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   query: SharedEntryQuery = {},
 ): Promise<SharedDataResult<SharedEntryPage>> {
   return readPage<SharedEntry>(appId, tablePath(table, caller), caller, query);
@@ -240,7 +261,7 @@ export async function listSharedEntries(
 export async function readPage<E extends SharedEntry>(
   appId: string,
   path: string,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   query: SharedEntryQuery,
 ): Promise<SharedDataResult<{ entries: E[]; pageToken: string | null }>> {
   const params = new URLSearchParams();
@@ -266,7 +287,7 @@ export async function addSharedEntry(
   appId: string,
   table: string,
   row: Readonly<Record<string, unknown>>,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
 ): Promise<SharedDataResult<{ added: true } | { added: false; found: "live" | "deleted" }>> {
   const read = (body: unknown) => {
     const { skipped } = body as { skipped?: "live" | "deleted" };
@@ -291,7 +312,7 @@ export async function putSharedEntry(
   appId: string,
   table: string,
   row: Readonly<Record<string, unknown>>,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
 ): Promise<SharedDataResult<null>> {
   return call(appId, tablePath(table, caller), caller, () => null, {
     method: "POST",
@@ -305,7 +326,7 @@ export async function changeSharedEntry(
   table: string,
   key: Key,
   patch: Readonly<Record<string, unknown>>,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   options: { ifUpdatedAt?: string } = {},
 ): Promise<SharedDataResult<null>> {
   return call(appId, tablePath(table, caller), caller, () => null, {
@@ -319,7 +340,7 @@ export async function deleteSharedEntry(
   appId: string,
   table: string,
   key: Key,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   options: { ifUpdatedAt?: string } = {},
 ): Promise<SharedDataResult<null>> {
   return call(appId, tablePath(table, caller), caller, () => null, {
@@ -338,7 +359,7 @@ export async function deleteSharedEntry(
  */
 export async function listPeople(
   appId: string,
-  caller: SharedDataCaller,
+  caller: EntriesCaller,
   options: { ids?: readonly string[] } = {},
 ): Promise<SharedDataResult<Person[]>> {
   if (namesNoGroup(caller)) return NO_GROUP;
@@ -352,4 +373,48 @@ export async function listPeople(
   return call(appId, `${setPath(from)}/people${search}`, from, (body) =>
     (body as { id: string; name?: string }[]).map(({ id, name }) => ({ id, name: name ?? null })),
   );
+}
+
+/** A change in the browser's copy that the cloud did not take. The entry shows the cloud's values again. */
+export interface RefusedChange {
+  id: string;
+  table: string;
+  key: Key;
+  /** The values that the entry did not get. `deleted_at` stands for a deletion. */
+  changes: Readonly<Record<string, unknown>>;
+  /**
+   * Why, such as `not-author` or `entry-too-large`. `after-deletion` says that
+   * somebody deleted something before this change, such as the entry itself.
+   */
+  code: string;
+  /** When this browser learned of it, in ISO 8601 and UTC. */
+  refusedAt: string;
+}
+
+/**
+ * The person's changes in this browser that the cloud did not take, the oldest
+ * first. Each one stays until {@link removeRefusedChange} takes it off the list, or
+ * until the copy leaves the browser, as at a sign-out. After the person's session
+ * ended by itself, the list answers again once the same person signed in.
+ */
+export async function listRefusedChanges(
+  appId: string,
+  caller: CopyCaller,
+): Promise<SharedDataResult<RefusedChange[]>> {
+  return call(
+    appId,
+    `${setPath(caller)}/refused`,
+    caller,
+    (body) => (body as { refused: RefusedChange[] }).refused,
+  );
+}
+
+/** Take a change off the list of {@link listRefusedChanges}, such as after the person read it. */
+export async function removeRefusedChange(
+  appId: string,
+  id: string,
+  caller: CopyCaller,
+): Promise<SharedDataResult<null>> {
+  const path = `${setPath(caller)}/refused/${encodeURIComponent(id)}`;
+  return call(appId, path, caller, () => null, { method: "DELETE" });
 }

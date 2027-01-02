@@ -28,6 +28,7 @@ export interface ConsentManifest {
     jobs?: ReadonlyArray<ConsentJob>;
     publicSite?: { bundleDir: string; sandbox?: boolean };
     offline?: { replica: boolean };
+    appSpecificSyncable?: { tables?: ReadonlyArray<unknown> };
     libraryViews?: ConsentLibraryViews;
     appSharedData?: { tables: ReadonlyArray<ConsentSharedTable>; files?: SharedFilesField };
   };
@@ -38,6 +39,8 @@ export interface ConsentSharedTable {
   name: string;
   changeBy: "author" | "everyone";
   in?: "groups";
+  /** Each user's browser keeps a copy. */
+  offline?: boolean;
 }
 
 /** What a member may show another member in the app, as the manifest lists it. */
@@ -212,6 +215,10 @@ export const OFFLINE_COPY_CONSENT =
 /** The shared address's exposure of the offline copy (APP-LIFE-297, APP-LIFE-312). */
 export const SHARED_ADDRESS_COPY_CONSENT = "Other apps on the shared address can read this copy.";
 
+/** The same for an app whose copy also holds what other people added (APP-LIFE-1254). */
+export const SHARED_ADDRESS_ENTRIES_CONSENT =
+  "Other apps on the shared address can read this copy, with the entries that other people added.";
+
 /**
  * The question before a move to the shared address (APP-LIFE-312). It stands
  * alone, without the copy's sentence above it, so it names the copies itself.
@@ -220,19 +227,47 @@ export const SHARED_ADDRESS_MOVE_CONSENT =
   "Other apps on the shared address can read members' offline copies.";
 
 /**
+ * The same question for an app, whose copies can hold what other people added.
+ * `versions` holds the version in the cloud and the one that replaces it.
+ */
+export function sharedAddressMoveConsent(...versions: readonly ConsentManifest[]): string {
+  return versions.some((manifest) => copiedTables(manifest).length > 0)
+    ? "Other apps on the shared address can read members' offline copies, with the entries that other people added."
+    : SHARED_ADDRESS_MOVE_CONSENT;
+}
+
+/** The tables that the users keep together and of which each user's browser keeps a copy. */
+function copiedTables(manifest: ConsentManifest): readonly ConsentSharedTable[] {
+  return manifest.infraRequirements?.appSharedData?.tables.filter((t) => t.offline === true) ?? [];
+}
+
+/**
  * What the cloud install's consent says about the app's offline copy: the
- * copy's sentence, then the shared address's exposure when the web app answers
- * there. Empty for an app without the copy. `address` undefined, as when no
+ * copy's sentence, the tables of all users in it (APP-LIFE-1254), then the
+ * shared address's exposure when the web app answers there. Empty for an app without the copy. `address` undefined, as when no
  * install is in view, leaves the exposure out.
  */
 export function offlineConsent(
   manifest: ConsentManifest,
   address: ConsentAddress | undefined,
 ): string[] {
-  if (manifest.infraRequirements?.offline?.replica !== true) return [];
-  return address === "shared"
-    ? [OFFLINE_COPY_CONSENT, SHARED_ADDRESS_COPY_CONSENT]
-    : [OFFLINE_COPY_CONSENT];
+  const requested = manifest.infraRequirements;
+  if (requested?.offline?.replica !== true) return [];
+  const copied = copiedTables(manifest);
+  const own =
+    copied.length === 0 ||
+    (requested.appSpecificSyncable?.tables ?? []).length > 0 ||
+    (requested.fileAccess ?? []).length > 0 ||
+    requested.fileAccessAll === true;
+  return [
+    ...(own ? [OFFLINE_COPY_CONSENT] : []),
+    ...(copied.length > 0
+      ? [`Each user's browser keeps a copy of ${namesOf(copied)}, so the app works offline.`]
+      : []),
+    ...(address !== "shared"
+      ? []
+      : [copied.length > 0 ? SHARED_ADDRESS_ENTRIES_CONSENT : SHARED_ADDRESS_COPY_CONSENT]),
+  ];
 }
 
 /**
@@ -455,7 +490,8 @@ function categoryNamesOf(types: readonly string[]): string[] {
  * Whether `next` asks for anything the consent dialog shows that `current`
  * does not — different file access, public links, a public website, a public
  * website without its sandbox, an offline copy, another list for views, or
- * other shared tables or rules, or files that other people keep together — so
+ * other shared tables, rules or copies of them, or files that other people keep
+ * together — so
  * updating an installed app to it needs the user's approval again.
  */
 export function consentDiffers(current: ConsentManifest, next: ConsentManifest): boolean {
@@ -467,7 +503,11 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
     offlineCopy: m.infraRequirements?.offline?.replica === true,
     libraryViews: comparableViews(m.infraRequirements?.libraryViews),
     sharedTables: (m.infraRequirements?.appSharedData?.tables ?? [])
-      .map((t) => `${t.name} by ${t.changeBy}${t.in === "groups" ? " in groups" : ""}`)
+      .map(
+        (t) =>
+          `${t.name} by ${t.changeBy}${t.in === "groups" ? " in groups" : ""}` +
+          (t.offline === true ? " offline" : ""),
+      )
       .sort(),
     sharedFiles: SHARED_FILE_KEEPERS.filter((keeper) =>
       keepsFilesFor(m.infraRequirements?.appSharedData?.files, keeper),

@@ -363,7 +363,10 @@ describe("an update that stops after any of its statements", () => {
       runAppInstallDdl(opts, "todo", [], false, [V2], false, [], false, [shared(V2), NEW]);
     await update();
     const changes = state.statements.length;
-    const finished = await entries();
+    // The new table gets another ID for its data each time.
+    const finished = (await entries()).map((entry) =>
+      entry.name === "ideas" ? { ...entry, data: expect.any(String) as string } : entry,
+    );
     expect(changes).toBeGreaterThan(10);
     for (let left = 0; left < changes; left += 1) {
       const where = `after ${left} of ${changes}`;

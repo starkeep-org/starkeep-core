@@ -14,7 +14,7 @@ import {
   consentDiffers,
   type DeployedApp,
   hasPages,
-  SHARED_ADDRESS_MOVE_CONSENT,
+  sharedAddressMoveConsent,
   surfacesOf,
   type AppSurface,
   type LocalAppEntry,
@@ -85,7 +85,11 @@ export function CloudAppsSection({
   // A move to the shared address waiting on the operator's answer: the
   // shared address exposes an offline-ready app's browser copies to other
   // apps (APP-LIFE-312).
-  const [pendingMove, setPendingMove] = useState<{ name: string; run: () => void } | null>(null);
+  const [pendingMove, setPendingMove] = useState<{
+    name: string;
+    words: string;
+    run: () => void;
+  } | null>(null);
   // The consent dialog's "Own address" setting on a first install, on by
   // default (APP-LIFE-288).
   const [ownAddressOn, setOwnAddressOn] = useState(true);
@@ -244,9 +248,13 @@ export function CloudAppsSection({
                           move,
                         });
                       // The deployed manifest decides what members' browsers hold.
-                      const copies = (deployed ?? entry.manifest).infraRequirements?.offline;
-                      if (move === "shared" && copies?.replica === true) {
-                        setPendingMove({ name, run: runMove });
+                      const held = deployed ?? entry.manifest;
+                      if (move === "shared" && held.infraRequirements?.offline?.replica === true) {
+                        setPendingMove({
+                          name,
+                          words: sharedAddressMoveConsent(held),
+                          run: runMove,
+                        });
                       } else {
                         runMove();
                       }
@@ -391,7 +399,7 @@ export function CloudAppsSection({
           <DialogHeader>
             <DialogTitle>Move {pendingMove?.name}?</DialogTitle>
           </DialogHeader>
-          <p className="text-sm">{SHARED_ADDRESS_MOVE_CONSENT}</p>
+          <p className="text-sm">{pendingMove?.words}</p>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setPendingMove(null)}>
               Cancel

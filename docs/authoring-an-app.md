@@ -540,10 +540,10 @@ the sign-in and checks the rule at each change. The install dialog names the
 tables and the rules, and an update that changes either one asks again. An
 update cannot move a table between `appSpecificSyncable` and `appSharedData`.
 
-The entries live in the cloud alone, so on a computer each call answers
+The entries live in the cloud, so on a computer each call answers
 `cloudRequired`. Show there that the person finds the entries in the cloud version
-of your app. Starkeep refuses a manifest with `"offline": true` on a shared table,
-because no device keeps a copy of the entries yet.
+of your app. Each user's browser can keep a copy of a table, so that your page also
+works without a connection (section "7f. Offline", "Shared entries offline").
 
 Your app's server reads and changes the entries for the signed-in person with
 functions from `@starkeep/app-client`: `listSharedEntries`,
@@ -579,8 +579,8 @@ Build the page with these rules:
 - Expect `missing` when another person deleted the entry, and load the entries
   again. To bring a deleted entry back, call `putSharedEntry` with every column,
   because a column that you leave out keeps the value from before the deletion.
-- Load the entries again when the window gets the focus, because no notice tells
-  the page about another person's change.
+- Without an offline copy, load the entries again when the window gets the focus,
+  because no notice tells the page about another person's change.
 - Treat each name and each text of an entry as another person's input. Insert
   them with `textContent` or a framework that escapes text, never as HTML.
 - Isolate the reading direction of each name and text with `<bdi>` or
@@ -649,8 +649,8 @@ The functions for shared entries work in a group when the caller names it:
 const caller = { userToken };
 const project = newGroupId();
 const inProject = { ...caller, group: project };
-const created = await createGroup("my-app", project, caller);
-const named = await addSharedEntry("my-app", "projects", { id: "about", name }, inProject);
+const entries = [{ table: "projects", row: { id: "about", name } }];
+const created = await createGroup("my-app", project, caller, { entries });
 const added = await setGroupMember("my-app", project, personId, "write", caller);
 
 const page = await listSharedEntries("my-app", "tasks", inProject);
@@ -668,10 +668,11 @@ group that is not there for the person, and `group-exists`.
 Follow these rules:
 
 - Store the name of a group and everything else about it as an entry of the group,
-  in a table with `"in": "groups"` and the rule `"author"`. Add the entry before you
-  give anybody a right. Take the entry that the group's owner added, because every
-  writer can add another one. Show a placeholder for a group without a name, because
-  your app can stop between the two calls.
+  in a table with `"in": "groups"` and the rule `"author"`. Give the entry to
+  `createGroup` as one of up to 20 first `entries`, and nobody ever sees the group
+  without them. Take the entry that the group's owner added, because every writer can
+  add another one. First entries need `protocolMinVersion` 1.11.0. An older cloud
+  creates the group without them, and the call answers an error.
 - Name the group in every call for its entries. Without it, the call asks for the
   entries of all users, and the answer is a 400 that says that the app did not
   declare the table.
@@ -683,7 +684,9 @@ Follow these rules:
 - Make the ID on the page when the page shows a new group before your server
   answers. `newGroupId` and the check `isGroupId` also stand in
   `@starkeep/app-client/browser`. After a lost answer, call `createGroup` again
-  with the same ID. You get the same group.
+  with the same ID and the same first entries. You get the same group. After a
+  refusal, and with other first entries, take a new ID, because the cloud can have
+  stored some entries of the earlier call.
 - Pass the ID of a group from your own address as it is. A text that is no group's
   ID gets the answer `no-group`, and the client sends no request.
 - Expect `no-group` at any time, because the owner can take a right away while the
@@ -707,6 +710,9 @@ Follow these rules:
 - Keep the files that entries of a group name in the group, too. The section "Files
   that belong to groups" says how. A file of all users opens for every user of the
   app, and Starkeep does not know that an entry of a group names the file.
+
+Each user's browser can keep a copy of a group's tables (section "7f. Offline",
+"Groups offline").
 
 Groups need the cloud, so on a computer each call for a group answers
 `cloudRequired`. **You cannot try groups on a computer today:** the local data
@@ -1914,7 +1920,8 @@ make an app offline-ready: the manifest flag, the offline data client, and the
 shell worker.
 
 **The manifest flag.** The flag needs at least one table in
-`appSpecificSyncable`, and the platform version that knows the flag:
+`appSpecificSyncable`, or a shared table with `"offline": true` ("Shared entries
+offline" below), and the platform version that knows the flag:
 
 ```json
 "protocolMinVersion": "1.2.0",
@@ -1963,14 +1970,101 @@ online visit. `registerShellWorker` registers the worker only in a browser that
 keeps offline storage, so a private window never opens the app without its
 data.
 
-**What works offline.** The app's own rows, common records and labels work
-offline. File bytes, MCP and the app's own routes stay online-only.
+**What works offline.** The app's own rows, common records, labels and the shared
+tables that you mark work offline. File bytes, MCP and the app's own routes stay
+online-only.
+
+**Shared entries offline.** Mark each table of `appSharedData` that the browsers of
+your users may keep:
+
+```json
+"protocolMinVersion": "1.11.0",
+"infraRequirements": {
+  "appSharedData": {
+    "tables": [ { "name": "todos", "changeBy": "everyone", "offline": true, "columns": [ … ] } ]
+  },
+  "offline": { "replica": true }
+}
+```
+
+The install dialog names each marked table. On the shared address it adds that other
+apps there can read the copy.
+
+Your page then calls the functions for shared entries itself, and names the client
+of `openOfflineData` as the caller:
+
+```ts
+import { addSharedEntry, listSharedEntries } from "@starkeep/app-client/browser/shared-data";
+
+await data.ready;
+const caller = { copy: data };
+const todos = await listSharedEntries("league", "todos", caller, { order: [{ col: "title" }] });
+await addSharedEntry("league", "todos", { id: crypto.randomUUID(), title, done: false }, caller);
+data.onEntries(() => render());
+```
+
+- The functions, their options and their refusals are the ones of your app's server.
+  The new `reason` `not-stored` says that the browser could not keep the change, as
+  on a full disk.
+- `data.ready` settles when the copy answers, or when the page has none for now. A
+  call that no copy answers goes to the app's data proxy, so mount the proxy.
+- `data.userId` names the signed-in person, as `created_by` names an author.
+- `data.onEntries` calls back after each change of an entry or a name, from this
+  tab, another tab or the cloud. Read the entries again and draw them.
+- A change shows at once, and the cloud judges it later. `listRefusedChanges`
+  answers each change that the cloud did not take, with its values and a `code`, and
+  the entry shows the cloud's values again. Show the list, and call
+  `removeRefusedChange` after the person read a message. When the person's session
+  ends by itself, the list is there again after the same person signs in. A sign-out
+  deletes the list with the copy. The code `after-deletion`
+  says that somebody deleted something before the change. For a changed entry, this is
+  mostly the entry itself. The code can also come for a new entry that belongs to
+  something deleted, so do not write that the new entry was deleted.
+- A copy syncs at the opening, two seconds after a change and when the person returns
+  to a tab. An app that keeps shared entries alone sends nothing else, so an open page
+  shows another person's change at the next return. `data.sync()` runs a sync for a
+  refresh button, also from a second tab.
+- The entries leave the browser when the person may no longer use the app, signs out,
+  or when another person signs in.
+- Files need your app's server and a connection. Call `data.sync()` before a route of
+  your server that reads an entry which the person may just have changed, and again
+  after a route that changes one. Go on when the answer is `complete`. With any other
+  answer, the cloud may not have the change yet.
+
+**Groups offline.** Mark a table with `"in": "groups"` in the same way. Each browser then
+keeps the entries of the groups that its person may read, and the same module exports the
+functions for groups:
+
+```ts
+const mine = await listGroups("my-app", { copy: data });
+const tasks = await listSharedEntries("my-app", "tasks", { copy: data, group: project });
+```
+
+- `listGroups`, `listEntriesOfAllGroups`, `listPeople` and every call for the entries of a
+  group work without a connection. The list, the rights and the names are the ones of the
+  last sync.
+- `createGroup`, `setGroupMember`, `removeGroupMember` and `deleteGroup` go to your app's
+  data proxy and throw without a connection. The copy syncs two seconds after such a call,
+  and `data.onEntries` then tells your page to read the list again. Until then, the call's
+  own answer knows more than the list.
+- A new group appears in `listGroups` once all of its entries have arrived, so an open
+  group is never half loaded.
+- When the owner takes the person off a group or deletes it, the next sync removes the
+  entries of the group from the browser, with the changes that waited. Every other group
+  stays. No message names these changes, because the person may read the group no longer.
+- When the person may only read a group by now, `listRefusedChanges` names each change
+  that the cloud had not taken before, with the code `read-only`. Name the group in the caller: each group has a list of
+  its own.
+
+`test-apps/league` is the worked example.
 
 **Statuses.** `data.status` tells the page what the member has, and
 `data.onChange` reports each change:
 
 - `offline-ready`: the copy is open and syncing. Show `data.pendingChanges()`
   while it is above zero, so the member knows what has not reached the cloud.
+  The status stays while syncs fail, as on a computer whose clock is off by more
+  than five minutes. `data.sync()` then answers `failed`, and the changes wait.
 - `online-only`: this browser holds no copy, and every call goes to the cloud.
 - `storage-unavailable`: the browser refused offline storage, as some private
   windows do. Every call goes to the cloud while the network is up.
@@ -1984,10 +2078,35 @@ offline. File bytes, MCP and the app's own routes stay online-only.
   causes this status only while a change to a common record waits, and the app's
   own rows still sync.
 
-`data.signOut()` sends the waiting changes, then deletes the member's copy
-and key. With changes the cloud never received, it deletes nothing and answers
-`{ wiped: false, pending }`; ask the member, then call
-`signOut({ discardPending: true })` to delete anyway.
+**Signing out.** `data.signOut()` sends the waiting changes, ends the member's session
+with the app through `POST /api/session/sign-out`, and then deletes the member's copy and
+key. Its answer tells the page what to do:
+
+| Answer                        | What happened                                                                                           | What the page does                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `wiped: true`                 | The session ended, and the copy is gone.                                                                | Visit `signOutUrl`, or `<basePath>/sign-in` without one. The next sign-in then asks for the password. |
+| `refused: "no-connection"`    | The app's server did not answer. The member stays signed in, and the copy and the waiting changes stay. | Show "You need a connection to sign out."                                                             |
+| `wiped: false`, `pending` > 0 | The cloud did not take `pending` changes. The member stays signed in, and the copy stays.               | Ask the member, then call `signOut({ discardPending: true })` to give the changes up.                 |
+| `wiped: false` otherwise      | The browser could not open or delete the copy.                                                          | Ask the member to try again.                                                                          |
+
+An app must show the refusal, because the next person at this browser would otherwise
+find the app signed in. When only the server's answer got lost, the next sync or the next
+page finds the session ended, and the status becomes `signed-out`. `test-apps/league`
+shows a sign-out button that handles each answer.
+
+`pending` also counts each change on the list of `listRefusedChanges`, because the list
+goes with the copy. `removeRefusedChange` takes a change off the list. An app that never
+shows the list asks the member at the sign-out, and `discardPending` then ends the session.
+
+An app that calls `POST /api/session/sign-out` itself after `signOut()` checks `wiped`
+first. Without `wiped`, the call would end the session beside a copy that stays.
+
+**The opening.** In a browser that the person used before, the client shows the copy
+together with the session's answer, or after one second without an answer. When a late
+answer names another person or nobody, the client closes the copy, and the status
+becomes `signed-out`. In a new browser, the client waits five seconds for the session,
+and then works online. Its copy opens without a reload when the answer comes within a
+minute.
 
 **Change notices.** The copy syncs when it opens, when the network returns,
 two seconds after a local change, and every minute while a tab of the app is
@@ -2012,7 +2131,8 @@ asks the browser to keep it and reports the answer in `data.persisted`. Safari
 may delete a site's data after seven days without a visit, together with the
 worker and its kept files; an app added to the home screen on an iPhone keeps
 its data. Tell iPhone members to add the app to the home screen, and keep the
-waiting count visible.
+waiting count visible. While a change waits and `data.persisted` is false, ask the
+member to connect soon.
 
 **Own address or shared address.** Every app on the shared address shares one
 browser origin, so any app there can read another app's copy, and the install
@@ -2227,7 +2347,8 @@ example app's `web/src/server/app.ts` shows all four.
    `grants` and `labelKeys`, which the offline copy reads. `POST /api/session/refresh`
    trades `sk_session` for a fresh `sk_token`. `POST /api/session/sign-out`
    clears both cookies and names the platform's sign-out page for the browser
-   to visit next. `GET /api/session/token` hands the page a short-lived bearer
+   to visit next. The offline copy calls it with the member's id, and a session
+   of another member then stays and gets a `409`. `GET /api/session/token` hands the page a short-lived bearer
    token for a `jwt` route.
 3. **`publicPaths` that cover both.** List `/sign-in` and `/api/session/*` in
    the handler's `publicPaths`, and `/starkeep-runtime-config` if your page
@@ -2277,7 +2398,9 @@ hour, and the gateway then refuses the page's requests with `401`. Call
 `POST /api/session/refresh` once and retry the request. If the refresh fails
 too, send the browser to `/sign-in`. Photos does this in
 `photos/src/lib/data-client.ts`. The example app offers a **Refresh session**
-button instead, which keeps its page small.
+button instead, which keeps its page small. A `503` of a session route means that
+the sign-in service did not answer. The session may go on, so the page can stay open
+and try again later.
 
 **An account may lose your app while the page is open.** A cloud operator can
 choose which apps each account may use. Your pages still load for a signed-in

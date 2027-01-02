@@ -40,6 +40,7 @@ import {
   userIdFromObjectKey,
   type AppGroup,
 } from "@starkeep/protocol-primitives";
+import { writerInGroup } from "@starkeep/storage-adapter";
 import {
   AccountAppsUnavailable,
   appNameOf,
@@ -48,7 +49,12 @@ import {
   type OpenPlatformClient,
 } from "./account-apps.js";
 import { USER_DATA_OWNER_APP_ID } from "./access-enforcer.js";
-import { findPlace, GROUPS_UNAVAILABLE_MESSAGE, GroupsUnavailable } from "./app-groups.js";
+import {
+  findPlace,
+  GROUPS_UNAVAILABLE_MESSAGE,
+  GroupsUnavailable,
+  isGroupIdTaken,
+} from "./app-groups.js";
 import {
   findLibraryView,
   LIBRARY_VIEWS_UNAVAILABLE_MESSAGE,
@@ -188,8 +194,8 @@ export interface Caller {
   /** Missing means the own library. */
   readonly reaches?: Reaches;
   /**
-   * Whether the person's ID token names an admin. Only the door of the app's
-   * server says so. Missing means no, also for an admin's job or program.
+   * Whether the person's ID token names an admin. Only the doors of the app's
+   * server and of a browser's copy say so. Missing means no, also for an admin's job or program.
    */
   readonly admin?: boolean;
 }
@@ -384,20 +390,32 @@ async function decideGroup(
     throw err;
   }
   if (can === null) return noGroup;
-  return {
-    ok: true,
-    scope: {
-      appId,
-      personId,
-      libraryId: id as LibraryId,
-      commonData: false,
-      reaches: "group",
-      can,
-      mayWrite: can === "owner" || can === "write",
-      mayDeleteAny: can === "owner",
-    } as GroupScope,
-  };
+  return { ok: true, scope: groupScope(appId, id, personId, can) };
 }
+
+/**
+ * The place of a person in a group that the person is about to create, so that the
+ * group's first entries are there before anybody can see the group. Null when a
+ * group has the ID or had it, because its entries belong to other people.
+ */
+export async function decideNewGroup(
+  { appId, personId }: GroupsScope,
+  groupId: string,
+  client: Awaited<ReturnType<OpenPlatformClient>>,
+): Promise<GroupScope | null> {
+  if (await isGroupIdTaken(client, { appId, groupId })) return null;
+  return groupScope(appId, groupId, personId, "owner");
+}
+
+const groupScope = (appId: string, groupId: string, personId: string, can: AppGroup["can"]) =>
+  ({
+    appId,
+    ...writerInGroup(personId, can),
+    libraryId: groupId as LibraryId,
+    commonData: false,
+    reaches: "group",
+    can,
+  }) as GroupScope;
 
 /** Step 5 for a caller that asks for the own groups, after steps 1 to 4 for the caller. */
 function decideGroups({ personId, asks }: Caller, appId: string): Decision {

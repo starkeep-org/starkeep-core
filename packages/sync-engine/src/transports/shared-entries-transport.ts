@@ -1,6 +1,6 @@
 /**
- * Carries the shared entries of an app beside its personal rows (STA-463).
- * Nothing builds this transport until the browser keeps a copy (STA-675).
+ * Carries the shared entries of an app beside its personal rows, for the copy
+ * that a browser keeps (STA-675).
  *
  * The engine knows nothing of them. Each exchange of a sync that pushes no
  * personal row takes the shared part along. An app at rest thus sends no request
@@ -17,10 +17,13 @@ import {
 import { SyncError, SyncRefusedError } from "../errors.js";
 import type { SyncExchangeRequest, SyncExchangeResponse, SyncTransport } from "../types.js";
 
-/** The computer's copy, as one app's sync sees it. `Sent` is what an answer needs again. */
+/** The browser's copy, as one app's sync sees it. `Sent` is what an answer needs again. */
 export interface SharedEntriesPart<Sent = unknown> {
-  /** The part of the next exchange, or null when the app or the person wants none. */
-  request(): { readonly request: SharedExchangeRequest; readonly sent: Sent } | null;
+  /**
+   * The part of the next exchange, or null when the app or the person wants none.
+   * `first` is true for the first one of a sync.
+   */
+  request(first: boolean): { readonly request: SharedExchangeRequest; readonly sent: Sent } | null;
   /**
    * Lay an answer over the copy, whole or not at all. `unanswered` stands for an
    * answer that tells the copy nothing. The next sync asks again.
@@ -58,6 +61,8 @@ export function createSharedEntriesTransport<Sent>(
   part: SharedEntriesPart<Sent>,
 ): SharedEntriesTransport {
   let syncing = false;
+  /** Whether the sync has asked the part for a request. */
+  let asked = false;
   /** What the part's last exchange brought, or null when no answer arrived. */
   let outcome: Outcome | null = null;
   let failure: string | null = null;
@@ -78,7 +83,8 @@ export function createSharedEntriesTransport<Sent>(
     const pushes = (request.appSyncableRows?.length ?? 0) > 0;
     const carries = syncing && failure === null && !pushes;
     if (carries) outcome = null;
-    const built = carries ? guarded(() => part.request()) : null;
+    const built = carries ? guarded(() => part.request(!asked)) : null;
+    asked ||= carries;
     const whole: WithShared<SyncExchangeRequest, SharedExchangeRequest> = built
       ? { ...request, shared: built.request }
       : request;
@@ -95,7 +101,7 @@ export function createSharedEntriesTransport<Sent>(
     outcome = { moved: false, more: false };
     const { shared } = response;
     if (built === null) return response;
-    // A cloud from before shared entries on computers answers without the part.
+    // A cloud from before shared entries in browsers answers without the part.
     if (shared === undefined) outcome = { ...outcome, unanswered: true };
     else if ("error" in shared) failure = shared.error;
     else outcome = guarded(() => part.take(built.sent, shared)) ?? outcome;
@@ -111,6 +117,7 @@ export function createSharedEntriesTransport<Sent>(
     },
     async sync(personal, signal) {
       syncing = true;
+      asked = false;
       outcome = null;
       failure = null;
       try {

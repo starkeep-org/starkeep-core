@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "tsup";
 
 export default defineConfig([
@@ -49,12 +50,22 @@ export default defineConfig([
   // browser: they import no Node built-in, and the app's bundler resolves
   // their dependencies.
   {
-    entry: ["src/browser/index.ts", "src/browser/worker.ts"],
+    entry: ["src/browser/index.ts", "src/browser/worker.ts", "src/browser/shared-data.ts"],
     outDir: "dist/browser",
     format: ["esm"],
     dts: true,
     sourcemap: true,
     platform: "browser",
+    esbuildPlugins: [
+      {
+        name: "page-holds-no-key",
+        setup(build) {
+          build.onResolve({ filter: /^\.\/signed-ask$/ }, () => ({
+            path: resolve("src/browser/signed-ask.ts"),
+          }));
+        },
+      },
+    ],
   },
   // The shell service worker's runtime (STA-95): one classic script with no
   // imports, because module service workers arrived late in Firefox and

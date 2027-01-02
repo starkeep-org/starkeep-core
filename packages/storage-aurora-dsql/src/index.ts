@@ -3,6 +3,7 @@ export {
   buildPostgresQuery,
   compiler as postgresCompiler,
   ownerScopedCompiler,
+  ownersReadCompiler,
   typeScopedCompiler,
   type PostgresCompiler,
 } from "./query-builder.js";
@@ -26,6 +27,7 @@ export {
   keepsSharedFiles,
   loadGroupNamespace,
   loadSharedNamespace,
+  loadTablesOfSets,
 } from "./app-syncable/namespace.js";
 export { DsqlSharedFiles, type AnnouncedSharedFile } from "./app-syncable/shared-files.js";
 export { DsqlFileRoom, type StoredFile } from "./app-syncable/file-room.js";
@@ -40,7 +42,11 @@ export {
   sharedTableName,
   type SharedEntryWriter,
 } from "./app-syncable/apply-shared.js";
-export { answerSharedExchange, type SharedExchangeInput } from "./app-syncable/shared-exchange.js";
+export {
+  answerSharedExchange,
+  type SetOfPerson,
+  type SharedExchangeInput,
+} from "./app-syncable/shared-exchange.js";
 export { isRetryableDsqlConflict, withOccRetry } from "./occ-retry.js";
 export type { OccRetryOpts } from "./occ-retry.js";
 export {

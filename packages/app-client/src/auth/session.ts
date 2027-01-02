@@ -6,8 +6,8 @@
 import { getRuntimeConfig } from "../runtime-config.js";
 import type { MinimalRequest } from "../data-proxy.js";
 import type { PoolConfig } from "./cognito.js";
-import { refreshTokens } from "./cognito.js";
-import { verifyIdToken, unsafeDecodeExp, type VerifiedClaims } from "./verify.js";
+import { isPoolRefusal, refreshTokens } from "./cognito.js";
+import { judgeIdToken, unsafeDecodeExp, unsafeDecodeSub, type VerifiedClaims } from "./verify.js";
 import {
   HOST_MODE_HEADER,
   hostModeOf,
@@ -80,10 +80,25 @@ export interface MintedToken {
 }
 
 /**
+ * The user pool did not answer, so nobody knows whether the session goes on. An offline
+ * copy deletes other people's entries when a session ended, so no route may call this an
+ * ended session.
+ */
+export class SessionUnknownError extends Error {}
+
+/**
  * Resolve the caller's ID token, re-minting it if needed, and report the
  * `Set-Cookie` the caller must echo when a re-mint happened.
  */
 export async function mintIdToken(req: MinimalRequest, appId: string): Promise<MintedToken | null> {
+  return mintOrUnknown(req, appId).catch(nullWhenUnknown);
+}
+
+/** As {@link mintIdToken}, and throws {@link SessionUnknownError} when the pool is silent. */
+export async function mintOrUnknown(
+  req: MinimalRequest,
+  appId: string,
+): Promise<MintedToken | null> {
   const minted = await resolveIdToken(req);
   if (!minted) return null;
   if (!minted.reminted) return { token: minted.token, claims: minted.claims };
@@ -101,7 +116,21 @@ export async function mintIdToken(req: MinimalRequest, appId: string): Promise<M
  * that can set headers should use {@link mintIdToken} instead.
  */
 export async function requireSession(req: MinimalRequest): Promise<VerifiedClaims | null> {
-  return (await resolveIdToken(req))?.claims ?? null;
+  return (await resolveIdToken(req).catch(nullWhenUnknown))?.claims ?? null;
+}
+
+/**
+ * The person whom the request's token names, unchecked. Use it only to refuse a request,
+ * while the pool is silent.
+ */
+export function unsafeNamedPerson(req: MinimalRequest): string | null {
+  const token = readCookie(req, tokenCookieName(requestHostMode(req)));
+  return token ? unsafeDecodeSub(token) : null;
+}
+
+function nullWhenUnknown(error: unknown): null {
+  if (error instanceof SessionUnknownError) return null;
+  throw error;
 }
 
 /**
@@ -127,25 +156,34 @@ async function resolveIdToken(req: MinimalRequest): Promise<{
     const exp = unsafeDecodeExp(existing);
     const stillFresh = exp !== null && exp - REMINT_WINDOW_S > Date.now() / 1000;
     if (stillFresh) {
-      const claims = await verifyIdToken(existing, cfg);
+      // Without the pool's keys, the new token below needs them too and settles it.
+      const claims = await judgeIdToken(existing, cfg).catch(() => null);
       if (claims) return { token: existing, claims, reminted: false, expiresIn: 0 };
     }
   }
 
   const refresh = readCookie(req, sessionCookieName(mode));
   if (!refresh) return null;
+  const minted = await refreshSession(cfg, refresh);
+  return minted && { ...minted, reminted: true };
+}
 
-  let minted;
+/**
+ * A new ID token for a session, or null for a session that ended. Throws
+ * {@link SessionUnknownError} when the pool is silent.
+ */
+export async function refreshSession(
+  cfg: PoolConfig,
+  refreshToken: string,
+): Promise<{ token: string; claims: VerifiedClaims; expiresIn: number } | null> {
   try {
-    minted = await refreshTokens(cfg, refresh);
-  } catch {
+    const { idToken, expiresIn } = await refreshTokens(cfg, refreshToken);
+    const claims = await judgeIdToken(idToken, cfg);
+    return claims && { token: idToken, claims, expiresIn };
+  } catch (error) {
     // An expired or revoked refresh token is an ordinary signed-out state,
     // not an error the caller should have to handle.
-    return null;
+    if (isPoolRefusal(error)) return null;
+    throw new SessionUnknownError("The user pool did not answer", { cause: error });
   }
-
-  const claims = await verifyIdToken(minted.idToken, cfg);
-  if (!claims) return null;
-
-  return { token: minted.idToken, claims, reminted: true, expiresIn: minted.expiresIn };
 }

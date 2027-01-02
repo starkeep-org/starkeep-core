@@ -1,7 +1,6 @@
 /**
- * The computer's half of a sync of shared entries (STA-463). It sends the
- * waiting changes, and lays the cloud's answer over the copy. Nothing calls this
- * module until the browser keeps a copy (STA-675).
+ * The browser's half of a sync of shared entries (STA-675). It sends the waiting
+ * changes of every set in one request, and lays the cloud's answer over the copies.
  *
  * A waiting change ends only by an answer that names it. The app may write while
  * a request is under way, so an answer ends no change that came after it.
@@ -10,12 +9,16 @@ import {
   AUTHOR_COLUMN,
   COPY_SET_COLUMN,
   COPY_WAITING_COLUMN,
+  EVERYONE_SET_ID,
   FIELD_HLCS_COLUMN,
+  FIRST_DATA_ID,
   INVALID_SHARED_CHANGE,
   SHARED_ENTRY_MISSING,
   SHARED_EXCHANGE_MAX_CHANGES,
+  authorsOfAnswer,
   deserializeHLC,
   isTooFarAhead,
+  peopleOfGroup,
   serializeHLC,
   utf8Encode,
   type HLCClock,
@@ -45,14 +48,19 @@ import {
   type HeldEntry,
   type WaitingChanges,
 } from "./apply-shared.js";
+import { forgetPeople, notePeople, peopleToAsk, takePeople } from "./shared-people.js";
 import {
   addSharedRefusal,
   copiedTables,
+  emptyLog,
+  endDeletedEntries,
+  endSharedCopy,
   keepOnlyTables,
   readSharedCopy,
   removeSharedCopies,
   run,
   runAll,
+  sharedCopySets,
   sharedCopyTableName,
   startSharedCopy,
   updateSharedCopy,
@@ -67,56 +75,89 @@ import {
  */
 const MAX_CHANGE_BYTES = 1024 * 1024;
 
-/** What a request sent, which its answer needs again. */
+/** What a request sent about one set, which its answer needs again. */
 export interface SentSharedRequest {
   /** The copy that sent it. An answer to an earlier copy changes nothing. */
   readonly copyId: string;
   /** What the request said that the copy has. */
   readonly mark: string | null;
   readonly changes: readonly SharedChange[];
-  /** Whether more changes waited than the request holds. */
+  /** Whether more changes waited, of any set, than the request holds. */
   readonly rest: boolean;
+  /** The entries whose changes the cloud has put off in this sync. An answer adds its own. */
+  readonly tried: Set<string>;
 }
 
+/** What a request sent. */
+export interface SentSharedSets {
+  readonly sets: ReadonlyMap<string, SentSharedRequest>;
+  /** Whether the request asked for the names of the people. */
+  readonly people: boolean;
+}
+
+/** A person in one app, whose copies can hold several sets. */
+export type SharedCopyPerson = Omit<SharedCopyOwner, "setId">;
+
 /**
- * The part of a sync request about the person's copy, or null for an app that
- * wants no copy here, and for another person than the owner of the copy.
+ * The part of a sync request about the person's copies, or null for an app that
+ * wants no copy here, and for another person than the owner of the copies.
  */
 export function buildSharedRequest(
   db: RawDatabase,
-  owner: SharedCopyOwner,
-): { readonly request: SharedExchangeRequest; readonly sent: SentSharedRequest } | null {
-  const { appId, setId, personId } = owner;
-  let copy = readSharedCopy(db, appId, setId);
-  // An uninstalled app keeps its copy and what waits. `rescan()` cannot
+  { appId, personId }: SharedCopyPerson,
+  { now = Date.now(), tried = new Set() }: { now?: number; tried?: Set<string> } = {},
+): { readonly request: SharedExchangeRequest; readonly sent: SentSharedSets } | null {
+  // An uninstalled app keeps its copies and what waits. `rescan()` cannot
   // wait for a sync under way, so a request can still come here.
   if (getAppSyncableNamespace(db, appId) === null) return null;
   const tables = copiedTables(db, appId);
   if (tables.length === 0) {
     // An update of the app took the last mark away.
-    if (copy) removeSharedCopies(db, appId);
+    if (sharedCopySets(db, appId).length > 0) removeSharedCopies(db, appId);
+    emptyLog(db);
     return null;
   }
-  if (copy === null) {
-    startSharedCopy(db, owner);
-    copy = readSharedCopy(db, appId, setId)!;
+  if (readSharedCopy(db, appId, EVERYONE_SET_ID) === null) {
+    startSharedCopy(db, { appId, setId: EVERYONE_SET_ID, personId });
   }
-  if (copy.personId !== personId) return null;
-  const { mark, copyId } = copy;
-  const { changes, rest } = waitingChanges(db, owner, tables);
+  const own = readSharedCopy(db, appId, EVERYONE_SET_ID)!;
+  const copies = sharedCopySets(db, appId).flatMap((setId) => {
+    const copy = readSharedCopy(db, appId, setId)!;
+    return copy.personId === personId ? [{ setId, copy }] : [];
+  });
+  if (copies.length === 0) return null;
+  const { changes, rest } = firstOf(
+    copies.flatMap(({ setId }) => waitingChanges(db, { appId, setId }, tables, tried)),
+  );
+  const sent = new Map<string, SentSharedRequest>();
+  const sets = copies.map(({ setId, copy: { mark, copyId } }) => {
+    const ofSet = changes.flatMap((one) => (one.setId === setId ? [one.change] : []));
+    sent.set(setId, { copyId, mark, changes: ofSet, rest, tried });
+    return { id: setId, mark, changes: ofSet };
+  });
+  const people = peopleToAsk(db, appId, own, now);
   return {
-    request: { sets: [{ id: setId, mark, changes }] },
-    sent: { copyId, mark, changes, rest },
+    request: { sets, ...(people ? { people } : {}) },
+    sent: { sets: sent, people: people !== null },
   };
 }
 
-/** The changes that wait longest, as many as one request holds. */
+interface WaitingChange {
+  readonly setId: string;
+  readonly change: SharedChange;
+  /** When the entry changed last. */
+  readonly last: string;
+  /** Whether the cloud put the change off in this sync. */
+  readonly tried: boolean;
+}
+
 function waitingChanges(
   db: RawDatabase,
-  { appId, setId }: SharedCopyOwner,
+  { appId, setId }: Omit<SharedCopyOwner, "personId">,
   tables: readonly AppSyncableTableInfo[],
-): Pick<SentSharedRequest, "changes" | "rest"> {
-  const waiting = tables.flatMap((table) => {
+  tried: ReadonlySet<string>,
+): WaitingChange[] {
+  return tables.flatMap((table) => {
     const query = qb
       .selectFrom(sharedCopyTableName(appId, table.name))
       .selectAll()
@@ -133,16 +174,31 @@ function waitingChanges(
           [...fields].map(([name, at]) => [name, { value: row[name] ?? null, at }]),
         ),
       };
-      return { change, last: [...fields.values()].sort().at(-1)! };
+      const last = [...fields.values()].sort().at(-1)!;
+      return { setId, change, last, tried: tried.has(triedText(setId, table, change.key)) };
     });
   });
-  waiting.sort((a, b) => (a.last < b.last ? -1 : a.last > b.last ? 1 : 0));
-  const changes: SharedChange[] = [];
+}
+
+/**
+ * The changes of all sets that wait longest, as many as one request holds. Those
+ * that the cloud put off in this sync come after the others, or they would hold
+ * back every later change until the cloud takes them.
+ */
+function firstOf(waiting: WaitingChange[]): {
+  readonly changes: readonly WaitingChange[];
+  readonly rest: boolean;
+} {
+  waiting.sort((a, b) => {
+    if (a.tried !== b.tried) return a.tried ? 1 : -1;
+    return a.last < b.last ? -1 : a.last > b.last ? 1 : 0;
+  });
+  const changes: WaitingChange[] = [];
   let bytes = 0;
-  for (const { change } of waiting.slice(0, SHARED_EXCHANGE_MAX_CHANGES)) {
-    bytes += utf8Encode(JSON.stringify(change)).length;
+  for (const one of waiting.slice(0, SHARED_EXCHANGE_MAX_CHANGES)) {
+    bytes += utf8Encode(JSON.stringify(one.change)).length;
     if (bytes > MAX_CHANGE_BYTES && changes.length > 0) break;
-    changes.push(change);
+    changes.push(one);
   }
   return { changes, rest: changes.length < waiting.length };
 }
@@ -174,85 +230,168 @@ const NOTHING: SharedAnswerOutcome = {
 const OVERTAKEN: SharedAnswerOutcome = { changed: false, moved: true, more: true };
 
 /**
- * Lay an answer over the copy, whole or not at all. An answer for another copy
+ * Lay an answer over the copies, whole or not at all. An answer for another copy
  * or for an app that was uninstalled meanwhile, one that a later answer overtook,
  * and one that says that the cloud failed, change nothing.
  */
 export function takeSharedAnswer(
   db: RawDatabase,
+  { appId, personId }: SharedCopyPerson,
+  sent: SentSharedSets,
+  answer: SharedExchangeAnswer,
+  clock: HLCClock,
+  now = Date.now(),
+): SharedAnswerOutcome {
+  if ("error" in answer) return NOTHING;
+  const sets = whole(db, () => {
+    const taken = [...sent.sets].map(([setId, part]) =>
+      takeSet(db, { appId, setId, personId }, part, answer, clock),
+    );
+    return [...taken, takeApp(db, { appId, personId }, sent, answer, now)];
+  });
+  // It does nothing unless something left, now or before an attempt that failed.
+  emptyLog(db);
+  return {
+    changed: sets.some(({ changed }) => changed),
+    moved: sets.some(({ moved }) => moved),
+    more: sets.some(({ more }) => more),
+    ...(sets.some(({ unanswered }) => unanswered) ? { unanswered: true as const } : {}),
+  };
+}
+
+/**
+ * Take what the answer says beside the sets: the person's groups, with a new copy
+ * for each group without one, and the names.
+ */
+function takeApp(
+  db: RawDatabase,
+  { appId, personId }: SharedCopyPerson,
+  sent: SentSharedSets,
+  answer: Exclude<SharedExchangeAnswer, { error: string }>,
+  now: number,
+): SharedAnswerOutcome {
+  const copy = readSharedCopy(db, appId, EVERYONE_SET_ID);
+  if (copy === null || copy.copyId !== sent.sets.get(EVERYONE_SET_ID)?.copyId) return NOTHING;
+  if (getAppSyncableNamespace(db, appId) === null) return NOTHING;
+  const groups = answer.member.flatMap((member) => {
+    if (member.kind !== "group") return [];
+    const { kind: _kind, ...group } = member;
+    return [group];
+  });
+  for (const { id } of groups) {
+    if (readSharedCopy(db, appId, id) === null) startSharedCopy(db, { appId, setId: id, personId });
+  }
+  const before = JSON.stringify(copy.groups);
+  if (before !== JSON.stringify(groups)) updateSharedCopy(db, appId, EVERYONE_SET_ID, { groups });
+  const people = [...answer.sets.flatMap(authorsOfAnswer), ...groups.flatMap(peopleOfGroup)];
+  // A new person's name comes in the same sync, unless the cloud could not send it.
+  const unnamed = notePeople(db, appId, people) && !sent.people;
+  const named = answer.people !== undefined && takePeople(db, appId, answer.people, now);
+  forgetPeople(db, appId);
+  // The next request loads each group that this one did not name.
+  const unasked = groups.some(({ id }) => !sent.sets.has(id));
+  return {
+    changed: named || before !== JSON.stringify(groups),
+    moved: unasked || unnamed,
+    more: unasked || unnamed,
+  };
+}
+
+/** Lay the answer about one set over its copy, as part of a transaction. */
+function takeSet(
+  db: RawDatabase,
   owner: SharedCopyOwner,
   sent: SentSharedRequest,
-  answer: SharedExchangeAnswer,
+  answer: Exclude<SharedExchangeAnswer, { error: string }>,
   clock: HLCClock,
 ): SharedAnswerOutcome {
   const { appId, setId, personId } = owner;
-  if ("error" in answer) return NOTHING;
-  return whole(db, () => {
-    const copy = readSharedCopy(db, appId, setId);
-    if (copy?.copyId !== sent.copyId || copy.personId !== personId) return NOTHING;
-    if (getAppSyncableNamespace(db, appId) === null) return NOTHING;
-    // Another sync of this copy has got a later answer meanwhile, as after a quick
-    // reinstall. This one would put older entries over newer ones for good. A mark
-    // of null asks for every entry again, so nothing is lost then.
-    if (copy.mark !== null && copy.mark !== sent.mark) return OVERTAKEN;
-    const member = answer.member.find(({ id }) => id === setId);
-    if (member === undefined) {
-      removeSharedCopies(db, appId);
-      return { changed: true, moved: false, more: false };
-    }
-    const mayDeleteAny = member.mayDeleteAny === true;
-    if (mayDeleteAny !== copy.mayDeleteAny) updateSharedCopy(db, appId, setId, { mayDeleteAny });
-    const part = answer.sets.find(({ id }) => id === setId);
-    if (part === undefined) return NOTHING;
+  const copy = readSharedCopy(db, appId, setId);
+  if (copy?.copyId !== sent.copyId || copy.personId !== personId) return NOTHING;
+  if (getAppSyncableNamespace(db, appId) === null) return NOTHING;
+  // Another sync of this copy has got a later answer meanwhile, as after a quick
+  // reinstall. This one would put older entries over newer ones for good. A mark
+  // of null asks for every entry again, so nothing is lost then.
+  if (copy.mark !== null && copy.mark !== sent.mark) return OVERTAKEN;
+  const member = answer.member.find(({ id }) => id === setId);
+  if (member === undefined) {
+    endSharedCopy(db, appId, setId);
+    // The changes of the set may have filled the request, so those of the others go next.
+    return { changed: true, moved: true, more: false };
+  }
+  const mayDeleteAny = member.kind === "everyone" && member.mayDeleteAny === true;
+  if (mayDeleteAny !== copy.mayDeleteAny) updateSharedCopy(db, appId, setId, { mayDeleteAny });
+  const part = answer.sets.find(({ id }) => id === setId);
+  if (part === undefined) return NOTHING;
 
-    const tables = new Map(
-      copiedTables(db, appId)
-        .filter(({ name }) => part.tables.includes(name))
-        .map((table) => [table.name, table]),
-    );
-    keepOnlyTables(db, appId, [...tables.keys()]);
-    const take = new AnswerTaker(db, owner, sent, clock, copy.lastGivenTime);
-    for (const one of part.answers) {
-      const table = tables.get(one.table);
-      if (table) take.answer(table, one);
-    }
-    for (const entry of part.news) {
-      const table = tables.get(entry.table);
-      if (table) take.news(table, entry);
-    }
-    const names = [...tables.keys()];
-    updateSharedCopy(db, appId, setId, {
-      // An update of the app since the request asks for every entry again.
-      mark: copy.mark === sent.mark ? part.mark : copy.mark,
-      notAllowed: false,
-      lastGivenTime: take.lastGivenTime,
-      // An app shows what has arrived, and hears of the rest.
-      loaded: names,
-    });
-    return {
-      changed: take.changed || names.length !== copy.loaded.length || copy.notAllowed,
-      moved: take.moved || part.news.length > 0,
-      more: part.more || sent.rest || take.putOff,
-    };
+  const tables = new Map(
+    copiedTables(db, appId)
+      .filter(({ name }) => part.tables.includes(name))
+      .map((table) => [table.name, table]),
+  );
+  keepOnlyTables(db, appId, setId, [...tables.keys()]);
+  // The mark alone would not do: an update of the app in this browser clears it.
+  // An older cloud names no data, so its answer says nothing about a deletion.
+  const { data = copy.data } = part;
+  const deleted = [...tables.keys()].filter(
+    (name) => (data[name] ?? FIRST_DATA_ID) !== (copy.data[name] ?? FIRST_DATA_ID),
+  );
+  for (const name of deleted) endDeletedEntries(db, appId, setId, name);
+  const take = new AnswerTaker(db, owner, sent, clock, copy.lastGivenTime);
+  for (const one of part.answers) {
+    const table = tables.get(one.table);
+    if (table) take.answer(table, one);
+  }
+  for (const entry of part.news) {
+    const table = tables.get(entry.table);
+    if (table) take.news(table, entry);
+  }
+  // A page shows the entries of all users as they arrive, and a table of a group once it is whole.
+  const arrives = member.kind === "group" && part.more;
+  const names = [...tables.keys()].filter((name) => !arrives || copy.loaded.includes(name));
+  updateSharedCopy(db, appId, setId, {
+    // An update of the app since the request asks for every entry again.
+    mark: copy.mark === sent.mark ? part.mark : copy.mark,
+    notAllowed: false,
+    lastGivenTime: take.lastGivenTime,
+    loaded: names,
+    data: Object.fromEntries(
+      [...tables.keys()].flatMap((name) => (data[name] ? [[name, data[name]]] : [])),
+    ),
   });
+  return {
+    changed:
+      take.changed || deleted.length > 0 || names.length !== copy.loaded.length || copy.notAllowed,
+    // Each waiting change gets one try in a sync, also when the cloud puts off all
+    // changes of this request.
+    moved: take.moved || part.news.length > 0 || (take.triedMore && (sent.rest || part.more)),
+    more: part.more || sent.rest || take.putOff,
+  };
 }
 
-/** The cloud refused the app to the person, so the copy leaves the computer. */
-export function takeSharedRefusal(db: RawDatabase, owner: SharedCopyOwner): boolean {
-  if (copiedTables(db, owner.appId).length === 0) return false;
-  if (readSharedCopy(db, owner.appId, owner.setId)?.notAllowed) return false;
-  removeSharedCopies(db, owner.appId, owner);
+/** The cloud refused the app to the person, so the copies of all its sets leave the device. */
+export function takeSharedRefusal(db: RawDatabase, { appId, personId }: SharedCopyPerson): boolean {
+  if (copiedTables(db, appId).length === 0) return false;
+  if (readSharedCopy(db, appId, EVERYONE_SET_ID)?.notAllowed) return false;
+  removeSharedCopies(db, appId, { appId, setId: EVERYONE_SET_ID, personId });
+  emptyLog(db);
   return true;
 }
 
 const keyText = (table: AppSyncableTableInfo, key: Readonly<Record<string, unknown>>) =>
   JSON.stringify([table.name, ...table.pkColumns.map((column) => key[column])]);
 
+/** The name of an entry among those that the cloud put off. Two sets can hold one key. */
+const triedText = (setId: string, ...entry: Parameters<typeof keyText>) =>
+  `${setId} ${keyText(...entry)}`;
+
 class AnswerTaker {
   changed = false;
   moved = false;
   /** Whether a change of the request goes on waiting. */
   putOff = false;
+  /** Whether the cloud put a change off that it had not put off before in this sync. */
+  triedMore = false;
 
   constructor(
     private readonly db: RawDatabase,
@@ -281,6 +420,9 @@ class AnswerTaker {
     // `later`, and a result that this version does not know, leave the change waiting.
     if (answer.result !== "kept" && answer.result !== "refused") {
       this.putOff = true;
+      const name = triedText(this.owner.setId, table, change.key);
+      this.triedMore ||= !this.sent.tried.has(name);
+      this.sent.tried.add(name);
       return;
     }
 
@@ -291,10 +433,10 @@ class AnswerTaker {
     const { code = INVALID_SHARED_CHANGE } = answer;
     // The cloud holds no entry, and the person has changed the new one since. The
     // whole entry goes again, because its later part alone would be half an entry.
+    this.moved = true;
     if (entry === null && held.waiting.added && fields.size > 0 && code !== SHARED_ENTRY_MISSING) {
       return;
     }
-    this.moved = true;
     if (answer.result === "refused") {
       const refused = answer.refused ?? Object.keys(change.fields);
       this.refuse(

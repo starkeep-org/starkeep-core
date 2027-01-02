@@ -1,0 +1,37 @@
+{
+  "id": "gazette",
+  "name": "Gazette",
+  "version": "0.1.0",
+  "description": "Platform test fixture: tables of which browsers keep a copy, with one and with two key columns.",
+  "tier": "official",
+  "protocolMinVersion": "1.11.0",
+  "targets": ["cloud"],
+  "infraRequirements": {
+    "appSharedData": {
+      "tables": [
+        {
+          "name": "tasks",
+          "changeBy": "everyone",
+          "in": "groups",
+          "offline": true,
+          "columns": [
+            { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
+            { "name": "title", "type": "text", "notNull": true }
+          ]
+        },
+        {
+          "name": "links",
+          "changeBy": "everyone",
+          "in": "groups",
+          "offline": true,
+          "columns": [
+            { "name": "from_id", "type": "text", "primaryKey": true, "notNull": true },
+            { "name": "to_id", "type": "text", "primaryKey": true, "notNull": true },
+            { "name": "title", "type": "text", "notNull": true }
+          ]
+        }
+      ]
+    },
+    "offline": { "replica": true }
+  }
+}

@@ -1,4 +1,5 @@
 import { deserializeHLC } from "../hlc/serialize.js";
+import { USER_SEGMENT_PATTERN } from "../storage/object-keys.js";
 
 /**
  * The ID of the one set of users that app shared data knows: every user of the
@@ -34,6 +35,12 @@ export interface AppGroup {
   /** Everybody else in the group, the asking person included. */
   readonly people: readonly { readonly id: string; readonly can: GroupRight }[];
 }
+
+/** The IDs of everybody in a group. */
+export const peopleOfGroup = ({ owner, people }: AppGroup): string[] => [
+  owner,
+  ...people.map(({ id }) => id),
+];
 
 /** The code of the 403 for a write by a person who can only read the group. */
 export const READ_ONLY = "read-only";
@@ -75,7 +82,7 @@ export function sharedEntryBytes(values: readonly unknown[]): number {
   }, 0);
 }
 
-// The part of a sync that carries the shared entries of one app. A computer
+// The part of a sync that carries the shared entries of one app. A browser
 // holds a copy of the entries, sends its waiting changes, and gets the cloud's
 // judgment and the news of the others. No device sends the part until the browser
 // keeps a copy (STA-675).
@@ -107,17 +114,27 @@ export function isTooFarAhead(at: string, now: number): boolean {
   return wallTime > now + SHARED_CHANGE_MAX_AHEAD_MS || counter > SHARED_CHANGE_MAX_COUNTER;
 }
 
-/** The code of a computer on which nobody is signed in, or somebody else than the copy's owner. */
+/** The code of a browser in which nobody is signed in, or somebody else than the copy's owner. */
 export const SHARED_SIGN_IN = "sign-in";
 
-/** The code of a computer that the cloud has not told about a shared table yet. */
+/** The code of a browser that the cloud has not told about a shared table yet. */
 export const SHARED_NOT_LOADED = "not-loaded";
 
 /** The code of a refused change to an entry that the cloud does not hold. */
 export const SHARED_ENTRY_MISSING = "missing";
 
+/** The code of the 507 for a change that the browser could not store, as on a full disk. */
+export const NOT_STORED = "not-stored";
+
 /**
- * The code of a refused change to a table that computers keep no copy of. An
+ * The code of a refused change that came after a deletion. The deleted entry is
+ * the changed one, or one without which the change has no place. So a text for
+ * the person must not say that the changed entry itself was deleted.
+ */
+export const AFTER_DELETION = "after-deletion";
+
+/**
+ * The code of a refused change to a table that browsers keep no copy of. An
  * unknown table gets the same one, so the answer tells nothing about a table
  * without a copy.
  */
@@ -126,7 +143,7 @@ export const NO_SHARED_COPY = "no-copy";
 /** The code of a refused change that the entry's table cannot hold. */
 export const INVALID_SHARED_CHANGE = "invalid";
 
-/** The fields of one entry that changed on a computer and that no answer has named. */
+/** The fields of one entry that changed in a browser and that no answer has named. */
 export interface SharedChange {
   readonly table: string;
   readonly key: Readonly<Record<string, unknown>>;
@@ -153,7 +170,7 @@ export interface SharedAnswer {
    * - `refused`: the fields in `refused` changed nothing, for the reason `code`.
    * - `later`: the cloud could not judge the change, which goes on waiting.
    * - `clock`: the change claims a time too far ahead. It counts from `now`,
-   *   once the computer sends it again with this time.
+   *   once the browser sends it again with this time.
    */
   readonly result: "kept" | "refused" | "later" | "clock";
   readonly refused?: readonly string[];
@@ -164,7 +181,49 @@ export interface SharedAnswer {
   readonly entry?: SharedEntry | null;
 }
 
-/** The field `shared` of a sync request: the sets of which the computer holds a copy. */
+/**
+ * The ID of the data in a shared table that the cloud made before such tables
+ * had IDs. A browser whose copy names no ID holds this data.
+ */
+export const FIRST_DATA_ID = "first";
+
+/** The IDs of `?ids=` of `people`, each one once, `undefined` without it, and null for a wrong one. */
+export function askedPeople(value: string | undefined): readonly string[] | undefined | null {
+  if (value === undefined) return undefined;
+  const ids = [...new Set(value.split(",").filter((id) => id !== ""))];
+  return ids.every((id) => USER_SEGMENT_PATTERN.test(id)) ? ids : null;
+}
+
+export const ASKED_PEOPLE_WRONG = "ids is a list of people's IDs, with commas between";
+
+/** How many authors one answer names at most beside the users. */
+export const SHARED_PEOPLE_MAX_ASKED = 100;
+
+/**
+ * The names that an app may show. They are the same that the app gets
+ * in the browser, and they hold no email address.
+ */
+export interface SharedPeople {
+  /** Everybody with a name who may use the app, in the order of the names. */
+  readonly users: readonly { readonly id: string; readonly name: string }[];
+  /**
+   * The authors that the request asked about, and the ones of the entries in the
+   * answer, without those in `users`. One without a `name` has none, or is nobody
+   * whom the app knows.
+   */
+  readonly authors: readonly { readonly id: string; readonly name?: string }[];
+}
+
+/** The authors of the entries that one answer brings. */
+export function authorsOfAnswer(part: {
+  readonly answers: readonly SharedAnswer[];
+  readonly news: readonly SharedEntry[];
+}): string[] {
+  const entries = [...part.answers.flatMap(({ entry }) => entry ?? []), ...part.news];
+  return [...new Set(entries.map(({ row }) => String(row[AUTHOR_COLUMN])))];
+}
+
+/** The field `shared` of a sync request: the sets of which the browser holds a copy. */
 export interface SharedExchangeRequest {
   readonly sets: readonly {
     readonly id: string;
@@ -172,30 +231,45 @@ export interface SharedExchangeRequest {
     readonly mark: string | null;
     readonly changes: readonly SharedChange[];
   }[];
+  /** Asks for the names, and for those of these authors, who may use the app no longer. */
+  readonly people?: { readonly ids: readonly string[] };
 }
 
-/** The field `shared` of the answer. After an `error`, the computer changes nothing. */
+/** A set of the person, as an answer names it. */
+export type SharedMember =
+  | {
+      readonly id: string;
+      readonly kind: "everyone";
+      /** Whether the person may delete another person's entry, as an admin may. */
+      readonly mayDeleteAny?: boolean;
+    }
+  /** With the right and the people, because a new person in a group moves no entry. */
+  | ({ readonly kind: "group" } & AppGroup);
+
+/** The field `shared` of the answer. After an `error`, the browser changes nothing. */
 export type SharedExchangeAnswer =
   | { readonly error: string }
   | {
-      /** Every set of the person. A copy of any other set leaves the computer. */
-      readonly member: readonly {
-        readonly id: string;
-        readonly kind: string;
-        /** Whether the person may delete another person's entry, as an admin may. */
-        readonly mayDeleteAny?: boolean;
-      }[];
+      /** Every set of the person. A copy of any other set leaves the browser. */
+      readonly member: readonly SharedMember[];
       readonly sets: readonly {
         readonly id: string;
-        /** The tables of which computers keep a copy. Any other one leaves the computer. */
+        /** The tables of which browsers keep a copy. Any other one leaves the browser. */
         readonly tables: readonly string[];
+        /** The ID of the data in each of these tables. Missing in an answer of an older cloud. */
+        readonly data?: Readonly<Record<string, string>>;
         readonly answers: readonly SharedAnswer[];
         readonly news: readonly SharedEntry[];
-        /** What the computer has after this answer. It keeps the text and never reads it. */
+        /** What the browser has after this answer. It keeps the text and never reads it. */
         readonly mark: string;
         /** Whether the cloud holds more news than this answer. */
         readonly more: boolean;
       }[];
+      /**
+       * The names for all sets together. Missing when the request did not ask, when
+       * the answer had no room, and after a failure.
+       */
+      readonly people?: SharedPeople;
     };
 
 /** To whom the shared files of an app belong: to all its users, or to groups of them. */

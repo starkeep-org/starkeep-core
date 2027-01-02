@@ -4,16 +4,25 @@ import {
   sharedTableInfo,
   type DeclaredSharedTable,
 } from "@starkeep/common-data-api";
-import { createHLCClock, type HLCClock } from "@starkeep/protocol-primitives";
+import {
+  createHLCClock,
+  type HLCClock,
+  type SharedExchangeAnswer,
+  type SharedExchangeRequest,
+} from "@starkeep/protocol-primitives";
 import type { RawDatabase, SharedEntryWriter } from "@starkeep/storage-adapter";
 import {
   LOCAL_MIGRATIONS,
   SqliteSharedEntryApplier,
+  buildSharedRequest,
   createSharedCopyTables,
   getSharedNamespace,
   migrateLocalStore,
   sharedCopyTableName,
+  takeSharedAnswer,
   upsertAppSyncableNamespace,
+  type SentSharedRequest,
+  type SentSharedSets,
   type SharedCopyOwner,
 } from "../../src/index.js";
 import {
@@ -101,3 +110,31 @@ export function storedRow(
     .prepare(`SELECT * FROM "${sharedCopyTableName(APP, table)}" WHERE id = ?`)
     .get(id) as never;
 }
+
+/** The part of the person's request about one set, or null without that part. */
+export function requestOfSet(
+  db: RawDatabase,
+  owner: SharedCopyOwner,
+  options?: Parameters<typeof buildSharedRequest>[2],
+): { readonly request: SharedExchangeRequest; readonly sent: SentForSet } | null {
+  const built = buildSharedRequest(db, owner, options);
+  const sent = built?.sent.sets.get(owner.setId);
+  if (!built || !sent) return null;
+  const sets = built.request.sets.filter(({ id }) => id === owner.setId);
+  return { request: { ...built.request, sets }, sent: { ...sent, people: built.sent.people } };
+}
+
+type SentForSet = SentSharedRequest & Pick<SentSharedSets, "people">;
+
+/** Lay an answer to {@link requestOfSet} over the copy. */
+export const takeForSet = (
+  db: RawDatabase,
+  owner: SharedCopyOwner,
+  { people, ...sent }: SentForSet,
+  answer: SharedExchangeAnswer,
+  clock: HLCClock,
+  now?: number,
+) => {
+  const sets = new Map([[owner.setId, sent]]);
+  return takeSharedAnswer(db, owner, { sets, people }, answer, clock, now);
+};

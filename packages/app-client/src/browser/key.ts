@@ -18,6 +18,7 @@ import {
   SYNC_CHANNEL_HEADER,
   mobileSignedMessage,
 } from "@starkeep/protocol-primitives";
+import { SESSION_UNKNOWN } from "../session-unknown.js";
 import { slot, withStore } from "./store.js";
 
 /** A key as IndexedDB keeps it. */
@@ -81,10 +82,12 @@ export type Registration =
   | { status: "signed-out" }
   /**
    * No answer from the app's server: a network error, none within the time
-   * limit, or a server error, as a gateway answers when the server behind it
-   * does not. The next round tries again.
+   * limit, or a server error without the code of the app's server, as a gateway
+   * answers when the server behind it does not. The next round tries again.
    */
-  | { status: "offline" };
+  | { status: "offline" }
+  /** The app's server answered that nobody can check the session now. */
+  | { status: "failed" };
 
 /**
  * How long a registration waits for the app's server. The cloud's gateway
@@ -109,7 +112,7 @@ export async function registerKey(
 ): Promise<Registration> {
   const signal = AbortSignal.timeout(timeoutMs);
   let res: Response;
-  let body: { keyId?: unknown; error?: unknown } | null;
+  let body: { keyId?: unknown; error?: unknown; code?: unknown } | null;
   try {
     res = await fetchImpl(`${sessionBase}/browser-key`, {
       method: "POST",
@@ -119,8 +122,10 @@ export async function registerKey(
       signal,
     });
     if ([401, 403, 409].includes(res.status)) return { status: "signed-out" };
-    if (res.status >= 500) return { status: "offline" };
     body = (await res.json().catch(() => null)) as typeof body;
+    if (res.status >= 500) {
+      return { status: body?.code === SESSION_UNKNOWN ? "failed" : "offline" };
+    }
   } catch (err) {
     // Each engine rejects a fetch its signal ended with its own error.
     if (signal.aborted || err instanceof TypeError) return { status: "offline" };

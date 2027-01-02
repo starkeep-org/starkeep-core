@@ -12,6 +12,7 @@ export {
   type AppTables,
   type ParseOptions,
 } from "./parse.js";
+export { parseQueryOverGroups } from "./over-groups.js";
 export {
   appOrderSignature,
   encodePageToken,

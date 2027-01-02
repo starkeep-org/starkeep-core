@@ -61,17 +61,31 @@ export class DsqlAppSyncableNamespaceStore implements AppSyncableNamespaceStore 
 }
 
 /**
- * The tables that all users of one app keep together. They come from a column
- * of their own, so a request for a person's own rows never learns them, and the
- * reverse. Null means that the registry has no entry for the app. An uninstall
- * removes the entry before the app's credential, and a reinstall writes the
- * credential first, so such an app can still get requests.
+ * The tables of both kinds of sets. Null means that the registry has no entry for
+ * the app. An uninstall removes the entry before the app's credential, and a
+ * reinstall writes the credential first, so such an app can still get requests.
  */
-export function loadSharedTables(
+export async function loadTablesOfSets(
   client: DatabaseClient,
   appId: string,
-): Promise<AppSyncableTableInfo[] | null> {
-  return registeredTables(client, appId, "shared_tables_json");
+): Promise<Readonly<Record<"everyone" | "groups", AppSyncableTableInfo[]>> | null> {
+  // All columns, because a cloud that awaits an upgrade lacks the one for groups.
+  const query = qb
+    .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
+    .selectAll()
+    .where("app_id", "=", appId)
+    .compile();
+  const { rows } = await withOccRetry("namespaces.sets", () =>
+    client.query(query.sql, [...query.parameters]),
+  );
+  const [row] = rows as Record<string, unknown>[];
+  if (row === undefined) return null;
+  const listed = (json: unknown) =>
+    typeof json === "string" ? parseAppSyncableTables(appId, json) : [];
+  return {
+    everyone: listed(row["shared_tables_json"]),
+    groups: listed(row["group_tables_json"]),
+  };
 }
 
 async function registeredTables(
@@ -92,12 +106,16 @@ async function registeredTables(
   return typeof json === "string" ? parseAppSyncableTables(appId, json) : [];
 }
 
-/** The same tables as a namespace, or null for an app that declares none. */
+/**
+ * The tables that all users of one app keep together, or null for an app that
+ * declares none. They come from a column of their own, so a request for a
+ * person's own rows never learns them, and the reverse.
+ */
 export async function loadSharedNamespace(
   client: DatabaseClient,
   appId: string,
 ): Promise<AppSyncableNamespace | null> {
-  return namespaceOf(appId, await loadSharedTables(client, appId));
+  return namespaceOf(appId, await registeredTables(client, appId, "shared_tables_json"));
 }
 
 /**

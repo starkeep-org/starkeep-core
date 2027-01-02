@@ -11,6 +11,7 @@ export {
   type OfflineData,
   type OfflineStatus,
   type OpenOfflineDataOptions,
+  type SignOutAnswer,
 } from "./client.js";
 export type { OfflineAnswer, OfflineRequest } from "./handler.js";
 export type { OfflineManifest } from "./manifest.js";

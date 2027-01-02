@@ -27,34 +27,50 @@ export {
   SqliteAppSyncableNamespaceStore,
 } from "./app-syncable/namespace.js";
 export type { AppSyncableNamespace, AppSyncableTableInfo } from "./app-syncable/namespace.js";
+export { registerAppSyncableNamespace } from "./app-syncable/register.js";
 export { SqliteAppSyncableApplier } from "./app-syncable/apply.js";
 export {
   countSharedCopies,
+  countSharedRefusals,
   createSharedCopyTables,
   dropSharedCopies,
+  emptyLog,
+  endClosedCopies,
   listSharedRefusals,
+  groupsInCopy,
+  loadedGroups,
+  newestSharedTime,
   removeSharedCopies,
+  removeSharedRefusal,
   sharedCopyTableName,
   copiedTables,
+  copyFor,
   sharedCopyAccess,
+  type SharedCopy,
   type SharedCopyAccess,
   type SharedCopyCounts,
   type SharedCopyOwner,
   type SharedRefusal,
 } from "./app-syncable/shared-copy.js";
-export { SharedCopyClosedError, SqliteSharedEntryApplier } from "./app-syncable/apply-shared.js";
+export { listSharedPeople } from "./app-syncable/shared-people.js";
+export {
+  SharedCopyClosedError,
+  SqliteSharedEntryApplier,
+  readGroupsInCopy,
+} from "./app-syncable/apply-shared.js";
 export {
   buildSharedRequest,
   takeSharedAnswer,
   takeSharedRefusal,
   type SentSharedRequest,
+  type SentSharedSets,
   type SharedAnswerOutcome,
+  type SharedCopyPerson,
 } from "./app-syncable/shared-sync.js";
 export {
   createAppSyncableTables,
   createReservedFileRecordsTable,
   appSyncableNamespaceTables,
-  registerAppSyncableNamespace,
   type AppSyncableDeclaration,
   type SyncableTableDeclaration,
 } from "./app-syncable/tables.js";
