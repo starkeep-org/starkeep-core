@@ -4885,6 +4885,7 @@ Scenario Outline: [APP-LIFE-1292] An app developer cannot install an app whose d
   # Intent: confirmed
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses a declaration about belonging entries or numbers that breaks a rule, naming the table (APP-LIFE-1292)"
   # Test: packages/admin-manifest/__tests__/table-changes.test.ts › "what a table can follow > lets Starkeep number a new field alone, and for as long as the field exists (APP-LIFE-1292)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > whose entries belong together or get numbers > take an index that the app declares on a field called number for no numbers of Starkeep"
   Given an app developer's manifest declares a shared table where <problem>
   When the app developer installs the app
   Then the install is refused with an error that names the table

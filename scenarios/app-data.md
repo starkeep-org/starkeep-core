@@ -1785,6 +1785,26 @@ Scenario: [APP-DATA-1286] A member without a connection no longer sees the comme
 
 ```gherkin
 @cloud
+Scenario Outline: [APP-DATA-1294] An app developer's app gets a refusal at once for an entry that belongs to a task deleted in the browser
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-linked-entries.test.ts › "a deleted task in a browser without a connection > takes no new comment"
+  # Test: packages/storage-sqlite/__tests__/shared-copy-links.test.ts › "the copy > refuses what belongs to an entry that it holds as deleted"
+  # Test: packages/storage-sqlite/__tests__/shared-copy-links.test.ts › "the copy > refuses a new entry whose key names an entry that it holds as deleted"
+  Given a member's browser has no connection
+  And the member deleted a task there
+  When the app <attempt>
+  Then the app receives a conflict with the code "parent-deleted"
+  And the app's count of waiting changes stays as it was
+
+  Examples:
+    | attempt                                                                       |
+    | adds a comment on the task                                                    |
+    | moves a comment from another task to this task                                |
+    | adds a relation to another task, whose key consists of the ids of both tasks |
+```
+
+```gherkin
+@cloud
 Scenario Outline: [APP-DATA-1287] An app developer's app finds every entry that does not belong to a deleted task as before
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-entry-links-routes.test.ts › "the deletion of a task > leaves %s as it was (APP-DATA-1287)"
