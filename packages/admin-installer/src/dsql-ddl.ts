@@ -55,6 +55,7 @@ import {
   appTableObjectName,
   cloudAppTablesFrom,
   createMissingIndexes,
+  indexNews,
   quotedAppTable,
 } from "./cloud-app-tables";
 import { createDsqlPool, DSQL_CONNECT_TIMEOUT_MS } from "./dsql-pool";
@@ -556,7 +557,8 @@ export async function runAppInstallDdl(
       // `node_id` (denormalized from updated_at by the applier) and
       // `deleted_at` columns for inline-HLC change tracking, plus an index on
       // `updated_at` for efficient pull scans and one on (node_id,
-      // updated_at) for the responder's per-node coverage watermark.
+      // updated_at) for the responder's per-node coverage watermark. Shared
+      // tables have one index for the news in place of these two (`indexNews`).
       //
       // Every table also leads with the owner column, `user_id`, first in its
       // primary key and in every index: each user's rows are a library of
@@ -643,9 +645,17 @@ export async function runAppInstallDdl(
         // expensive question cheap to ask; these are what make it cheap to
         // answer, and without a matching one a new filter or a grouped count
         // is a full scan.
-        await createMissingIndexes(db, cloudAppTableName(appId, table.name), [
-          [OWNER_COLUMN, "updated_at"],
-          [OWNER_COLUMN, "node_id", "updated_at"],
+        const stored = cloudAppTableName(appId, table.name);
+        // `null` is the app's own file records, which belong to one person each.
+        const shared = (table.entry?.registry ?? "tables_json") !== "tables_json";
+        if (shared) await indexNews(db, stored, pks);
+        await createMissingIndexes(db, stored, [
+          ...(shared
+            ? []
+            : [
+                [OWNER_COLUMN, "updated_at"],
+                [OWNER_COLUMN, "node_id", "updated_at"],
+              ]),
           ...table.indexes.map((index) => [OWNER_COLUMN, ...index.columns]),
         ]);
         await grantOwnTable(table.name);

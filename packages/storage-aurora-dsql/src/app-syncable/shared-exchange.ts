@@ -38,10 +38,12 @@ import {
   NotTheAuthor,
   appRowFields,
   buildStoredRowRead,
+  buildStoredRowsRead,
   hlcOfEachField,
   mayWriteAnyEntry,
   mergeAppRows,
   requireEntryFits,
+  storedRowKey,
   storedRowOf,
   storedVersionOf,
   travellingVersion,
@@ -544,7 +546,9 @@ type NewsOfSet = Pick<SetsAnswer["sets"][number], "tables" | "data" | "news" | "
 /**
  * The entries that the copy lacks by the mark of each set, or null while the
  * registry has no entry for the app. One transaction reads the installed version
- * and the entries, so no entry leaves a table that has just lost its mark.
+ * and the entries, so no entry leaves a table that has just lost its mark. Aurora
+ * DSQL answers every read of a transaction from one moment, so an entry that changes
+ * between two reads comes as it was, and the next exchange brings the change.
  */
 async function readNews(
   sets: readonly { readonly set: SetOfPerson; readonly mark: unknown }[],
@@ -581,6 +585,52 @@ async function readNews(
   });
 }
 
+/**
+ * The next `count` entries of a table in the order of their times, and whether no
+ * more follow. The first read takes the times and the keys from the index of the
+ * news alone (`indexNews` of the installer). In a small table, Aurora DSQL answers
+ * a read of whole entries by the time with a read of every entry of the set.
+ */
+async function newsPage(
+  table: AppSyncableTableInfo,
+  { after, seen }: { readonly after: string; readonly seen: readonly string[] },
+  count: number,
+  { client, appId, qb }: { client: DatabaseClient; appId: string; qb: PostgresCompiler },
+): Promise<{ readonly rows: readonly Row[]; readonly ended: boolean }> {
+  const run = runWith(client);
+  const name = sharedTableName(appId, table);
+  const { pkColumns } = table;
+  let times = qb
+    .selectFrom(name)
+    .select([...pkColumns, "updated_at"])
+    .where("updated_at", ">", after);
+  for (const time of seen) {
+    const { nodeId } = deserializeHLC(time);
+    times = times.where((eb) => eb.or([eb("node_id", "!=", nodeId), eb("updated_at", ">", time)]));
+  }
+  const found = await run(
+    times
+      .orderBy("updated_at")
+      .limit(count + 1)
+      .compile(),
+  );
+  const keys = found.rows.slice(0, count);
+  const ended = found.rows.length <= count;
+  if (keys.length === 0) return { rows: [], ended };
+  const keyOf = (row: Row) => storedRowKey(appId, table.name, pkColumns, row);
+  const stored = await run(buildStoredRowsRead(qb, name, table, keys, "all"));
+  const byKey = new Map(stored.rows.map((row) => [keyOf(row), row]));
+  const rows = keys.map((key) => {
+    const row = byKey.get(keyOf(key));
+    // The mark would pass over an entry that the answer lacks.
+    if (row?.["updated_at"] !== key["updated_at"]) {
+      throw new Error(`two reads of ${name} in one transaction differ`);
+    }
+    return row!;
+  });
+  return { rows, ended };
+}
+
 async function newsOfSet(
   { id, mark }: { readonly id: string; readonly mark: unknown },
   tables: readonly AppSyncableTableInfo[],
@@ -603,24 +653,10 @@ async function newsOfSet(
     const sent: string[] = [];
     let cut = false;
     for (let ended = false; !ended && !cut; ) {
-      let query = qb
-        .selectFrom(sharedTableName(appId, table))
-        .selectAll()
-        .where("updated_at", ">", sent.at(-1) ?? seen.f);
-      for (const time of seen.n) {
-        const { nodeId } = deserializeHLC(time);
-        query = query.where((eb) =>
-          eb.or([eb("node_id", "!=", nodeId), eb("updated_at", ">", time)]),
-        );
-      }
       const count = Math.min(limit - sent.length, NEWS_AT_ONCE);
-      const { rows } = await runWith(client)(
-        query
-          .orderBy("updated_at")
-          .limit(count + 1)
-          .compile(),
-      );
-      for (const row of rows.slice(0, count)) {
+      const from = { after: sent.at(-1) ?? seen.f, seen: seen.n };
+      const { rows, ended: last } = await newsPage(table, from, count, { client, appId, qb });
+      for (const row of rows) {
         const entry = entryOf(appId, table, row);
         const bytes = bytesInReply(entry);
         // One large entry travels alone, and never beside the news of another set.
@@ -631,7 +667,7 @@ async function newsOfSet(
         news.push(entry);
         sent.push(String(entry.row["updated_at"]));
       }
-      ended = rows.length <= count;
+      ended = last;
       cut ||= !ended && sent.length === limit;
     }
     next.set(table.name, nextMark(seen, sent, cut, wall));

@@ -15,6 +15,7 @@ import {
 } from "@starkeep/common-data-api";
 import {
   APP_DATA_SCHEMA,
+  OWNER_COLUMN,
   cloudAppTableName,
   sharedTableStoredAs,
 } from "@starkeep/protocol-primitives";
@@ -47,12 +48,84 @@ export function appTableObjectName(table: string, ...parts: string[]): string {
   return `${full.slice(0, MAX_NAME_LENGTH - hash.length - 1)}$${hash}`;
 }
 
+interface StoredIndex {
+  readonly name: string;
+  readonly keys: readonly string[];
+  /** The columns that the index holds beside its keys. */
+  readonly included: readonly string[];
+}
+
+/**
+ * The indexes of a table of `app_data`, its primary key with them. DSQL lists every
+ * column of the table in a primary key's `indkey`. The key columns come first.
+ */
+async function indexesOf<DB>(db: Kysely<DB>, table: string): Promise<StoredIndex[]> {
+  const { rows: columns } = await sql<{ number: number; name: string }>`
+    SELECT a.attnum AS number, a.attname AS name
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = ${APP_DATA_SCHEMA} AND c.relname = ${table} AND a.attnum > 0
+  `.execute(db);
+  const { rows: indexes } = await sql<{ name: string; columns: string; keys: number }>`
+    SELECT x.relname AS name, i.indkey::text AS columns, i.indnkeyatts AS keys
+    FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indrelid
+    JOIN pg_class x ON x.oid = i.indexrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = ${APP_DATA_SCHEMA} AND c.relname = ${table}
+  `.execute(db);
+  const names = new Map(columns.map((c) => [String(c.number), c.name]));
+  return indexes.map((index) => {
+    const all = String(index.columns)
+      .split(" ")
+      .map((number) => names.get(number) ?? "");
+    const keys = Number(index.keys);
+    return { name: index.name, keys: all.slice(0, keys), included: all.slice(keys) };
+  });
+}
+
+const listed = (columns: readonly string[]) => columns.map((c) => `"${c}"`).join(", ");
+
+/**
+ * Give a table of app shared data the index for the news of an exchange: the time
+ * of each entry, with the key and the writer beside it, so that the question for
+ * news reads no entry. The key stands outside the index's own key, which takes
+ * 8 columns and 1 KiB at most on DSQL.
+ *
+ * The two indexes that every other table has go, because no read of shared data
+ * needs them and each one costs every write. Until DSQL has built the new index,
+ * an exchange answers the same and costs more.
+ */
+export async function indexNews<DB>(
+  db: Kysely<DB>,
+  table: string,
+  keyColumns: readonly string[],
+): Promise<void> {
+  const keys = [OWNER_COLUMN, "updated_at"];
+  const beside = [...keyColumns, "node_id"];
+  const indexes = await indexesOf(db, table);
+  const has = ({ keys: k, included }: StoredIndex) =>
+    k.join(" ") === keys.join(" ") && beside.every((column) => included.includes(column));
+  if (!indexes.some(has)) {
+    await sql
+      .raw(
+        `CREATE INDEX ASYNC IF NOT EXISTS "${appTableObjectName(table, "news")}" ` +
+          `ON ${APP_DATA_SCHEMA}."${table}"(${listed(keys)}) INCLUDE (${listed(beside)})`,
+      )
+      .execute(db);
+  }
+  const replaced = [keys, [OWNER_COLUMN, "node_id", "updated_at"]].map((k) => k.join(" "));
+  for (const index of indexes) {
+    if (index.included.length > 0 || !replaced.includes(index.keys.join(" "))) continue;
+    await sql.raw(`DROP INDEX IF EXISTS ${APP_DATA_SCHEMA}."${index.name}"`).execute(db);
+  }
+}
+
 /**
  * Index `table` by each list of columns that no index of it has yet. The
  * check goes by columns, because a table from before `0003_app_data` keeps
- * its indexes under their old names. DSQL lists every column of the table in a
- * primary key's `indkey`, and the key columns come first, so the check takes
- * only the first `indnkeyatts`.
+ * its indexes under their old names.
  *
  * `ASYNC` because DSQL builds an index in the background and the statement
  * returns before it is usable. No `USING`: DSQL refuses the access method
@@ -63,37 +136,14 @@ export async function createMissingIndexes<DB>(
   table: string,
   wanted: ReadonlyArray<readonly string[]>,
 ): Promise<void> {
-  const { rows: columns } = await sql<{ number: number; name: string }>`
-    SELECT a.attnum AS number, a.attname AS name
-    FROM pg_attribute a
-    JOIN pg_class c ON c.oid = a.attrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = ${APP_DATA_SCHEMA} AND c.relname = ${table} AND a.attnum > 0
-  `.execute(db);
-  const { rows: indexes } = await sql<{ columns: string; keys: number }>`
-    SELECT i.indkey::text AS columns, i.indnkeyatts AS keys
-    FROM pg_index i
-    JOIN pg_class c ON c.oid = i.indrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = ${APP_DATA_SCHEMA} AND c.relname = ${table}
-  `.execute(db);
-  const names = new Map(columns.map((c) => [String(c.number), c.name]));
-  const have = new Set(
-    indexes.map((i) =>
-      String(i.columns)
-        .split(" ")
-        .slice(0, Number(i.keys))
-        .map((number) => names.get(number))
-        .join(" "),
-    ),
-  );
+  const have = new Set((await indexesOf(db, table)).map(({ keys }) => keys.join(" ")));
   for (const list of wanted) {
     if (have.has(list.join(" "))) continue;
     have.add(list.join(" "));
     await sql
       .raw(
         `CREATE INDEX ASYNC IF NOT EXISTS "${appTableObjectName(table, ...list)}" ` +
-          `ON ${APP_DATA_SCHEMA}."${table}"(${list.map((c) => `"${c}"`).join(", ")})`,
+          `ON ${APP_DATA_SCHEMA}."${table}"(${listed(list)})`,
       )
       .execute(db);
   }

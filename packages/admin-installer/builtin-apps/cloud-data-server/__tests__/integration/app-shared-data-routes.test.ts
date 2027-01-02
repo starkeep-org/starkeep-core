@@ -955,7 +955,8 @@ describe("the exchange of a browser's copy", () => {
     const sent = part(change("todos", "1", { title: "Buy bread" }));
     for (const pattern of [
       /^select \* from .*"app_syncable_namespaces"/,
-      /^select \* from "app_data"\."league___starkeep_set_todos".*"updated_at" >/,
+      /^select "id", "updated_at" from "app_data"\."league___starkeep_set_todos".*"updated_at" >/,
+      /^select \* from "app_data"\."league___starkeep_set_todos".*"id" in/,
     ]) {
       failing = pattern;
       const answer = await sync("sam", sent, { rows: [draft("sam")] });

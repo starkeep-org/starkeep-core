@@ -731,6 +731,27 @@ describe("the news", () => {
     }
   });
 
+  it("come from one transaction, and nothing comes when its two reads differ", async () => {
+    await fill("todos", 3);
+    const sent: string[] = [];
+    before = (sql) => void sent.push(sql);
+    const first = await sync();
+    expect(first.news).toHaveLength(3);
+    const reads = sent.flatMap((sql, i) => (/^select .*_todos"/.test(sql) ? [i] : []));
+    expect(reads).toHaveLength(2);
+    expect(sent.slice(reads[0], reads[1]! + 1).some((sql) => /BEGIN|COMMIT/.test(sql))).toBe(false);
+
+    // PGlite has one connection, so the change stands for a database that reads two moments.
+    let read = 0;
+    before = async (sql) => {
+      if (!/^select .*_todos"/.test(sql) || (read += 1) !== 2) return;
+      await pg.query(`UPDATE ${stored("todos")} SET updated_at = $1 WHERE id = 'e2'`, [at()]);
+    };
+    await expect(sync()).rejects.toThrow("in one transaction differ");
+    before = () => {};
+    expect((await sync()).news).toEqual(first.news);
+  });
+
   it("fails as a whole when the database fails, and leaves no transaction open", async () => {
     before = (sql) => {
       if (/from "app_data"/.test(sql)) throw new Error("the connection dropped");

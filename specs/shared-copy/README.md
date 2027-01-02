@@ -418,6 +418,7 @@ Two syncs of one computer (`Sessions = 2`) stand for a reinstall of the app whil
 - The author of an entry and deletions in `SharedSets.tla`, where each set has one entry and the later change wins.
 - An uninstall on the computer that lasts. The model lets the app write in each state in which the copy is open.
 - A first phase that pushes own rows for ever. `EntriesTravel` assumes that such requests end.
+- The two reads that find the news of a table, first the keys and then the entries. Both belong to one transaction, and Aurora DSQL answers a whole transaction from one moment, so one step stands for both. The code refuses an answer whose two reads differ.
 - Real durations. One tick stands for the limit of five minutes, for a transaction, or for the floor of the position, as the constants say. The models show an order of steps, and not how likely the order is.
 - More than two computers and one browser, three entries, two tables, two fields and three writes.
 
