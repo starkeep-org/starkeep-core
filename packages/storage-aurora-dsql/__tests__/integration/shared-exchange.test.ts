@@ -731,6 +731,36 @@ describe("the news", () => {
     }
   });
 
+  it.each([
+    ["integer", "1", "2"],
+    ["bigint", "9007199254740990", "9007199254740991"],
+    ["real", "0.1", "0.10000000000000002"],
+    ["text", "'null'", "''"],
+    ["timestamp", "'2026-01-01 00:00:00'", "'2026-01-01 00:00:00.001'"],
+    ["boolean", "false", "true"],
+  ] as const)("find each entry by a key of the type %s", async (type, one, other) => {
+    const key = (name: string) => ({ name, type, primaryKey: true, notNull: true });
+    const title = { name: "title", type: "text" } as const;
+    const tables = [
+      { name: "single", changeBy: "everyone", offline: true, columns: [key("a"), title] },
+      { name: "pair", changeBy: "everyone", offline: true, columns: [key("a"), key("b"), title] },
+    ];
+    await pg.exec("DROP SCHEMA app_data CASCADE");
+    await installSharedTables(pg, "app", tables);
+    const rest = (n: number) => `'x${n}', '${at(now - 1000 + n, "cloud-9")}', 'cloud-9', 'anna'`;
+    await pg.exec(`
+      INSERT INTO ${stored("single")} (user_id, a, title, updated_at, node_id, created_by)
+      VALUES ('${SET}', ${one}, ${rest(1)}), ('${SET}', ${other}, ${rest(2)});
+      INSERT INTO ${stored("pair")} (user_id, a, b, title, updated_at, node_id, created_by)
+      VALUES ('${SET}', ${one}, ${other}, ${rest(1)}), ('${SET}', ${other}, ${one}, ${rest(2)}),
+        ('${SET}', ${other}, ${other}, ${rest(3)})`);
+    const { news } = await sync();
+    expect(news.map(({ table, row }) => [table, row["title"]])).toEqual([
+      ...["x1", "x2"].map((text) => ["single", text]),
+      ...["x1", "x2", "x3"].map((text) => ["pair", text]),
+    ]);
+  });
+
   it("come from one transaction, and nothing comes when its two reads differ", async () => {
     await fill("todos", 3);
     const sent: string[] = [];

@@ -648,7 +648,8 @@ export async function runAppInstallDdl(
         const stored = cloudAppTableName(appId, table.name);
         // `null` is the app's own file records, which belong to one person each.
         const shared = (table.entry?.registry ?? "tables_json") !== "tables_json";
-        if (shared) await indexNews(db, stored, pks);
+        const declared = table.indexes.map((index) => [OWNER_COLUMN, ...index.columns]);
+        if (shared) await indexNews(db, stored, pks, declared);
         await createMissingIndexes(db, stored, [
           ...(shared
             ? []
@@ -656,7 +657,7 @@ export async function runAppInstallDdl(
                 [OWNER_COLUMN, "updated_at"],
                 [OWNER_COLUMN, "node_id", "updated_at"],
               ]),
-          ...table.indexes.map((index) => [OWNER_COLUMN, ...index.columns]),
+          ...declared,
         ]);
         await grantOwnTable(table.name);
       }

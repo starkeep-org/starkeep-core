@@ -75,8 +75,8 @@ const STORED = {
   links: "todo___starkeep_group_links",
 };
 const OWN = { name: "drafts", columns: [text("id", true)], indexes: [] };
-const install = () =>
-  runAppInstallDdl(opts, "todo", [], false, [OWN], true, [], false, [...TABLES]);
+const install = (tables: readonly AppSharedTable[] = TABLES) =>
+  runAppInstallDdl(opts, "todo", [], false, [OWN], true, [], false, [...tables]);
 
 /** The secondary indexes of a table of `app_data`, by what they hold. */
 async function indexesOf(table: string): Promise<string[]> {
@@ -136,6 +136,25 @@ describe("the index for the news", () => {
 
     state.statements.length = 0;
     await install();
+    expect(state.statements.filter((s) => /\b(CREATE|DROP)\b.* INDEX/.test(s))).toEqual([]);
+  });
+
+  it("comes whole at the next install when an update stopped before it dropped the older ones", async () => {
+    await state.pg.exec(`CREATE INDEX "${STORED.tasks}$user_id$node_id$updated_at"
+      ON app_data."${STORED.tasks}" (user_id, node_id, updated_at)`);
+    await install();
+    expect(await indexesOf(STORED.tasks)).toEqual(["(user_id, state)", news("id")]);
+  });
+
+  it("leaves an index that the app itself declares, and builds it once", async () => {
+    const columns = ["node_id", "updated_at"];
+    const tables = [shared("labels", ["id"], { indexes: [{ columns }] })];
+    await install(tables);
+    const both = ["(user_id, node_id, updated_at)", news("id")];
+    expect(await indexesOf(STORED.labels)).toEqual(both);
+    state.statements.length = 0;
+    await install(tables);
+    expect(await indexesOf(STORED.labels)).toEqual(both);
     expect(state.statements.filter((s) => /\b(CREATE|DROP)\b.* INDEX/.test(s))).toEqual([]);
   });
 });

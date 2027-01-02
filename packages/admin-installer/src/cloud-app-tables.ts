@@ -93,14 +93,16 @@ const listed = (columns: readonly string[]) => columns.map((c) => `"${c}"`).join
  * news reads no entry. The key stands outside the index's own key, which takes
  * 8 columns and 1 KiB at most on DSQL.
  *
- * The two indexes that every other table has go, because no read of shared data
- * needs them and each one costs every write. Until DSQL has built the new index,
- * an exchange answers the same and costs more.
+ * The two indexes that every other table has go, because no read of the platform
+ * needs them here and each one costs every write. One that the app itself declares
+ * stays. Until DSQL has built the new index, an exchange answers the same and costs
+ * more.
  */
 export async function indexNews<DB>(
   db: Kysely<DB>,
   table: string,
   keyColumns: readonly string[],
+  declared: ReadonlyArray<readonly string[]>,
 ): Promise<void> {
   const keys = [OWNER_COLUMN, "updated_at"];
   const beside = [...keyColumns, "node_id"];
@@ -115,7 +117,10 @@ export async function indexNews<DB>(
       )
       .execute(db);
   }
-  const replaced = [keys, [OWNER_COLUMN, "node_id", "updated_at"]].map((k) => k.join(" "));
+  // The new index also serves an app that declares one by the time alone.
+  const byWriter = [OWNER_COLUMN, "node_id", "updated_at"].join(" ");
+  const kept = declared.some((list) => list.join(" ") === byWriter);
+  const replaced = [keys.join(" "), ...(kept ? [] : [byWriter])];
   for (const index of indexes) {
     if (index.included.length > 0 || !replaced.includes(index.keys.join(" "))) continue;
     await sql.raw(`DROP INDEX IF EXISTS ${APP_DATA_SCHEMA}."${index.name}"`).execute(db);
